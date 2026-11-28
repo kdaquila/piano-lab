@@ -341,6 +341,14 @@ Decided while building 0.7 (2026-11-28):
 
 **Why here:** security-first rather than bolted on. AI-assisted attacks make small network-facing apps worth attacking, and nothing piano-lab handles is private, so the harm to prevent is someone using a bug in piano-lab to get into the user's computer.
 
+**Decisions** (2026-11-28):
+- **The threat model is [docs/security.md](../security.md)**: what's protected, eight kinds of attacker, every way input comes in, 23 threats each with its defence, and 7 accepted gaps each with its reason. Among them: other Windows accounts on the same computer can use piano-lab while it runs (pairing on `localhost` would cost every script and browser for few shared computers), and network mode isn't encrypted (as decided for 0.9).
+- **The review of 0.6 and 0.7** found the browser protections, limits, process handling and supply chain sound. Every reply now also carries `nosniff`, `Cross-Origin-Resource-Policy: same-origin` and `no-referrer`, not just the web UI's files.
+- **0.9's rules, checked against the threat model**, are written down there: 8-digit codes valid for 5 minutes and once, pairing locked after 10 wrong guesses, 256-bit tokens kept as hashes, `Host` limited to this computer's own addresses in network mode (so DNS rebinding still fails), local clients recognised by the connection's address and never by a header, and the API's `GET`s paired-only too.
+- **Fuzz tests.** C++: libFuzzer through MSVC's `/fsanitize=fuzzer` with AddressSanitizer, in a `fuzz` preset of its own since Microsoft still calls it experimental. Four targets (the service pipe, the settings file, MIDI and MusicXML), two of them checking that settings save and read back unchanged. `npm run check` runs each for 10 seconds; `npm run fuzz` for 5 minutes, keeping what it finds in `build/fuzz/corpus`. The web server: property-based tests with fast-check in `npm test`. They found a zip bomb in `.mxl` files (now unpacked in pieces, up to 256 MB), large numbers that made a saved settings file unreadable (now written as floats), and two replies outside the error shape.
+- **Advisories:** GitHub's Dependabot alerts, Dependabot security updates (a PR per security fix) and private vulnerability reporting are on. `npm run audit` runs `npm audit` and looks up the pinned C++ releases in the OSV database, which GitHub can't do for CMake; it's run at the start of each plan step.
+- **Getting fixes to users:** `SECURITY.md` and GitHub security advisories; users can watch releases. **piano-lab doesn't check for updates itself** for now: there are no releases to compare against yet, and it would contact the internet unasked. Revisited with the npm packages ([vision.md](../vision.md#distribution)).
+
 ## 0.9 Network mode and pairing
 
 **What:** opt-in network mode, so a phone, a tablet or scripts on other machines can use piano-lab after pairing, with an honest user-manual section on what that means.

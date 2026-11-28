@@ -535,13 +535,40 @@ std::vector<Error> unsupportedWarnings(const Score& score) {
     return warnings;
 }
 
-/// The text of the entry at `index` in `zip`, or nothing if it can't be unpacked.
-std::optional<juce::String> entryText(juce::ZipFile& zip, int index) {
+/// The text of the entry at `index` in `zip`, or why it can't be unpacked. Never trusts the sizes
+/// the zip states: it unpacks in pieces and stops past `maxUnpackedScoreBytes`, so a crafted file
+/// (a "zip bomb") can't take all the memory. (Found by fuzz_musicxml: JUCE's own
+/// `readEntireStreamAsString` reserves whatever size the zip claims, up front.)
+std::expected<juce::String, Error> entryText(juce::ZipFile& zip, int index) {
+    const auto* info = zip.getEntry(index);
     const std::unique_ptr<juce::InputStream> entry(zip.createStreamForEntry(index));
-    if (entry == nullptr) {
-        return std::nullopt;
+    if (info == nullptr || entry == nullptr) {
+        return std::unexpected(Error{"couldn't unpack the score from the .mxl file"});
     }
-    return entry->readEntireStreamAsString();
+    const auto tooLarge = [&] {
+        return std::unexpected(Error{std::format(
+            "{} in the .mxl file is too large to be a score (over {} MB unpacked)",
+            info->filename.toStdString(), maxUnpackedScoreBytes / (std::size_t{1024} * 1024))});
+    };
+    if (info->uncompressedSize < 0 ||
+        std::cmp_greater(info->uncompressedSize, maxUnpackedScoreBytes)) {
+        return tooLarge();
+    }
+    juce::MemoryOutputStream text;
+    std::array<char, std::size_t{64} * 1024> buffer{};
+    for (;;) {
+        const int count = entry->read(buffer.data(), static_cast<int>(buffer.size()));
+        if (count <= 0) {
+            break;
+        }
+        if (text.getDataSize() + static_cast<std::size_t>(count) > maxUnpackedScoreBytes) {
+            return tooLarge();
+        }
+        if (!text.write(buffer.data(), static_cast<std::size_t>(count))) {
+            return std::unexpected(Error{"couldn't unpack the score from the .mxl file"});
+        }
+    }
+    return text.toString();
 }
 
 /// The index of the score in an `.mxl` zip: the root file named in `META-INF/container.xml`,
@@ -631,7 +658,7 @@ std::expected<Reading, Error> readCompressedMusicXml(std::span<const std::byte> 
     }
     const auto text = entryText(zip, index);
     if (!text) {
-        return std::unexpected(Error{"couldn't unpack the score from the .mxl file"});
+        return std::unexpected(text.error());
     }
     return readMusicXml(text->toStdString());
 }

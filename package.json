@@ -33,7 +33,9 @@
         "start:ui": "node scripts/ui/start.ts",
         "start:audio": "node scripts/audio/start.ts",
         "render": "node scripts/audio/render.ts",
-        "acceptance": "node scripts/web/acceptance.ts"
+        "acceptance": "node scripts/web/acceptance.ts",
+        "fuzz": "node scripts/audio/fuzz.ts",
+        "audit": "node scripts/audit.ts"
     },
     "devDependencies": {
         "@types/node": "24.19.4",

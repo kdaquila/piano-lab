@@ -76,13 +76,15 @@ Everything runs through npm, from any terminal. The commands set up the Visual S
 | `npm run acceptance` | Builds, then runs the end-to-end checks against the real audio service, and the web UI's end-to-end tests in Microsoft Edge (needs a sound device; plays quiet tones) |
 | `npm run start:ui` | Runs the web UI's development server on `http://localhost:5173`, which reloads on every change; start piano-lab with `npm start` first |
 | `npm run render -- <file>` | Builds, then renders a music file to WAV (see [Rendering](#rendering-a-music-file-to-wav)) |
+| `npm run fuzz` | Builds the audio service's fuzz targets, then runs each for 5 minutes (`npm run fuzz -- <seconds> [target]` for another length or one target); see [docs/security.md](docs/security.md#fuzz-tests) |
+| `npm run audit` | Checks the npm packages and the C++ dependencies for known security advisories (needs the network); run it at the start of each plan step |
 
 Each one runs every part of the project. To run one part only, add its name: `npm run build:audio` builds just the C++ (the sound engine and the audio service), `npm run build:web` the web server and the web API (compiled to their `dist/` folders), and `npm run build:ui` the web UI.
 
-`build:audio` and `test:audio` take a preset after `--`: `dev` (debug, the default), `release` (optimised) or `asan` (the sound engine and its tests under AddressSanitizer, built without JUCE). For example `npm run test:audio -- release`. Output goes to `build/<preset>/`.
+`build:audio` and `test:audio` take a preset after `--`: `dev` (debug, the default), `release` (optimised) `asan` (the sound engine and its tests under AddressSanitizer, built without JUCE), or, for `build:audio` only, `fuzz` (the fuzz targets). For example `npm run test:audio -- release`. Output goes to `build/<preset>/`.
 
 ### The quality check
-One command runs everything: a type check of the task scripts; for the C++, formatting (checked, never changed), the build and tests, clang-tidy, and the AddressSanitizer build and tests; for the web server, the web API and the web UI, formatting, the build, the tests and oxlint. The web UI's end-to-end tests need a sound device, so they run with `npm run acceptance`. It's the same gate for people and AI agents. It requires LLVM 23, so formatting is identical on every machine.
+One command runs everything: a type check of the task scripts; for the C++, formatting (checked, never changed), the build and tests, clang-tidy, the AddressSanitizer build and tests, and a 10-second run of each fuzz target; for the web server, the web API and the web UI, formatting, the build, the tests and oxlint. The web UI's end-to-end tests need a sound device, so they run with `npm run acceptance`. It's the same gate for people and AI agents. It requires LLVM 23, so formatting is identical on every machine.
 ```powershell
 npm run check
 ```
@@ -136,6 +138,9 @@ npm run render -- piece.musicxml -o piece.wav
 ```
 File names are relative to the folder you run it from. `.\build\dev\audio-service\app\piano-lab-audio.exe render` does the same without building first.
 See [docs/rendering.md](docs/rendering.md) for what it supports and how AI agents use it.
+
+## Security
+piano-lab is built security-first: its threat model is [docs/security.md](docs/security.md). To report a vulnerability, see [SECURITY.md](SECURITY.md). piano-lab needs a current Node.js, and Node's own security fixes come with its updates, so keep it up to date.
 
 ## Contributing
 This is a solo project: outside contributions and pull requests aren't accepted. Forks are very welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).

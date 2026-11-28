@@ -107,7 +107,10 @@ Nothing on the network can reach piano-lab today: it listens on `localhost` only
 Steps 0.6 and 0.7 were reviewed against this file: the browser protections, input limits, file paths, privileges, the dependencies and the trust given to local clients. They held up; these are the changes:
 
 - **Every reply** carries `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-origin`, not just the web UI's files (T4).
-- **Fuzz tests** for the C++ parsers and the web server's schemas (T16–T18).
+- **Fuzz tests** for the C++ parsers and the web server's schemas (T16–T18). They found:
+  - **A zip bomb in `.mxl` files** (T17): a compressed MusicXML file could claim any unpacked size, and JUCE reserved all of it up front, so a 700-byte file asked for 2.8 GB. Scores are now unpacked in pieces, never trusting the sizes the zip states, up to 256 MB.
+  - **A settings file that couldn't be read back** (T18): numbers are saved in their shortest exact form, and for a whole number past 2⁶³ (e.g. a hand-edited `gain = 5.6e20`) that has no decimal point, so TOML read it back as an integer too large for it, and the next start couldn't read the file. Such numbers are now written as floats.
+  - **Two replies outside the error shape**: an undecodable URL (e.g. `/%`) and a plain `GET` of the WebSocket path. Harmless, but every refusal now looks the same, with the same headers.
 - **`npm run audit`** for npm and C++ advisories (T22).
 - **`SECURITY.md`**, and GitHub's Dependabot alerts, security updates and private vulnerability reporting, turned on.
 
@@ -132,19 +135,18 @@ The [0.9 plan](plan/milestone-0.md#09-network-mode-and-pairing), checked against
 
 Coverage-guided fuzzing finds inputs that crash a parser, with AddressSanitizer catching memory errors that don't crash.
 
-- **C++** (`npm run fuzz`): libFuzzer through MSVC's `/fsanitize=fuzzer`, with AddressSanitizer. MSVC still calls its libFuzzer support experimental, so the fuzz targets build only in their own `fuzz` preset, and the rest of the build doesn't depend on it. Targets:
-  - the service pipe: splitting input into lines, and reading a command line
-  - MIDI files
-  - MusicXML files
-  - `settings.toml`: reading, and writing what was read and reading it again
-- **The web server's schemas** (in `npm test`): property-based tests with [fast-check](https://fast-check.dev) generate arbitrary and near-miss values for every route and WebSocket command, and check that piano-lab answers with a schema error or a valid result, never a crash, a 500, or anything sent to the audio service that the schema didn't allow.
-- **How long:** `npm run check` runs each C++ target briefly (a smoke run) and the schema tests; `npm run fuzz` runs longer, and keeps the corpus under `fuzz/corpus/`, so each run starts where the last one stopped. Crashes found become ordinary unit tests.
+- **C++** (`audio-service/fuzz/`): libFuzzer through MSVC's `/fsanitize=fuzzer`, with AddressSanitizer, and coverage in every library the inputs reach (JUCE, glaze and toml++ included). MSVC still calls its libFuzzer support experimental, so the fuzz targets build only in their own `fuzz` preset, and nothing else depends on it. The targets:
+  - `fuzz_pipe`: the service pipe. Input arriving in pieces is split into lines and read as requests; a `settings.set` the settings accept must save and read back as the same settings, since its texts (device names) end up in the file.
+  - `fuzz_settings`: `settings.toml`. Whatever a file sets must write out and read back the same.
+  - `fuzz_midi`: MIDI files.
+  - `fuzz_musicxml`: MusicXML files, plain and compressed (`.mxl`, a zip).
+- **The web server** (`web-server/tests/fuzz.test.ts`, in `npm test`): property-based tests with [fast-check](https://fast-check.dev) send arbitrary and near-miss requests, WebSocket commands and audio-service lines, and check that piano-lab never fails with a 500, answers every refusal with the error shape, and passes the audio service only what the schemas allow.- **How long:** `npm run check` runs each C++ target for 10 seconds (a smoke run that changes nothing); `npm run fuzz` runs each for 5 minutes, or as long as asked (`npm run fuzz -- 600`, `npm run fuzz -- 600 fuzz_midi`). The seeds in `audio-service/fuzz/seeds/` start each target off; what runs find is kept in `build/fuzz/corpus/`, so the next run starts where the last one stopped. An input that crashes a target is saved in `build/fuzz/crashes/`, and becomes an ordinary unit test with the fix.
 
 ## Dependencies and fixes
 
 **Watching for advisories:**
 - **npm:** GitHub's Dependabot alerts are on, and Dependabot opens a PR for each security fix (security updates only, not every new version). The owner reviews them like any PR.
-- **C++:** `npm run audit` looks up each release pinned in `cmake/Dependencies.cmake` in the [OSV](https://osv.dev) database, alongside `npm audit`.
+- **C++:** GitHub can't read `cmake/Dependencies.cmake`, so `npm run audit` looks up each pinned release in the [OSV](https://osv.dev) database, by its repository and tag, alongside `npm audit`. OSV knows many C++ projects through their Git history, but not all, and not the code a project bundles inside itself (e.g. JUCE's own copies of zlib and libpng), so "none known" isn't proof of none: JUCE's release notes are worth a look when upgrading it.
 - **The habit:** `npm run audit` at the start of every plan step, and before every release.
 
 **Getting fixes to users:** piano-lab is source-first, so a fix is a `git pull`, `npm install` and `npm run build`. Users hear about one through:
