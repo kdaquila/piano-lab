@@ -18,8 +18,9 @@
   #ptbar button { font-size: 12px; margin-left: 6px; }
   #ptbar label { display: inline; margin-right: 8px; }
   #ptbar select { font-size: 12px; }
-  /* The path-traced still draws on its own WebGPU canvas, over the real-time one. */
-  #ptcanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  /* The path-traced still draws on its own WebGPU canvas, over the real-time one; the last
+     denoised frame is held on a 2D canvas over that. */
+  #ptcanvas, #ptsnap { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
   #ui, #report, #hint, #toast { z-index: 1; }
   #hint { position: fixed; left: 12px; bottom: 10px; color: #333; font-size: 12px; opacity: .7; }
   #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -1316,9 +1317,11 @@ for (const el of Object.values(panelControls)) el.addEventListener('change', () 
 // ---------- Path-traced still ----------
 // Off: the normal real-time view. On: three-gpu-pathtracer's WebGPU path tracer renders the same
 // scene on its own canvas, sample by sample (soft shadows, true reflections, light bouncing
-// between surfaces), up to the chosen sample count. Then, like Blender's denoiser, Open Image
-// Denoise cleans up the remaining noise, guided by albedo and normal passes the tracer gathers
-// along the way. Orbiting or changing anything starts it over.
+// between surfaces), up to the chosen sample count. Orbiting or changing anything starts it over.
+// With denoising on, it works like Blender's viewport denoising: Open Image Denoise, guided by
+// albedo and normal passes the tracer gathers, cleans the image at 1, 2, 4, 8 ... samples, up to
+// the chosen count. Each denoised frame is held on screen (a plain 2D copy on top) while the next
+// batch renders underneath, so the picture only ever gets sharper, never grainy again.
 // The WebGPU modules and the denoiser's weights load only when the still is first switched on.
 const PT_SETTLE_MS = 250;
 // OIDN weights for HDR colour with albedo and normal (Apache 2.0, from the oidn-webgpu repository).
@@ -1331,6 +1334,37 @@ const ptSamples = document.getElementById('ptsamples');
 const ptDenoise = document.getElementById('ptdenoise');
 // The tracer's latest progress event: stage, fraction done, and samples per pixel (the minimum).
 const ptStage = { stage: '', progress: null, samples: 0 };
+// The denoising schedule: the sample count the tracer is working towards, the count of the
+// denoised frame on show (0: none), and a raise queued by the last round's completion.
+const sched = { target: 0, shown: 0, next: 0 };
+const ptSnap = document.createElement('canvas');
+ptSnap.id = 'ptsnap';
+ptSnap.hidden = true;
+
+const ptMax = () => Number(ptSamples.value);
+const denoising = () => ptDenoise.checked;
+// Starts the schedule over (after a reset of the render): the first round is 1 sample when
+// denoising, otherwise the render goes straight to the chosen count.
+function restartSchedule() {
+  sched.target = denoising() ? 1 : ptMax();
+  sched.shown = 0; sched.next = 0;
+  ptSnap.hidden = true;
+  ptStage.stage = ''; ptStage.samples = 0;
+  if (pt.tracer) pt.tracer.maxSamples = sched.target;
+}
+// A round finished: its frame is on the canvas now, denoised if denoising is on.
+function onRoundComplete() {
+  if (denoising()) {
+    // Hold this frame while the next batch renders (the canvas is drawn, so it can be copied now).
+    const src = pt.gpu.domElement;
+    if (ptSnap.width !== src.width || ptSnap.height !== src.height) { ptSnap.width = src.width; ptSnap.height = src.height; }
+    ptSnap.getContext('2d').drawImage(src, 0, 0);
+    ptSnap.hidden = false;
+    sched.shown = sched.target;
+  }
+  if (sched.target < ptMax()) { sched.next = Math.min(sched.target * 2, ptMax()); ptStage.stage = ''; }
+  else ptStage.stage = 'complete';
+}
 
 async function startPathTracer() {
   if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('No WebGPU adapter');
@@ -1344,33 +1378,35 @@ async function startPathTracer() {
   r.toneMappingExposure = renderer.toneMappingExposure;
   r.domElement.id = 'ptcanvas';
   r.domElement.hidden = true;
-  renderer.domElement.after(r.domElement); // above the real-time canvas, below the panels
+  // Above the real-time canvas, below the panels; the held denoised frame goes on top of it.
+  renderer.domElement.after(r.domElement, ptSnap);
   const t = new WebGPUPathTracer(r);
   t.maxBounces = 6;
   t.filterGlossyFactor = 0.5;
   t.renderDelay = 0;
   t.fadeDuration = 0;
   t.asyncCompile = true; // compile without freezing the page; the real-time view shows meanwhile
-  t.maxSamples = Number(ptSamples.value);
   t.addEventListener('progress', e => {
+    if (ptStage.stage === 'complete') return;
     ptStage.stage = e.stage; ptStage.progress = e.progress;
     if (e.samples) ptStage.samples = e.samples.min;
   });
-  t.addEventListener('complete', () => { ptStage.stage = 'complete'; });
+  t.addEventListener('complete', onRoundComplete);
   pt.denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: OIDN_WEIGHTS });
   pt.denoiser.addEventListener('error', e => {
     console.error(e.error);
     ptStage.stage = 'denoise-failed';
     toast('The denoiser failed to start, so the still stays noisy.', 6000);
   });
-  if (ptDenoise.checked) t.setDenoiser(pt.denoiser);
+  if (denoising()) t.setDenoiser(pt.denoiser);
   pt.gpu = r; pt.tracer = t;
+  restartSchedule();
   window.piano.pt = pt;
 }
 ptBox.addEventListener('change', async () => {
   pt.on = ptBox.checked;
   ptBar.hidden = !pt.on;
-  if (!pt.on && pt.gpu) pt.gpu.domElement.hidden = true;
+  if (!pt.on && pt.gpu) pt.gpu.domElement.hidden = ptSnap.hidden = true;
   ptChanged();
   if (!pt.on || pt.tracer || pt.starting) return;
   pt.starting = true;
@@ -1384,13 +1420,12 @@ ptBox.addEventListener('change', async () => {
   pt.starting = false;
   ptChanged();
 });
-ptSamples.addEventListener('change', () => {
-  if (pt.tracer) pt.tracer.maxSamples = Number(ptSamples.value);
-  ptStage.stage = '';
-});
+// A new sample count or denoising setting starts the render over.
+ptSamples.addEventListener('change', () => { if (pt.tracer) { restartSchedule(); pt.tracer.reset(); } });
 ptDenoise.addEventListener('change', () => {
-  if (pt.tracer) pt.tracer.setDenoiser(ptDenoise.checked ? pt.denoiser : null); // restarts the render
-  ptStage.stage = ''; ptStage.samples = 0;
+  if (!pt.tracer) return;
+  pt.tracer.setDenoiser(denoising() ? pt.denoiser : null); // restarts the render
+  restartSchedule();
 });
 // Each frame while the still is on: hands changes to the tracer, renders, and shows its progress.
 function drawPathTraced(moved) {
@@ -1402,39 +1437,48 @@ function drawPathTraced(moved) {
   if (ready) {
     if (pt.dirty) {
       pt.dirty = false;
-      ptStage.stage = 'building'; ptStage.samples = 0;
+      restartSchedule();
+      ptStage.stage = 'building';
       t.setScene(scene, camera);
     } else if (moved) {
-      ptStage.stage = ''; ptStage.samples = 0;
+      restartSchedule();
       t.updateCamera();
+    } else if (sched.next) {
+      // The last round finished: carry on to the next one (the samples so far are kept).
+      sched.target = sched.next; sched.next = 0;
+      ptStage.stage = '';
+      t.maxSamples = sched.target;
     }
     t.renderSample();
   }
   // Until the kernels have compiled, the tracer has nothing to show: the real-time view stands in.
   const showing = ready && !t.compiling;
   if (pt.gpu) pt.gpu.domElement.hidden = !showing;
-  if (!showing) renderer.render(scene, camera);
-  const max = Number(ptSamples.value);
-  const s = ptStage.stage;
+  if (!showing) { ptSnap.hidden = true; renderer.render(scene, camera); }
+  const max = ptMax(), s = ptStage.stage;
+  const cur = Math.min(sched.target || max, Math.floor(ptStage.samples));
+  const held = sched.shown ? ` · showing ${sched.shown}, denoised` : '';
   ptStatus.textContent =
     !t ? 'Starting…' :
     settling ? 'Updating…' :
     t.compiling ? 'Compiling…' :
     s === 'building' ? 'Building…' :
-    s === 'denoising' ? `Denoising ${Math.round(100 * (ptStage.progress ?? 0))}%` :
-    s === 'complete' ? `Done: ${max} samples${ptDenoise.checked ? ', denoised' : ''}` :
-    s === 'denoise-failed' ? `Done: ${max} samples (the denoiser failed)` :
-    `${Math.min(max, Math.floor(ptStage.samples))} / ${max} samples`;
+    s === 'complete' ? `Done: ${max} samples${denoising() ? ', denoised' : ''}` :
+    s === 'denoise-failed' ? `${cur} / ${max} samples (the denoiser failed)` :
+    s === 'denoising' ? `Denoising at ${sched.target} samples ${Math.round(100 * (ptStage.progress ?? 0))}%${held}` :
+    `${cur} / ${max} samples${held}`;
   ptSave.disabled = !showing;
 }
 ptSave.addEventListener('click', () => {
-  // Draw once more and read the canvas in the same task, before the browser clears it.
-  pt.tracer.renderSample();
-  pt.gpu.domElement.toBlob(blob => {
+  // The denoised frame on show if there is one; otherwise draw once more and read the canvas in
+  // the same task, before the browser clears it.
+  const useSnap = !ptSnap.hidden;
+  if (!useSnap) pt.tracer.renderSample();
+  const samples = useSnap ? sched.shown : Math.floor(ptStage.samples);
+  (useSnap ? ptSnap : pt.gpu.domElement).toBlob(blob => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    const denoised = ptStage.stage === 'complete' && ptDenoise.checked;
-    a.download = `piano-cabinet-${Math.floor(ptStage.samples)}spp${denoised ? '-denoised' : ''}.png`;
+    a.download = `piano-cabinet-${samples}spp${useSnap ? '-denoised' : ''}.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }, 'image/png');
@@ -1527,8 +1571,7 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
   pt.gpu?.setSize(innerWidth, innerHeight);
-  pt.tracer?.updateCamera(); // the projection changed with the aspect ratio
-  ptStage.stage = ''; ptStage.samples = 0;
+  if (pt.tracer) { restartSchedule(); pt.tracer.updateCamera(); } // the projection changed with the aspect ratio
 });
 renderer.setAnimationLoop(() => {
   if (dirty) { dirty = false; rebuild(); }
