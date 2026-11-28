@@ -539,39 +539,50 @@ function pedalHalfWidth(P, s) {
 // At the toe the thickness rounds off too, so the front has the same rolled rim as the sides.
 function pedalGeometry(P) {
   const L = P.pedalLength, T = P.pedalThickness;
-  const NS = 72, NA = 48;                        // stations along the length, points around
+  const NS = 160, NA = 96;                       // stations along the length, points around
   const eTop = 2 / THREE.MathUtils.clamp(2 * P.pedalEdgeRound / T, 0.15, 1);
   const eBot = Math.max(eTop, 4);                // the underside is flatter
   const zc = 0.4 * T, hTop = T - zc, hBot = zc;  // the widest line sits a little below the middle
   const rTip = T / 2, toeStart = L - P.pedalToeLength;
   const pw = (a, e) => Math.sign(a) * Math.pow(Math.abs(a), 2 / e);
-  const pos = [];
+  const R1 = NA + 1;                             // ring points; the first and last meet under the pedal
+  const BRASS_TILE = 0.25;                       // brushed texture size (metres), along and around
+  const pos = [], uv = [];
   for (let i = 0; i <= NS; i++) {
     const s = L * (1 - Math.pow(1 - i / NS, 1.6)); // finer towards the toe
     const w = pedalHalfWidth(P, s);
     const tf = s > L - rTip ? Math.sqrt(Math.max(0, 1 - ((s - (L - rTip)) / rTip) ** 2)) : 1;
     const drop = s > toeStart && P.pedalToeLength > 0 ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
-    for (let j = 0; j < NA; j++) {
-      const a = 2 * Math.PI * j / NA, c = Math.cos(a), sn = Math.sin(a);
+    let around = 0, px = 0, pz = 0;
+    for (let j = 0; j < R1; j++) {
+      // Points crowd towards the side rim (a = 0 and pi), where the section curves fastest.
+      const u = -Math.PI / 2 + 2 * Math.PI * j / NA, a = u - 0.3 * Math.sin(2 * u);
+      const c = Math.cos(a), sn = Math.sin(a);
       const top = sn >= 0, e = top ? eTop : eBot;
       const x = w * pw(c, e);
       let z = zc + (top ? hTop : hBot) * tf * pw(sn, e);
       // Crown: the top domes a little more across the width.
       if (top && w > 0) z += P.pedalCrown * tf * sn * (1 - (x / w) ** 2);
       pos.push(x, -s, z - drop);
+      // Brush lines run along the pedal; u is the distance around the section.
+      if (j > 0) around += Math.hypot(x - px, z - pz);
+      px = x; pz = z;
+      uv.push(around / BRASS_TILE, s / BRASS_TILE);
     }
   }
   const idx = [];
   for (let i = 0; i < NS; i++) for (let j = 0; j < NA; j++) {
-    const a = i * NA + j, b = i * NA + (j + 1) % NA, c = a + NA, d = b + NA;
+    const a = i * R1 + j, b = a + 1, c = a + R1, d = b + R1;
     idx.push(a, b, c, b, d, c);
   }
   // Close the hinge end (hidden inside the cabinet) with a fan.
   const hub = pos.length / 3;
-  pos.push(0, 0, zc);
-  for (let j = 0; j < NA; j++) idx.push(hub, (j + 1) % NA, j);
+  pos.push(0, 0, zc); uv.push(0, 0);
+  for (let j = 0; j < NA; j++) idx.push(hub, j + 1, j);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.userData.ownUV = true; // mapped here, not by the box or profile mapping
   geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
@@ -789,7 +800,6 @@ function build(P) {
     pedal.rotation.x = -P.pedalTilt;                     // foot pad tilts up towards the front
     pedals.add(pedal);
     const m = new THREE.Mesh(pedalGeo, mat.brass);
-    m.userData.profileUV = true;
     m.rotation.x = -Math.PI / 2;  // shape v -> world -z (forward is +z), extrusion -> world +y
     m.castShadow = true;
     pedal.add(m);
@@ -963,7 +973,7 @@ function rebuild() {
   const mapped = new Set();
   current.piano.traverse(o => {
     const tile = o.isMesh && UV_TILE.get(o.material);
-    if (!tile || mapped.has(o.geometry)) return;
+    if (!tile || mapped.has(o.geometry) || o.geometry.userData.ownUV) return;
     mapped.add(o.geometry);
     (o.userData.profileUV ? profileUV : boxUV)(o.geometry, tile, seed++);
   });
