@@ -39,6 +39,7 @@
   <label>Finish:
     <select id="finish">
       <option value="walnut" selected>Walnut</option>
+      <option value="oak">Silver oak</option>
       <option value="black">Black (polished ebony)</option>
     </select>
   </label>
@@ -266,8 +267,20 @@ function tex(file, srgb = false) {
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+// A wood scan: its three maps, repeated so one tile covers the scan's real size (wood UVs are in
+// metres). Scans whose grain runs across the image are turned a quarter turn, because the UVs
+// run the grain along v.
+function woodTex(name, sizeM, grainAcross) {
+  const maps = { map: tex(`${name}_diff_2k.jpg`, true), normalMap: tex(`${name}_nor_gl_2k.jpg`), roughnessMap: tex(`${name}_rough_2k.jpg`) };
+  for (const t of Object.values(maps)) {
+    t.repeat.set(1 / sizeM, 1 / sizeM);
+    if (grainAcross) t.rotation = Math.PI / 2;
+  }
+  return maps;
+}
 const TEX = {
-  wood:   { map: tex('wood_table_001_diff_2k.jpg', true), normalMap: tex('wood_table_001_nor_gl_2k.jpg'), roughnessMap: tex('wood_table_001_rough_2k.jpg') },
+  walnut: woodTex('walnut_veneer_02', 1.0, true),
+  oak:    woodTex('silver_oak_veneer_01', 1.0, true),
   floor:  { map: tex('laminate_floor_02_diff_1k.jpg', true), normalMap: tex('laminate_floor_02_nor_gl_1k.jpg'), roughnessMap: tex('laminate_floor_02_rough_1k.jpg') },
   fabric: { map: tex('fabric030_color_1k.jpg', true), normalMap: tex('fabric030_normal_1k.jpg'), roughnessMap: tex('fabric030_rough_1k.jpg') },
   brass:  { normalMap: tex('metal009_normal_1k.jpg'), roughnessMap: tex('metal009_rough_1k.jpg') },
@@ -341,7 +354,8 @@ skin.wood.transparent = true;
 // Textures are mapped by real size, not stretched per face (the image's grain runs along v).
 // Boxes: each face is projected along its main axis, so grain runs up the sides and front and
 // across the top. A per-part offset keeps neighbouring boards from showing the same patch of grain.
-const UV_TILE = new Map([[mat.wood, 0.9], [skin.wood, 0.9], [mat.woodDark, 0.9], [skin.fabric, 0.25], [mat.brass, 0.25]]);
+// Wood is mapped in metres: each wood texture's repeat sets its real size.
+const UV_TILE = new Map([[mat.wood, 1], [skin.wood, 1], [mat.woodDark, 1], [skin.fabric, 0.25], [mat.brass, 0.25]]);
 function boxUV(geo, tile, seed) {
   const pos = geo.attributes.position, nor = geo.attributes.normal;
   const uv = new Float32Array(pos.count * 2);
@@ -920,16 +934,21 @@ xray.addEventListener('change', () => {
 // Finish: sets the cabinet wood, inner wood and grille fabric together.
 // Colours multiply the textures (white shows the texture as photographed). The fabric photo is dark,
 // so its tint is given in linear RGB and may go above 1.
+// The wood scans are raw, unfinished veneer, so the wood colour darkens them the way oil and
+// lacquer darken real wood.
 const FINISHES = {
-  // Satin walnut veneer under a softer clear coat.
-  walnut: { grain: true, wood: 0xffffff, woodRough: 0.8, coat: 0.6, coatRough: 0.15, woodDark: 0x9a8a7c, fabric: [1.5, 0.98, 0.61] },
+  // Satin American walnut veneer under a softer clear coat.
+  walnut: { grain: TEX.walnut, wood: 0x7a675e, woodRough: 0.8, coat: 0.6, coatRough: 0.15, woodDark: 0x4e413b, fabric: [1.5, 0.98, 0.61] },
+  // Pale silver oak under a matt clear coat, with a light grey-beige fabric.
+  oak:    { grain: TEX.oak, wood: 0xf2ece6, woodRough: 0.85, coat: 0.4, coatRough: 0.3, woodDark: 0xb5aba2, fabric: [2.4, 2.2, 1.9] },
   // Polished ebony: no visible grain, a full mirror-like clear coat over a slightly soft black base.
   black:  { grain: false, wood: 0x0b0b0c, woodRough: 0.35, coat: 1.0, coatRough: 0.04, woodDark: 0x060606, fabric: [0.12, 0.12, 0.125] },
 };
-function setWoodMaps(m, on) {
-  m.map = on ? TEX.wood.map : null;
-  m.normalMap = on ? TEX.wood.normalMap : null;
-  m.roughnessMap = on ? TEX.wood.roughnessMap : null;
+// grain: the wood's texture set, or false for a plain lacquer with no grain.
+function setWoodMaps(m, grain) {
+  m.map = grain ? grain.map : null;
+  m.normalMap = grain ? grain.normalMap : null;
+  m.roughnessMap = grain ? grain.roughnessMap : null;
   m.needsUpdate = true;
 }
 function applyFinish(name) {
