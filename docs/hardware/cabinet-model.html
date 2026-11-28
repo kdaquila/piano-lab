@@ -56,7 +56,7 @@
   <div id="ptbar" hidden><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
 </div>
 <div id="report"></div>
-<div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right-drag to pan · gear sizes are rough placeholders</div>
+<div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right- or middle-drag to pan · gear sizes are rough placeholders</div>
 <div id="toast"></div>
 <script type="module">
 import * as THREE from 'three';
@@ -298,6 +298,8 @@ function ptChanged() { pt.dirty = true; pt.changedAt = performance.now(); }
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 50);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+// Middle-drag pans (as in Blender); the wheel zooms.
+controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
 
 // The view (camera position and orbit centre) is kept in the browser across reloads.
 // "Reset view" goes back to the default view and forgets the saved one.
