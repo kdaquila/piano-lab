@@ -147,7 +147,8 @@ function fastifyErrorCode(error: FastifyError): ErrorCode {
 
 /** The port a request arrived on. */
 function localPort(request: FastifyRequest): number {
-    return request.socket.localPort ?? 0;
+    // Optional: a request injected in tests (Fastify's injectWS) has no socket.
+    return request.socket?.localPort ?? 0;
 }
 
 /** A checker for WebSocket commands. */

@@ -114,7 +114,10 @@ async function auditNpm(): Promise<void> {
         },
     );
     if (code !== 0) {
-        throw new TaskError('npm audit found advisories: see above. `npm audit fix` may fix them.');
+        throw new TaskError(
+            'npm audit found advisories, or failed to check (e.g. no network): see its output above. ' +
+                'For advisories, `npm audit fix` may fix them.',
+        );
     }
 }
 

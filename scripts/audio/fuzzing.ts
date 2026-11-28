@@ -51,8 +51,10 @@ function fileCount(dir: string): number {
 
 /**
  * Runs each target for `seconds`, all at once (one core each), and throws if any fails.
- * `keepCorpus`: add what's found to build/fuzz/corpus (`npm run fuzz`), or only read it (a smoke
- * run in `npm run check`, which shouldn't change anything).
+ * `keepCorpus`: start from build/fuzz/corpus and add what's found to it (`npm run fuzz`), or start
+ * from the seeds alone and keep nothing (a smoke run in `npm run check`). The smoke run leaves the
+ * corpus out on purpose: libFuzzer replays every input it's given before its time limit counts, and
+ * the corpus grows with every `npm run fuzz`. Crashes stay covered, since each one becomes a seed.
  */
 export async function runFuzzers(
     env: Env,
@@ -64,14 +66,10 @@ export async function runFuzzers(
     const scratch = mkdtempSync(join(tmpdir(), 'piano-lab-fuzz-'));
     try {
         const results = await mapLimited(targets, targets.length, async (target) => {
-            const corpus = corpusDir(target);
-            mkdirSync(corpus, { recursive: true });
             // libFuzzer writes new inputs into the first folder and only reads the others.
-            const writable = keepCorpus ? corpus : join(scratch, target);
+            const writable = keepCorpus ? corpusDir(target) : join(scratch, target);
             mkdirSync(writable, { recursive: true });
-            const folders = keepCorpus
-                ? [corpus, seedDir(target)]
-                : [writable, corpus, seedDir(target)];
+            const folders = [writable, seedDir(target)];
             const result = await capture(
                 programPath(target),
                 [

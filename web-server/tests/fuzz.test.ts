@@ -182,31 +182,45 @@ describe('HTTP requests', () => {
 
 // --- The WebSocket --------------------------------------------------------------------------------
 
-/** A message that's always refused, sent after each one under test to mark where its replies end. */
-const probe = 'probe';
+/**
+ * The probe sent after each message under test to mark where its replies end: a binary frame,
+ * which piano-lab always refuses with this message. Messages under test are text, so only the
+ * probe gets it.
+ */
+const probe = Buffer.from('probe');
+const probeError = 'messages must be JSON text';
+
+/** True when `event` is an error event saying `message`. */
+function isError(event: unknown, message?: string): boolean {
+    const { type, message: said } = event as { type?: unknown; message?: unknown };
+    return type === 'error' && (message === undefined || said === message);
+}
 
 /** Counts the error events in `events`. */
 function errorCount(events: unknown[]): number {
-    return events.filter((event) => (event as { type?: unknown }).type === 'error').length;
+    return events.filter((event) => isError(event)).length;
 }
 
 /**
- * Sends `text`, then the probe, and returns the events that answered `text`: everything before
- * the probe's error. Messages are handled in order, so nothing for `text` comes after it.
- * `expectedErrors` is how many error events `text` should get, so the probe's can be told apart.
+ * Sends `text` (when given), then the probe, and returns the events that came before the probe's
+ * error: everything that answered `text`, since messages are handled in order.
  */
-function exchange(socket: WebSocket, text: string, expectedErrors: number): Promise<unknown[]> {
+function exchange(socket: WebSocket, text?: string): Promise<unknown[]> {
     return new Promise((resolve) => {
         const received: unknown[] = [];
         const onMessage = (data: unknown) => {
-            received.push(JSON.parse(String(data)));
-            if (errorCount(received) > expectedErrors) {
+            const event: unknown = JSON.parse(String(data));
+            if (isError(event, probeError)) {
                 socket.off('message', onMessage);
-                resolve(received.slice(0, -1));
+                resolve(received);
+                return;
             }
+            received.push(event);
         };
         socket.on('message', onMessage);
-        socket.send(text);
+        if (text !== undefined) {
+            socket.send(text);
+        }
         socket.send(probe);
     });
 }
@@ -247,7 +261,7 @@ describe('WebSocket commands', () => {
         });
         try {
             // Past the greeting events (state, settings, recent log).
-            await exchange(socket, probe, 1);
+            await exchange(socket);
             await fc.assert(
                 fc.asyncProperty(
                     fc.oneof(
@@ -258,7 +272,7 @@ describe('WebSocket commands', () => {
                         calls.length = 0;
                         const parsed = parseJson(text);
                         const valid = Value.Check(Command, parsed);
-                        const received = await exchange(socket, text, valid ? 0 : 1);
+                        const received = await exchange(socket, text);
                         expect(received.every((event) => Value.Check(Event, event))).toBe(true);
                         expect({
                             calls: calls.map(({ method, params }) => ({ method, params })),
