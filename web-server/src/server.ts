@@ -5,7 +5,12 @@
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import Fastify, { type FastifyError, type FastifyInstance, type FastifyRequest } from 'fastify';
+import Fastify, {
+    type FastifyError,
+    type FastifyInstance,
+    type FastifyReply,
+    type FastifyRequest,
+} from 'fastify';
 import { Type } from 'typebox';
 import { Compile } from 'typebox/compile';
 import {
@@ -59,6 +64,13 @@ export const contentSecurityPolicy = [
     "form-action 'none'",
     "frame-ancestors 'none'",
 ].join('; ');
+
+/** Headers on every reply: not to be sniffed as another type, not loaded by other sites, no referrer. */
+export const replyHeaders: Readonly<Record<string, string>> = {
+    'x-content-type-options': 'nosniff',
+    'cross-origin-resource-policy': 'same-origin',
+    'referrer-policy': 'no-referrer',
+};
 
 /** The host names a request may be addressed to: this computer only (see `allowedHost`). */
 const localHostNames = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -163,6 +175,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         bodyLimit: maxMessageBytes,
         // Every route answers the same way with or without a trailing slash, and nothing else.
         routerOptions: { ignoreTrailingSlash: true },
+        // A URL Fastify can't decode (e.g. `/%`) is refused before any hook runs: answer it the
+        // same way as every other refusal, with the same headers. (Found by fuzz.test.ts.)
+        frameworkErrors: (error, _request, reply: FastifyReply) =>
+            reply
+                .code(400)
+                .headers(replyHeaders)
+                .send(errorReply('invalid-request', error.message)),
     }).withTypeProvider<TypeBoxTypeProvider>();
     app.setValidatorCompiler(TypeBoxValidatorCompiler);
     // Bodies are JSON or nothing: other types (forms, plain text) are refused with 415.
@@ -170,6 +189,11 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
 
     // The browser protections, before anything else runs. (vision.md: security first.)
     app.addHook('onRequest', async (request, reply) => {
+        // Every reply, refusals included: browsers mustn't guess a reply is a script or a style,
+        // and other sites mustn't pull one in at all (docs/security.md, T4).
+        for (const [name, value] of Object.entries(replyHeaders)) {
+            reply.header(name, value);
+        }
         if (!allowedHost(request.headers.host)) {
             return reply
                 .code(403)
@@ -218,8 +242,6 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
             decorateReply: false,
             setHeaders: (response) => {
                 response.header('content-security-policy', contentSecurityPolicy);
-                response.header('x-content-type-options', 'nosniff');
-                response.header('referrer-policy', 'no-referrer');
             },
         });
     } else {
@@ -268,46 +290,57 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     // --- Live traffic ----------------------------------------------------------------------------
 
     await app.register(fastifyWebsocket, { options: { maxPayload: maxMessageBytes } });
-    app.get(paths.live, { websocket: true }, (socket) => {
-        const client: Client = socket;
-        hub.add(client);
-        socket.on('close', () => hub.remove(client));
-        socket.on('error', () => hub.remove(client));
-        socket.on('message', (data, isBinary) => {
-            const problem = isBinary ? 'messages must be JSON text' : runCommand(String(data));
-            if (problem !== undefined) {
-                send(client, { type: 'error', message: problem });
-            }
-        });
+    app.route({
+        method: 'GET',
+        url: paths.live,
+        // A plain request, not a WebSocket handshake: refuse it like any other bad request.
+        handler: (_request, reply) =>
+            reply
+                .code(400)
+                .send(
+                    errorReply('invalid-request', `${paths.live} takes WebSocket connections only`),
+                ),
+        wsHandler: (socket) => {
+            const client: Client = socket;
+            hub.add(client);
+            socket.on('close', () => hub.remove(client));
+            socket.on('error', () => hub.remove(client));
+            socket.on('message', (data, isBinary) => {
+                const problem = isBinary ? 'messages must be JSON text' : runCommand(String(data));
+                if (problem !== undefined) {
+                    send(client, { type: 'error', message: problem });
+                }
+            });
 
-        /** Carries out one command; returns why it couldn't be, if it couldn't at once. */
-        function runCommand(text: string): string | undefined {
-            let value: unknown;
-            try {
-                value = JSON.parse(text);
-            } catch {
-                return 'not JSON';
+            /** Carries out one command; returns why it couldn't be, if it couldn't at once. */
+            function runCommand(text: string): string | undefined {
+                let value: unknown;
+                try {
+                    value = JSON.parse(text);
+                } catch {
+                    return 'not JSON';
+                }
+                if (!commandChecker.Check(value)) {
+                    const [first] = commandChecker.Errors(value);
+                    return `not a command: ${first ? `${first.instancePath} ${first.message}` : 'invalid'}`;
+                }
+                switch (value.type) {
+                    case 'note.on':
+                        return notifyProblem(
+                            audio.notify('note.on', { key: value.key, velocity: value.velocity }),
+                        );
+                    case 'note.off':
+                        return notifyProblem(audio.notify('note.off', { key: value.key }));
+                    case 'settings.set':
+                        // Success reaches every client as a `settings` event, from the audio service.
+                        audio.request('settings.set', value.values).catch((error: unknown) => {
+                            const message = error instanceof Error ? error.message : String(error);
+                            send(client, { type: 'error', message });
+                        });
+                        return undefined;
+                }
             }
-            if (!commandChecker.Check(value)) {
-                const [first] = commandChecker.Errors(value);
-                return `not a command: ${first ? `${first.instancePath} ${first.message}` : 'invalid'}`;
-            }
-            switch (value.type) {
-                case 'note.on':
-                    return notifyProblem(
-                        audio.notify('note.on', { key: value.key, velocity: value.velocity }),
-                    );
-                case 'note.off':
-                    return notifyProblem(audio.notify('note.off', { key: value.key }));
-                case 'settings.set':
-                    // Success reaches every client as a `settings` event, from the audio service.
-                    audio.request('settings.set', value.values).catch((error: unknown) => {
-                        const message = error instanceof Error ? error.message : String(error);
-                        send(client, { type: 'error', message });
-                    });
-                    return undefined;
-            }
-        }
+        },
     });
 
     return app;
