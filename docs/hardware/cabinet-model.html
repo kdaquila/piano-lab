@@ -52,6 +52,7 @@
     </select>
   </label>
   <label><input type="checkbox" id="pathtrace"> Path-traced still</label>
+  <button id="resetview">Reset view</button>
   <div id="ptbar" hidden><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
 </div>
 <div id="report"></div>
@@ -294,12 +295,40 @@ const pt = { on: false, tracer: null, dirty: true, changedAt: 0 };
 function ptChanged() { pt.dirty = true; pt.changedAt = performance.now(); }
 
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 50);
-camera.position.set(1.6, 1.4, 2.4);
-
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.65, 0);
 controls.enableDamping = true;
-controls.update();
+
+// The view (camera position and orbit centre) is kept in the browser across reloads.
+// "Reset view" goes back to the default view and forgets the saved one.
+const VIEW_KEY = 'piano-cabinet-view';
+const DEFAULT_VIEW = { position: [1.6, 1.4, 2.4], target: [0, 0.65, 0] };
+function setView({ position, target }) {
+  camera.position.set(...position);
+  controls.target.set(...target);
+  controls.update();
+}
+function loadView() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY));
+    const ok = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+    if (ok(v?.position) && ok(v?.target)) return v;
+  } catch { /* nothing saved, or unreadable */ }
+  return DEFAULT_VIEW;
+}
+setView(loadView());
+// Save once the view settles (damping keeps it moving briefly after the mouse stops).
+let viewSaveTimer;
+controls.addEventListener('change', () => {
+  clearTimeout(viewSaveTimer);
+  viewSaveTimer = setTimeout(() => localStorage.setItem(VIEW_KEY, JSON.stringify({
+    position: camera.position.toArray(), target: controls.target.toArray(),
+  })), 300);
+});
+document.getElementById('resetview').addEventListener('click', () => {
+  localStorage.removeItem(VIEW_KEY);
+  setView(DEFAULT_VIEW);
+  clearTimeout(viewSaveTimer); // setView fired a change: don't save the default as a view
+});
 
 // The HDRI supplies the fill light. (No hemisphere light: the path tracer ignores those,
 // so the real-time view and the path-traced still would be lit differently.)

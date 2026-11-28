@@ -33,6 +33,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - **Finish:** walnut, silver oak or polished black.
 - **On the shelf:** nothing, a phone, a tablet or sheet music. The phone and tablet show a mock-up of a piano plugin screen.
 - **Path-traced still:** switches from the real-time view to a path tracer, which refines the same view sample by sample, with soft shadows, true reflections and light bouncing between surfaces. *Save PNG* downloads the current image. Orbiting or changing anything starts it over.
+- **Reset view:** the view (where the camera is and what it orbits around) is kept in the browser across reloads. This button goes back to the default view.
 
 ### Parametric: every dimension is a slider
 The model is built entirely from named parameters, so it can be tweaked without touching the code. The way of working: Claude builds the geometry from reference photos or descriptions, and the owner fine-tunes it with the sliders.
