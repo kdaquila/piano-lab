@@ -113,8 +113,9 @@ const SCHEMA = [
   ['Legs and casters', 'toeHeight', 'Toe block height', 7.6, 2, 15, 0.1, 'cm'],
   ['Legs and casters', 'toeOverhang', 'Toe block overhang (each side)', 0, 0, 3, 0.1, 'cm'],
   ['Legs and casters', 'casterDiameter', 'Caster wheel diameter', 2.5, 1, 8, 0.1, 'cm'],
-  ['Legs and casters', 'casterWheelWidth', 'Caster wheel width', 1, 0.4, 3, 0.1, 'cm'],
-  ['Legs and casters', 'casterPlateSize', 'Caster mounting plate (square)', 1.6, 1, 6, 0.1, 'cm'],
+  ['Legs and casters', 'casterWheelWidth', 'Caster wheels width (both)', 1.3, 0.4, 4, 0.1, 'cm'],
+  ['Legs and casters', 'casterPlateWidth', 'Caster plate width (across)', 1.6, 1, 6, 0.1, 'cm'],
+  ['Legs and casters', 'casterPlateLength', 'Caster plate length (front to back)', 3, 1, 8, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetSide', 'Caster inset from the sides', 1, 0, 15, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetFront', 'Front caster inset (behind cheek front)', 3.8, 1, 15, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetBack', 'Back caster inset (from the back)', 6.7, 1, 15, 0.1, 'cm'],
@@ -931,41 +932,60 @@ function build(P) {
         [cx + LEG, KB_SHELF_BOTTOM, ARM_FRONT - P.legSetback], cabinet);
     box(`toe-${n}`, mat.wood, [cx - TOE, FLOOR, FRONT], [cx + TOE, TOE_TOP, ARM_FRONT], cabinet);
   }
-  // Casters: brass, like an upright's. From the floor up: a wheel with a rounded tyre (rolling
-  // front to back), a fork of two side plates and a bridge, a swivel and a mounting plate that
-  // sits against the cabinet's underside. The small parts' sizes are cosmetic, fixed here.
+  // Casters: brass twin-wheel piano casters. From the floor up: two wheels side by side with a
+  // groove between, held by a horn-shaped fork (teardrop side plates wrapping over the top) whose
+  // axle trails behind the swivel, domed axle caps, a round swivel race and a rectangular plate
+  // against the cabinet's underside. The small parts' sizes are cosmetic, fixed here.
   const D = P.casterDiameter, WW = P.casterWheelWidth;
   const FORK_T = 0.0015, FORK_GAP = 0.0005, TOP_GAP = 0.0015, BRIDGE_T = 0.0025, SWIVEL_H = 0.0025, PLATE_T = 0.002;
-  const forkX = WW / 2 + FORK_GAP, forkZ = D * 0.55;
-  const bridgeY = D + TOP_GAP, swivelY = bridgeY + BRIDGE_T, plateY = swivelY + SWIVEL_H;
+  const AXLE_Z = -0.3 * D, AXLE_Y = D / 2;          // the axle trails behind the swivel
+  const forkX = WW / 2 + FORK_GAP;                  // inner faces of the fork's side plates
+  const topY = D + TOP_GAP, swivelY = topY + BRIDGE_T, plateY = swivelY + SWIVEL_H;
   const CASTER_H = plateY + PLATE_T;               // floor to the top of the mounting plate
-  const e = Math.min(WW / 2, D / 2) * 0.35;        // tyre rounding
-  const tyre = [new THREE.Vector2(0, -WW / 2)];
-  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.sin(a), -WW / 2 + e - e * Math.cos(a))); }
-  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.cos(a), WW / 2 - e + e * Math.sin(a))); }
-  tyre.push(new THREE.Vector2(0, WW / 2));
-  const wheelGeo = new THREE.LatheGeometry(tyre, 40);
-  wheelGeo.rotateZ(Math.PI / 2);                   // lathe axis (y) -> x: the wheel rolls along z
-  const capGeo = new THREE.CylinderGeometry(D * 0.12, D * 0.12, 0.002, 20).rotateZ(Math.PI / 2);
-  const swivelGeo = new THREE.CylinderGeometry(Math.min(P.casterPlateSize, forkZ) * 0.3, Math.min(P.casterPlateSize, forkZ) * 0.35, SWIVEL_H, 24);
-  const part = (geo, parent, x, y, z) => {
+  // One wheel of the pair: a lathe with a rounded tyre, axis along x.
+  const GROOVE = WW * 0.08, wheelW = (WW - GROOVE) / 2;
+  const e = Math.min(wheelW / 2, D / 2) * 0.45;
+  const tyre = [new THREE.Vector2(0, -wheelW / 2)];
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.sin(a), -wheelW / 2 + e - e * Math.cos(a))); }
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.cos(a), wheelW / 2 - e + e * Math.sin(a))); }
+  tyre.push(new THREE.Vector2(0, wheelW / 2));
+  const wheelGeo = new THREE.LatheGeometry(tyre, 48).rotateZ(Math.PI / 2);
+  // Fork side plate: a teardrop in side view, wide under the swivel, round around the axle.
+  const rb = 0.3 * D, zf = 0.42 * D, zb = AXLE_Z - 0.75 * rb;
+  const horn = new THREE.Shape();                  // shape coords: (u = z, v = y)
+  horn.moveTo(zb, topY);
+  horn.lineTo(zf, topY);
+  horn.quadraticCurveTo(zf, AXLE_Y + rb * 0.4, AXLE_Z + rb, AXLE_Y);
+  horn.absarc(AXLE_Z, AXLE_Y, rb, 0, -Math.PI, true);
+  horn.quadraticCurveTo(zb, AXLE_Y + rb * 0.6, zb, topY);
+  const HB = 0.0004;                               // softened edges
+  const hornGeo = new THREE.ExtrudeGeometry(horn, {
+    depth: FORK_T - 2 * HB, curveSegments: 24, bevelEnabled: true, bevelThickness: HB, bevelSize: HB, bevelOffset: -HB, bevelSegments: 2,
+  });
+  hornGeo.translate(0, 0, HB);
+  hornGeo.rotateY(-Math.PI / 2);                   // shape u -> world z, extrusion -> world -x
+  const capGeo = new THREE.SphereGeometry(D * 0.14, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2); // dome facing +x
+  const raceR = Math.min(0.42 * D, P.casterPlateWidth / 2);
+  const raceGeo = new THREE.CylinderGeometry(raceR * 0.85, raceR, SWIVEL_H, 32);
+  const part = (geo, parent, x, y, z, flipX = false) => {
     const m = new THREE.Mesh(geo, mat.brass); m.position.set(x, y, z);
+    if (flipX) m.scale.x = -1;
     m.castShadow = m.receiveShadow = true; parent.add(m); return m;
   };
   const cxs = W/2 - P.casterInsetSide;
   for (const [x, z] of [[-cxs, ARM_FRONT - P.casterInsetFront], [cxs, ARM_FRONT - P.casterInsetFront],
                         [-cxs, BACK + P.casterInsetBack], [cxs, BACK + P.casterInsetBack]]) {
     const c = new THREE.Group(); c.name = 'caster'; c.position.set(x, 0, z); cabinet.add(c);
-    part(wheelGeo, c, 0, D / 2, 0);
     for (const s of [-1, 1]) {
-      box('caster-fork', mat.brass, [s * forkX - (s < 0 ? FORK_T : 0), D * 0.3, -forkZ / 2],
-          [s * forkX + (s > 0 ? FORK_T : 0), bridgeY + BRIDGE_T, forkZ / 2], c);
-      part(capGeo, c, s * (forkX + FORK_T + 0.001), D / 2, 0);
+      part(wheelGeo, c, s * (GROOVE / 2 + wheelW / 2), AXLE_Y, AXLE_Z);
+      // Side plates: the extrusion runs towards -x, so the right plate starts at its outer face.
+      part(hornGeo, c, s > 0 ? forkX + FORK_T : -forkX, 0, 0);
+      part(capGeo, c, s * (forkX + FORK_T), AXLE_Y, AXLE_Z, s < 0);
     }
-    box('caster-bridge', mat.brass, [-forkX - FORK_T, bridgeY, -forkZ / 2], [forkX + FORK_T, swivelY, forkZ / 2], c);
-    part(swivelGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
-    box('caster-plate', mat.brass, [-P.casterPlateSize / 2, plateY, -P.casterPlateSize / 2],
-        [P.casterPlateSize / 2, CASTER_H, P.casterPlateSize / 2], c);
+    box('caster-bridge', mat.brass, [-forkX - FORK_T, topY, zb], [forkX + FORK_T, swivelY, zf], c);
+    part(raceGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
+    box('caster-plate', mat.brass, [-P.casterPlateWidth / 2, plateY, -P.casterPlateLength / 2],
+        [P.casterPlateWidth / 2, CASTER_H, P.casterPlateLength / 2], c);
   }
 
   // ---------- Pedals ----------
