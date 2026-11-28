@@ -75,7 +75,6 @@ import { WebGLPathTracer } from 'three-gpu-pathtracer';
 const SCHEMA = [
   ['Cabinet', 'width', 'Width', 143.1, 120, 200, 0.1, 'cm'],
   ['Cabinet', 'height', 'Height (to under the lid)', 100, 80, 150, 0.1, 'cm'],
-  ['Cabinet', 'depth', 'Depth (back to front face)', 33.7, 25, 60, 0.1, 'cm'],
   ['Cabinet', 'sideThickness', 'Side panel thickness', 1.8, 1.5, 10, 0.1, 'cm'],
   ['Cabinet', 'floorClearance', 'Floor clearance', 2, 0, 10, 0.1, 'cm'],
   ['Cabinet', 'plinthThickness', 'Plinth thickness', 1.8, 1, 10, 0.1, 'cm'],
@@ -157,7 +156,8 @@ const SCHEMA = [
   ['Speakers', 'speakerWidth', 'Width', 19, 10, 30, 0.1, 'cm'],
   ['Speakers', 'speakerHeight', 'Height', 29, 15, 45, 0.1, 'cm'],
   ['Speakers', 'speakerDepth', 'Depth', 22, 10, 35, 0.1, 'cm'],
-  ['Speakers', 'speakerTilt', 'Tilt (face up)', 6.9, 0, 20, 0.1, '°'],
+  ['Speakers', 'speakerTilt', 'Tilt (face up)', 0, 0, 20, 0.1, '°'],
+  ['Speakers', 'speakerBackGap', 'Space behind them (sets the cabinet depth)', 2, 0, 15, 0.1, 'cm'],
   ['Speakers', 'speakerSetback', 'Face behind the cabinet front', 4, 1, 15, 0.1, 'cm'],
   ['Speakers', 'speakerLift', 'Lift above the plinth', 3, 0, 20, 0.1, 'cm'],
   ['Speakers', 'wooferDiameter', 'Woofer diameter', 13, 5, 20, 0.1, 'cm'],
@@ -165,11 +165,11 @@ const SCHEMA = [
   ['Speakers', 'tweeterDiameter', 'Tweeter diameter', 3.6, 1, 6, 0.1, 'cm'],
   ['Speakers', 'tweeterHeight', 'Tweeter centre height (on the face)', 22, 10, 40, 0.1, 'cm'],
 
-  ['Electronics', 'pcLeft', 'PC left edge (from the centre)', -51.1, -75, 40, 0.1, 'cm'],
-  ['Electronics', 'pcWidth', 'PC width', 35.6, 15, 50, 0.1, 'cm'],
-  ['Electronics', 'pcHeight', 'PC height', 7.6, 3, 20, 0.1, 'cm'],
-  ['Electronics', 'pcDepth', 'PC depth', 25.4, 10, 35, 0.1, 'cm'],
-  ['Electronics', 'pcFrontGap', 'PC set back from the line', 0, 0, 10, 0.1, 'cm'],
+  ['Electronics', 'pcLeft', 'PC left edge (from the centre)', -17.8, -75, 40, 0.1, 'cm'],
+  ['Electronics', 'pcWidth', 'PC width', 35.6, 5, 50, 0.1, 'cm'],
+  ['Electronics', 'pcHeight', 'PC height (standing on its edge)', 25.4, 3, 45, 0.1, 'cm'],
+  ['Electronics', 'pcDepth', 'PC depth (front to back)', 7.6, 3, 35, 0.1, 'cm'],
+  ['Electronics', 'pcBackGap', 'PC gap from the back frame', 0.5, 0, 15, 0.1, 'cm'],
   ['Electronics', 'ampLeft', 'Amp left edge (from the centre)', 5, -75, 70, 0.1, 'cm'],
   ['Electronics', 'ampWidth', 'Amp width', 13, 5, 30, 0.1, 'cm'],
   ['Electronics', 'ampHeight', 'Amp height', 4, 1, 15, 0.1, 'cm'],
@@ -576,7 +576,11 @@ function build(P) {
   const piano = new THREE.Group(); piano.name = 'piano';
 
   const W = P.width, H = P.height;
-  const BACK = FRONT - P.depth;            // back edge of the cabinet (open back)
+  // The cabinet is just deep enough for the speakers: their setback, their depth (tilted, if
+  // they are) and a gap behind them.
+  const DEPTH = P.speakerSetback + P.speakerHeight * Math.sin(P.speakerTilt)
+              + P.speakerDepth * Math.cos(P.speakerTilt) + P.speakerBackGap;
+  const BACK = FRONT - DEPTH;              // back edge of the cabinet (open back)
   const SIDE = P.sideThickness;
   const IN = W / 2 - SIDE;                 // inner half-width
   const FLOOR = P.floorClearance;          // bottom of the side panels, plinth and toe blocks
@@ -791,7 +795,7 @@ function build(P) {
   // ---------- Gear (rough placeholder sizes, check real specs before building) ----------
   const gear = new THREE.Group(); gear.name = 'gear'; piano.add(gear);
 
-  // Speakers: lower corners, outside the knee zone, behind the fabric, tilted up a little.
+  // Speakers: lower corners, outside the knee zone, behind the fabric, facing forward.
   const CENTRE = P.kneeZoneWidth / 2;
   const SPK_X = (IN + CENTRE) / 2;          // centred between the knee zone and the side panel
   for (const s of [-1, 1]) {
@@ -844,12 +848,17 @@ function build(P) {
     keys.set(midi, mesh);
   }
 
-  // Upper cabinet: electronics on the inner shelf, behind the slanted panel.
+  // PC: a slim SilverStone-style Mini-ITX case (~7.6 x 25.4 x 35.6 cm), standing on its long edge
+  // on the plinth, between the speakers and against the back frame.
+  const pc = { left: P.pcLeft, right: P.pcLeft + P.pcWidth, bottom: LOW_Y0, top: LOW_Y0 + P.pcHeight,
+               back: BACK + P.backFrameDepth + P.pcBackGap };
+  pc.front = pc.back + P.pcDepth;
+  box('pc', mat.pc, [pc.left, pc.bottom, pc.back], [pc.right, pc.top, pc.front], gear);
+
+  // Upper cabinet: the amp and audio interface on the music shelf, behind the slanted panel.
   // Each item's front sits on a line EF (behind the panel), set back by its own gap.
   const EF = FRONT - P.gearSetback;
   const gearItems = [
-    // PC: slim SilverStone-style Mini-ITX case, ~7.6 x 25.4 x 35.6 cm, lying flat.
-    { name: 'pc', label: 'PC', material: mat.pc, left: P.pcLeft, w: P.pcWidth, h: P.pcHeight, d: P.pcDepth, gap: P.pcFrontGap },
     { name: 'fosi-amp', label: 'Amp', material: mat.amp, left: P.ampLeft, w: P.ampWidth, h: P.ampHeight, d: P.ampDepth, gap: P.ampFrontGap },
     { name: 'scarlett', label: 'Interface', material: mat.scarlett, left: P.interfaceLeft, w: P.interfaceWidth, h: P.interfaceHeight, d: P.interfaceDepth, gap: P.interfaceFrontGap },
   ];
@@ -864,7 +873,7 @@ function build(P) {
     m: {
       W, H, BACK, IN, UP_Y0, SLANT, PANEL_L, E, SHELF_TOP, KB_SHELF_BOTTOM, ARM_W, ARM_FRONT,
       SHELF_BOTTOM, SHELF_FRONT, LOW_Y0, LOW_Y1, RAIL, CENTRE, SPK_X, KEY_Y, KEY_FRONT,
-      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems,
+      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems, DEPTH, pc, FF,
     },
   };
 }
@@ -881,6 +890,7 @@ function measure(P, m) {
   const gaps = sorted.slice(1).map((it, i) => it.left - sorted[i].right);
 
   const derived = [
+    ['Cabinet depth (back to front face, from the speakers)', cm(m.DEPTH)],
     ['Upper section height (shelf to lid)', cm(m.H - m.UP_Y0)],
     ['Upper panel length (along the slant)', cm(m.PANEL_L)],
     ['Overall depth (back to cheek front)', cm(m.ARM_FRONT - m.BACK)],
@@ -895,7 +905,6 @@ function measure(P, m) {
   // [label, margin (cm), minimum wanted (cm)]
   const spkTop = m.LOW_Y0 + P.speakerLift + P.speakerHeight * Math.cos(P.speakerTilt);
   const spkBackBottom = m.LOW_Y0 + P.speakerLift - P.speakerDepth * Math.sin(P.speakerTilt);
-  const spkBackZ = FRONT - P.speakerSetback - P.speakerHeight * Math.sin(P.speakerTilt) - P.speakerDepth * Math.cos(P.speakerTilt);
   const leverOuter = P.pedalSpacing + P.pedalLeverWidth / 2;
   const checks = [
     ['Tablet clears the lid', cm(m.H - (m.UP_Y0 + P.tabletHeight * Math.cos(m.SLANT))), 1],
@@ -908,11 +917,13 @@ function measure(P, m) {
     ['Electronics fit between the side panels', cm(Math.min(...g.map(it => Math.min(it.left + m.IN, m.IN - it.right)))), 0],
     ['Electronics don\'t overlap each other', cm(Math.min(...gaps)), 0],
     ['Electronics fit the cabinet depth', cm(Math.min(...g.map(it => it.back - m.BACK))), 0],
+    ['PC fits between the speakers (each side)', cm(Math.min(m.pc.left + (m.SPK_X - P.speakerWidth / 2), (m.SPK_X - P.speakerWidth / 2) - m.pc.right)), 1],
+    ['PC clears the knee board', cm(FRONT - Math.max(m.FF, P.fabricInset + P.fabricThickness) - m.pc.front), 1],
+    ['PC fits under the keyboard shelf', cm(m.KB_SHELF_BOTTOM - m.pc.top), 1],
     ['Speakers stay outside the knee zone', cm(m.SPK_X - P.speakerWidth / 2 - m.CENTRE), 0],
     ['Speakers fit inside the side panels', cm(m.IN - (m.SPK_X + P.speakerWidth / 2)), 0],
     ['Speakers clear the plinth (tilted back edge)', cm(spkBackBottom - m.LOW_Y0), 0],
     ['Speakers fit under the knee rail', cm((m.LOW_Y1 - m.RAIL) - spkTop), 0],
-    ['Speakers fit the cabinet depth', cm(spkBackZ - m.BACK), 0],
     ['Pedal levers fit the slot (width)', cm(P.pedalSlotWidth / 2 - leverOuter), 0],
     // The slot starts 8 mm below the pedals' underside (see build).
     ['Pedal levers fit the slot (height)', cm(P.pedalSlotHeight - 0.008 - P.pedalThickness - P.pedalCrown), 0],
