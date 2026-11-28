@@ -22,8 +22,8 @@
 | [0.6 prelude](#06-prelude-developer-commands-through-npm) | Developer commands through npm: `npm run build`, `npm test`, `npm run check`, ... | Done ([#9](https://github.com/kdaquila/piano-lab/pull/9)) |
 | [0.6](#06-web-server-and-web-api) | Web server and web API: TypeScript web server, audio service behind the service pipe, API v0, settings saving (localhost only) | Done ([#12](https://github.com/kdaquila/piano-lab/pull/12)) |
 | [0.7](#07-web-ui) | Web UI: touch-first, desktop first, served by the web server | Done ([#15](https://github.com/kdaquila/piano-lab/pull/15)) |
-| [0.8](#08-threat-model-and-hardening) | Threat model and hardening, before the network opens | In review |
-| [0.9](#09-network-mode-and-pairing) | Network mode and pairing: opt-in, a paired phone as a remote | Not started |
+| [0.8](#08-threat-model-and-hardening) | Threat model and hardening, before the network opens | Done ([#18](https://github.com/kdaquila/piano-lab/pull/18)) |
+| [0.9](#09-network-mode-and-pairing) | Network mode and pairing: opt-in, a paired phone as a remote | In progress |
 | [0.10](#010-latency-measurement) | Latency measurement across Windows audio modes | Not started |
 
 ---
