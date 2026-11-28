@@ -98,10 +98,8 @@ const SCHEMA = [
   ['Upper section', 'frontFrameDepth', 'Front frame depth (rails, boards)', 1.8, 1, 8, 0.1, 'cm'],
   ['Upper section', 'gearSetback', 'Electronics setback from the front', 5.9, 0, 20, 0.1, 'cm'],
 
-  ['Fallboard and music shelf', 'fallboardKeyGap', 'Gap above the black keys', 0.7, 0.3, 5, 0.1, 'cm'],
-  ['Fallboard and music shelf', 'fallboardOverhang', 'Overhang over the key backs', 0, 0, 5, 0.1, 'cm'],
-  ['Fallboard and music shelf', 'musicShelfThickness', 'Music shelf thickness', 1.8, 0.5, 4, 0.1, 'cm'],
-  ['Fallboard and music shelf', 'musicShelfLip', 'Music shelf lip past the fallboard', 0, 0, 5, 0.1, 'cm'],
+  ['Music shelf', 'musicShelfThickness', 'Thickness', 1.8, 0.5, 4, 0.1, 'cm'],
+  ['Music shelf', 'musicShelfOverhang', 'Overhang over the key backs', 0, 0, 10, 0.1, 'cm'],
 
   ['Keyboard shelf and cheek blocks', 'cheekReach', 'Cheek block reach (from cabinet front)', 26.3, 20, 50, 0.1, 'cm'],
   ['Keyboard shelf and cheek blocks', 'cheekWidth', 'Cheek block width', 1.8, 2, 12, 0.1, 'cm'],
@@ -595,7 +593,7 @@ function build(P) {
   // ---------- Cabinet ----------
   const cabinet = new THREE.Group(); cabinet.name = 'cabinet'; piano.add(cabinet);
 
-  // The upper front leans back by SLANT, starting where the fallboard ends.
+  // The upper front leans back by SLANT, starting on top of the music shelf.
   const UP_Y0 = P.shelfHeight;             // bottom of the slanted upper front (= top of the music shelf)
   const SLANT = P.slant;                   // θ, lean-back angle of the upper front
   const TOP_Z = FRONT - (H - UP_Y0) * Math.tan(SLANT); // front edge at the top
@@ -650,20 +648,16 @@ function build(P) {
   // The electronics sit on the music shelf, which runs through to the open back (one board).
   const E = UP_Y0; // shelf top
 
-  // --- Fallboard: a vertical board behind the keys with a flat shelf on top (Boston-style) ---
-  // It hides the keyboard's back panel, and its top shelf is the one ledge for music and phone.
+  // --- Music shelf: one board from the open back to just over the back ends of the keys ---
+  // No fallboard: the shelf floats above the keyboard, which slides in and out underneath.
+  // In front of the upper panel it holds the phone or music; behind it, the electronics.
   const KEY_FRONT = ARM_FRONT - P.keySetback;
-  const FALL_FRONT = KEY_FRONT - P.whiteKeyLength + P.fallboardOverhang; // overhangs the back ends of the keys
+  const SHELF_FRONT = KEY_FRONT - P.whiteKeyLength + P.musicShelfOverhang; // front edge
   const SHELF_T = P.musicShelfThickness;
-  // Clears the black-key tops, leaving room to slide the keyboard in and out.
-  const FALL_BOTTOM = KEY_Y + P.blackKeyRise + P.fallboardKeyGap;
-  // Runs only between the cheek blocks, so its ends don't poke through their curved tops.
-  const FALL_X = W / 2 - ARM_W;            // inner face of the cheek blocks
-  box('fallboard', mat.wood, [-FALL_X, FALL_BOTTOM, FRONT - FF], [FALL_X, UP_Y0 - SHELF_T, FALL_FRONT], cabinet);
-  const SHELF_FRONT = FALL_FRONT + P.musicShelfLip; // front edge of the phone/music shelf
-  // One board: the music shelf in front of the upper panel and the electronics shelf behind it.
-  const MUSIC_X = Math.min(FALL_X, IN);
-  box('music-shelf', mat.wood, [-MUSIC_X, UP_Y0 - SHELF_T, BACK], [MUSIC_X, UP_Y0, SHELF_FRONT], cabinet);
+  const SHELF_BOTTOM = UP_Y0 - SHELF_T;
+  // Runs between the cheek blocks and the side panels, whichever is narrower.
+  const MUSIC_X = Math.min(W / 2 - ARM_W, IN);
+  box('music-shelf', mat.wood, [-MUSIC_X, SHELF_BOTTOM, BACK], [MUSIC_X, UP_Y0, SHELF_FRONT], cabinet);
 
   // --- On the shelf: phone, tablet or sheet music, leaning back on the slanted panel ---
   function device(name, w, h, bezel, screenMat) {
@@ -811,7 +805,7 @@ function build(P) {
     disc(mat.tweeter, P.tweeterDiameter / 2, 0.01, [0, P.tweeterHeight, 0.002], spk);
   }
 
-  // Keyboard controller on the shelf: body + 88 keys. Its back panel hides under the fallboard.
+  // Keyboard controller on the shelf: body + 88 keys. Its back slides under the music shelf.
   const KEYS_W = P.keyRangeWidth;
   const WHITE_LEN = P.whiteKeyLength, WHITE_H = P.whiteKeyHeight;
   const BLACK_LEN = P.blackKeyLength, BLACK_H = P.blackKeyRise;
@@ -869,7 +863,7 @@ function build(P) {
     // Positions and sizes the report measures (metres / radians).
     m: {
       W, H, BACK, IN, UP_Y0, SLANT, PANEL_L, E, SHELF_TOP, KB_SHELF_BOTTOM, ARM_W, ARM_FRONT,
-      FALL_BOTTOM, FALL_FRONT, SHELF_FRONT, LOW_Y0, LOW_Y1, RAIL, CENTRE, SPK_X, KEY_Y, KEY_FRONT,
+      SHELF_BOTTOM, SHELF_FRONT, LOW_Y0, LOW_Y1, RAIL, CENTRE, SPK_X, KEY_Y, KEY_FRONT,
       CTRL_W, CTRL_TOP, ctrlBackZ, gearItems,
     },
   };
@@ -895,7 +889,7 @@ function measure(P, m) {
     ['Music shelf depth (from the panel)', cm(m.SHELF_FRONT - FRONT)],
     ['Keyboard shelf top height', cm(m.SHELF_TOP)],
     ['Keyboard shelf underside height', cm(m.KB_SHELF_BOTTOM)],
-    ['Fallboard bottom height', cm(m.FALL_BOTTOM)],
+    ['Music shelf underside height', cm(m.SHELF_BOTTOM)],
     ['Leg width', cm(m.ARM_W - 2 * P.legInset)],
   ];
   // [label, margin (cm), minimum wanted (cm)]
@@ -907,7 +901,8 @@ function measure(P, m) {
     ['Tablet clears the lid', cm(m.H - (m.UP_Y0 + P.tabletHeight * Math.cos(m.SLANT))), 1],
     ['Keyboard fits between the cheek blocks (each side)', cm((m.W - 2 * m.ARM_W - m.CTRL_W) / 2), 1],
     ['Keyboard clears the back frame', cm(m.ctrlBackZ - (m.BACK + P.backFrameDepth)), 0],
-    ['Keyboard back slides under the fallboard', cm(m.FALL_BOTTOM - m.CTRL_TOP), 0.5],
+    ['Music shelf clears the black keys', cm(m.SHELF_BOTTOM - (m.KEY_Y + P.blackKeyRise)), 0.5],
+    ['Keyboard back slides under the music shelf', cm(m.SHELF_BOTTOM - m.CTRL_TOP), 0.5],
     ['Electronics clear the upper panel', cm(Math.min(...g.map(it => panelInnerZ(it.top) - it.front))), 1],
     ['Electronics stay below the lid', cm(Math.min(...g.map(it => m.H - it.top))), 1],
     ['Electronics fit between the side panels', cm(Math.min(...g.map(it => Math.min(it.left + m.IN, m.IN - it.right)))), 0],
