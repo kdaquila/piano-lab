@@ -19,7 +19,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - **Electronics:** a Mini-ITX PC (about 7.6 × 25 × 36 cm) stands on its long edge on the plinth, between the speakers and against the back frame. A Fosi amplifier and a Focusrite Scarlett audio interface sit behind the slanted upper panel, on the music shelf, which is one board running through to the open back.
 - **Speakers:** Polk ES15s in the lower corners, facing straight forward (not tilted) behind acoustically transparent fabric. The knee board is fabric except a narrow wooden panel (about 5 cm) above the pedals, like a grand piano's pedal lyre. Rear-only speakers were set aside: aimed into the wall, the treble would likely be dull and uneven.
 - **Keyboard:** a sturdy shelf takes a range of 88-key keyboards. Their own buttons are ignored except power, which is reached under the overhang. There is no fallboard: the music shelf floats above the back ends of the keys, 1.6 cm above the black keys, so the keyboard slides in and out underneath.
-- **Style:** curved cheek blocks inspired by a Boston upright, flush with the top of the shelf; straight legs; brass pedals, and brass casters that stand the cabinet 3.4 cm off the floor; a black polished finish.
+- **Style:** curved cheek blocks inspired by a Boston upright, flush with the top of the shelf; straight legs; brass pedals, and brass casters that stand the cabinet 3.4 cm off the floor; a walnut veneer finish (silver oak and polished black are the alternatives).
 
 ### Not decided yet
 - **Component sizes other than the PC are placeholders.** The speakers, amplifier, audio interface and keyboard are rough guesses, not checked against spec sheets. Measure them before designing any wood around them.
