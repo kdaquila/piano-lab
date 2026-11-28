@@ -11,7 +11,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 
 ### Decisions so far
 - **Shape:** an upright piano, always against a wall, with an open back. The open back lets the speakers and the electronics breathe, and gives access from behind.
-- **Built from plywood:** one sheet thickness (2.5 cm in the model) for every panel, shelf and frame part, with flush, square edges and no overhangs, so it can be cut from sheets and butt-jointed.
+- **Built from plywood:** one sheet thickness (18 mm plywood) for every panel, shelf and frame part, with flush, square edges and no overhangs, so it can be cut from sheets and butt-jointed.
 - **Size:** compact: 143.1 cm wide, 33.7 cm deep (60 cm including the cheek blocks), 1.00 m tall to under the lid.
 - **Upper panel:** slanted back 10 degrees, one seamless panel that lifts off (hidden clips or magnets), as on a real upright.
 - **Upper section:** 21.4 cm tall, sized for a tablet in landscape to clear the lid. Sheet music may stand taller than the lid.
