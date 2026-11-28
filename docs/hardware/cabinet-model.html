@@ -39,6 +39,7 @@
   <label>Finish:
     <select id="finish">
       <option value="walnut" selected>Walnut</option>
+      <option value="oak">Silver oak</option>
       <option value="black">Black (polished ebony)</option>
     </select>
   </label>
@@ -51,10 +52,11 @@
     </select>
   </label>
   <label><input type="checkbox" id="pathtrace"> Path-traced still</label>
+  <button id="resetview">Reset view</button>
   <div id="ptbar" hidden><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
 </div>
 <div id="report"></div>
-<div id="hint">Drag to orbit · scroll to zoom · right-drag to pan · gear sizes are rough placeholders</div>
+<div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right- or middle-drag to pan · gear sizes are rough placeholders</div>
 <div id="toast"></div>
 <script type="module">
 import * as THREE from 'three';
@@ -71,70 +73,76 @@ import { WebGLPathTracer } from 'three-gpu-pathtracer';
 // Cosmetic numbers (edge rounding, bevels) are fixed in the code.
 // [folder, key, label, default, min, max, step, unit]
 const SCHEMA = [
-  ['Cabinet', 'width', 'Width', 156, 120, 200, 0.1, 'cm'],
-  ['Cabinet', 'height', 'Height (to under the lid)', 120, 100, 150, 0.1, 'cm'],
-  ['Cabinet', 'depth', 'Depth (back to front face)', 36, 25, 60, 0.1, 'cm'],
-  ['Cabinet', 'sideThickness', 'Side panel thickness', 5, 1.5, 10, 0.1, 'cm'],
-  ['Cabinet', 'floorClearance', 'Floor clearance', 2, 0, 10, 0.1, 'cm'],
-  ['Cabinet', 'plinthThickness', 'Plinth thickness', 4, 1, 10, 0.1, 'cm'],
+  ['Cabinet', 'width', 'Width', 143.1, 120, 200, 0.1, 'cm'],
+  ['Cabinet', 'height', 'Height (to under the lid)', 100, 80, 150, 0.1, 'cm'],
+  ['Cabinet', 'sideThickness', 'Side panel thickness', 1.8, 1.5, 10, 0.1, 'cm'],
+  ['Cabinet', 'floorClearance', 'Floor clearance', 3.4, 0, 10, 0.1, 'cm'],
+  ['Cabinet', 'plinthThickness', 'Plinth thickness', 1.8, 1, 10, 0.1, 'cm'],
   ['Cabinet', 'wallGap', 'Gap to the wall', 6, 0, 20, 0.1, 'cm'],
 
-  ['Lid', 'lidThickness', 'Thickness', 3, 1, 6, 0.1, 'cm'],
-  ['Lid', 'lidOverhangSide', 'Overhang at the sides', 1.5, 0, 5, 0.1, 'cm'],
-  ['Lid', 'lidOverhangFront', 'Overhang at the front', 2.5, 0, 6, 0.1, 'cm'],
-  ['Lid', 'lidOverhangBack', 'Overhang at the back', 1, 0, 5, 0.1, 'cm'],
+  ['Lid', 'lidThickness', 'Thickness', 1.8, 1, 6, 0.1, 'cm'],
+  ['Lid', 'lidOverhangSide', 'Overhang at the sides', 0, 0, 5, 0.1, 'cm'],
+  ['Lid', 'lidOverhangFront', 'Overhang at the front', 0, 0, 6, 0.1, 'cm'],
+  ['Lid', 'lidOverhangBack', 'Overhang at the back', 0, 0, 5, 0.1, 'cm'],
 
-  ['Back frame', 'backPostSpacing', 'Post spacing (centre to centre)', 84, 20, 180, 0.1, 'cm'],
-  ['Back frame', 'backPostWidth', 'Post width', 8, 2, 15, 0.1, 'cm'],
-  ['Back frame', 'backFrameDepth', 'Frame depth', 4, 1, 10, 0.1, 'cm'],
-  ['Back frame', 'backRailHeight', 'Cross rail height (bottom)', 60, 10, 110, 0.1, 'cm'],
-  ['Back frame', 'backRailThickness', 'Cross rail thickness', 6, 2, 15, 0.1, 'cm'],
+  ['Back frame', 'backPostSpacing', 'Post spacing (centre to centre)', 81, 20, 180, 0.1, 'cm'],
+  ['Back frame', 'backPostWidth', 'Post width', 5.1, 2, 15, 0.1, 'cm'],
+  ['Back frame', 'backFrameDepth', 'Frame depth', 1.8, 1, 10, 0.1, 'cm'],
+  ['Back frame', 'backRailHeight', 'Cross rail height (bottom)', 43.8, 10, 110, 0.1, 'cm'],
+  ['Back frame', 'backRailThickness', 'Cross rail thickness', 1.8, 1, 15, 0.1, 'cm'],
 
-  ['Upper section', 'shelfHeight', 'Music shelf height (top)', 89, 75, 110, 0.1, 'cm'],
-  ['Upper section', 'slant', 'Upper panel lean-back', 12, 0, 25, 0.5, '°'],
-  ['Upper section', 'upperPanelThickness', 'Upper panel thickness', 2, 0.5, 5, 0.1, 'cm'],
-  ['Upper section', 'electronicsShelfThickness', 'Electronics shelf thickness', 2, 0.5, 5, 0.1, 'cm'],
-  ['Upper section', 'frontFrameDepth', 'Front frame depth (rails, boards)', 3, 1, 8, 0.1, 'cm'],
-  ['Upper section', 'gearSetback', 'Electronics setback from the front', 6.5, 0, 20, 0.1, 'cm'],
+  ['Upper section', 'shelfHeight', 'Music shelf height (top)', 78.6, 75, 110, 0.1, 'cm'],
+  ['Upper section', 'slant', 'Upper panel lean-back', 15, 0, 25, 0.5, '°'],
+  ['Upper section', 'upperPanelThickness', 'Upper panel thickness', 1.8, 0.5, 5, 0.1, 'cm'],
+  ['Upper section', 'frontFrameDepth', 'Front frame depth (rails, boards)', 1.8, 1, 8, 0.1, 'cm'],
+  ['Upper section', 'gearSetback', 'Electronics setback from the front', 5.9, 0, 20, 0.1, 'cm'],
 
-  ['Fallboard and music shelf', 'fallboardKeyGap', 'Gap above the black keys', 1.5, 0.3, 5, 0.1, 'cm'],
-  ['Fallboard and music shelf', 'fallboardOverhang', 'Overhang over the key backs', 1.2, 0, 5, 0.1, 'cm'],
-  ['Fallboard and music shelf', 'musicShelfThickness', 'Music shelf thickness', 1.6, 0.5, 4, 0.1, 'cm'],
-  ['Fallboard and music shelf', 'musicShelfLip', 'Music shelf lip past the fallboard', 1.2, 0, 5, 0.1, 'cm'],
+  ['Music shelf', 'musicShelfThickness', 'Thickness', 1.8, 0.5, 4, 0.1, 'cm'],
+  ['Music shelf', 'musicShelfOverhang', 'Overhang over the key backs', 0, 0, 10, 0.1, 'cm'],
 
-  ['Keyboard shelf and cheek blocks', 'cheekReach', 'Cheek block reach (from cabinet front)', 32, 20, 50, 0.1, 'cm'],
-  ['Keyboard shelf and cheek blocks', 'cheekWidth', 'Cheek block width', 5, 2, 12, 0.1, 'cm'],
-  ['Keyboard shelf and cheek blocks', 'cheekRise', 'Cheek front height above the keys', 3.5, 0, 10, 0.1, 'cm'],
-  ['Keyboard shelf and cheek blocks', 'cheekFlatSetback', 'Flat top ends behind the music shelf front', 6, 0, 20, 0.1, 'cm'],
-  ['Keyboard shelf and cheek blocks', 'keyboardShelfThickness', 'Keyboard shelf thickness', 3, 1, 6, 0.1, 'cm'],
-  ['Keyboard shelf and cheek blocks', 'keyboardShelfSetback', 'Keyboard shelf setback (behind cheek front)', 2, 0, 10, 0.1, 'cm'],
+  ['Keyboard shelf and cheek blocks', 'cheekReach', 'Cheek block reach (from cabinet front)', 26.3, 20, 50, 0.1, 'cm'],
+  ['Keyboard shelf and cheek blocks', 'cheekWidth', 'Cheek block width', 1.8, 1, 12, 0.1, 'cm'],
+  ['Keyboard shelf and cheek blocks', 'cheekRise', 'Cheek front height above the keys', 0, 0, 10, 0.1, 'cm'],
+  ['Keyboard shelf and cheek blocks', 'cheekFlatSetback', 'Flat top ends behind the music shelf front', 0, 0, 20, 0.1, 'cm'],
+  ['Keyboard shelf and cheek blocks', 'keyboardShelfThickness', 'Keyboard shelf thickness', 1.8, 1, 6, 0.1, 'cm'],
+  ['Keyboard shelf and cheek blocks', 'keyboardShelfSetback', 'Keyboard shelf setback (behind cheek front)', 0, 0, 10, 0.1, 'cm'],
 
-  ['Legs and casters', 'legDepth', 'Leg depth', 6, 2, 15, 0.1, 'cm'],
-  ['Legs and casters', 'legSetback', 'Leg setback (behind cheek front)', 1, 0, 10, 0.1, 'cm'],
-  ['Legs and casters', 'legInset', 'Leg inset (each side of the cheek)', 0.3, 0, 2, 0.1, 'cm'],
-  ['Legs and casters', 'toeHeight', 'Toe block height', 6, 2, 15, 0.1, 'cm'],
-  ['Legs and casters', 'toeOverhang', 'Toe block overhang (each side)', 0.4, 0, 3, 0.1, 'cm'],
-  ['Legs and casters', 'casterDiameter', 'Caster diameter', 4, 2, 8, 0.1, 'cm'],
-  ['Legs and casters', 'casterInsetSide', 'Caster inset from the sides', 4, 1, 15, 0.1, 'cm'],
-  ['Legs and casters', 'casterInsetFront', 'Front caster inset (behind cheek front)', 3, 1, 15, 0.1, 'cm'],
-  ['Legs and casters', 'casterInsetBack', 'Back caster inset (from the back)', 4, 1, 15, 0.1, 'cm'],
+  ['Legs and casters', 'legDepth', 'Leg depth', 6.5, 2, 15, 0.1, 'cm'],
+  ['Legs and casters', 'legSetback', 'Leg setback (behind cheek front)', 0, 0, 10, 0.1, 'cm'],
+  ['Legs and casters', 'legInset', 'Leg inset (each side of the cheek)', 0, 0, 2, 0.1, 'cm'],
+  ['Legs and casters', 'toeHeight', 'Toe block height', 7.6, 2, 15, 0.1, 'cm'],
+  ['Legs and casters', 'toeOverhang', 'Toe block overhang (each side)', 0, 0, 3, 0.1, 'cm'],
+  ['Legs and casters', 'casterDiameter', 'Caster wheel diameter', 2.5, 1, 8, 0.1, 'cm'],
+  ['Legs and casters', 'casterWheelWidth', 'Caster wheels width (both)', 1.3, 0.4, 4, 0.1, 'cm'],
+  ['Legs and casters', 'casterPlateWidth', 'Caster plate width (across)', 1.6, 1, 6, 0.1, 'cm'],
+  ['Legs and casters', 'casterPlateLength', 'Caster plate length (front to back)', 3, 1, 8, 0.1, 'cm'],
+  ['Legs and casters', 'casterInsetSide', 'Caster inset from the sides', 1, 0, 15, 0.1, 'cm'],
+  ['Legs and casters', 'casterInsetFront', 'Front caster inset (behind cheek front)', 3.8, 1, 15, 0.1, 'cm'],
+  ['Legs and casters', 'casterInsetBack', 'Back caster inset (from the back)', 6.7, 1, 15, 0.1, 'cm'],
 
   ['Knee board', 'kneeRailHeight', 'Rail height (top and bottom)', 3.5, 1, 10, 0.1, 'cm'],
-  ['Knee board', 'kneeZoneWidth', 'Knee zone width (between the speakers)', 72, 40, 110, 0.1, 'cm'],
-  ['Knee board', 'pedalPanelWidth', 'Wooden pedal panel width', 20, 5, 50, 0.1, 'cm'],
-  ['Knee board', 'fabricInset', 'Fabric inset (behind the front)', 1.5, 0, 3, 0.1, 'cm'],
-  ['Knee board', 'fabricThickness', 'Fabric panel thickness', 1, 0.2, 2, 0.1, 'cm'],
+  ['Knee board', 'kneeZoneWidth', 'Knee zone width (between the speakers)', 40, 20, 110, 0.1, 'cm'],
+  ['Knee board', 'pedalPanelWidth', 'Wooden pedal panel width', 5, 0, 50, 0.1, 'cm'],
+  ['Knee board', 'fabricInset', 'Fabric inset (behind the front)', 0, 0, 3, 0.1, 'cm'],
+  ['Knee board', 'fabricThickness', 'Fabric panel thickness', 2, 0.2, 4, 0.1, 'cm'],
 
-  ['Pedals', 'pedalSpacing', 'Spacing (centre to centre)', 7, 4, 12, 0.1, 'cm'],
+  ['Pedals', 'pedalSpacing', 'Spacing (centre to centre)', 9.1, 4, 12, 0.1, 'cm'],
   ['Pedals', 'pedalHeight', 'Height above the floor', 4.8, 2, 12, 0.1, 'cm'],
-  ['Pedals', 'pedalSetback', 'Lever start (behind the front)', 1.5, 0, 5, 0.1, 'cm'],
-  ['Pedals', 'pedalTilt', 'Tilt (pad up)', 4.6, 0, 15, 0.1, '°'],
-  ['Pedals', 'pedalLength', 'Length', 12.5, 8, 20, 0.1, 'cm'],
-  ['Pedals', 'pedalLeverLength', 'Straight lever length', 5, 2, 10, 0.1, 'cm'],
-  ['Pedals', 'pedalLeverWidth', 'Lever width', 1.6, 0.8, 3, 0.1, 'cm'],
-  ['Pedals', 'pedalPadWidth', 'Foot pad width', 3.8, 2, 6, 0.1, 'cm'],
-  ['Pedals', 'pedalThickness', 'Thickness', 0.8, 0.3, 2, 0.1, 'cm'],
-  ['Pedals', 'pedalSlotWidth', 'Slot width', 20, 10, 40, 0.1, 'cm'],
+  ['Pedals', 'pedalSetback', 'Lever start (behind the front)', 1.2, 0, 5, 0.1, 'cm'],
+  ['Pedals', 'pedalTilt', 'Tilt (pad up)', 3.9, 0, 15, 0.1, '°'],
+  ['Pedals', 'pedalLength', 'Length', 11.1, 8, 20, 0.1, 'cm'],
+  ['Pedals', 'pedalLeverWidth', 'Width at the hinge end', 0.8, 0.3, 4, 0.1, 'cm'],
+  ['Pedals', 'pedalWaistAt', 'Waist from the hinge end', 1, 0.3, 10, 0.1, 'cm'],
+  ['Pedals', 'pedalWaistWidth', 'Waist width', 2.2, 0.8, 4, 0.1, 'cm'],
+  ['Pedals', 'pedalWidestAt', 'Widest point from the hinge end', 8.9, 4, 18, 0.1, 'cm'],
+  ['Pedals', 'pedalPadWidth', 'Foot pad width (widest)', 4.1, 2, 6, 0.1, 'cm'],
+  ['Pedals', 'pedalThickness', 'Thickness', 1, 0.3, 2.5, 0.1, 'cm'],
+  ['Pedals', 'pedalEdgeRound', 'Top edge rounding (radius)', 0.3, 0.05, 1.2, 0.05, 'cm'],
+  ['Pedals', 'pedalBottomEdgeRound', 'Bottom edge rounding (radius)', 0.07, 0.02, 1.2, 0.01, 'cm'],
+  ['Pedals', 'pedalCrown', 'Crown (top domed across)', 0.1, 0, 0.6, 0.05, 'cm'],
+  ['Pedals', 'pedalToeDrop', 'Toe curls down by', 0.2, 0, 2, 0.05, 'cm'],
+  ['Pedals', 'pedalToeLength', 'Toe curl length', 2.4, 0.5, 6, 0.1, 'cm'],
+  ['Pedals', 'pedalSlotWidth', 'Slot width', 21, 10, 40, 0.1, 'cm'],
   ['Pedals', 'pedalSlotHeight', 'Slot height', 2.5, 1, 6, 0.1, 'cm'],
 
   ['Keyboard (controller)', 'keyTop', 'Key top height', 74, 65, 85, 0.1, 'cm'],
@@ -142,7 +150,7 @@ const SCHEMA = [
   ['Keyboard (controller)', 'controllerWidth', 'Body width', 132, 120, 145, 0.1, 'cm'],
   ['Keyboard (controller)', 'controllerDepth', 'Body depth', 34, 20, 45, 0.1, 'cm'],
   ['Keyboard (controller)', 'keyRangeWidth', 'Width of the 88 keys', 122, 115, 130, 0.1, 'cm'],
-  ['Keyboard (controller)', 'keySetback', 'Key fronts behind the cheek front', 7, 0, 20, 0.1, 'cm'],
+  ['Keyboard (controller)', 'keySetback', 'Key fronts behind the cheek front', 2, 0, 20, 0.1, 'cm'],
   ['Keyboard (controller)', 'whiteKeyLength', 'White key length', 15, 10, 18, 0.1, 'cm'],
   ['Keyboard (controller)', 'whiteKeyHeight', 'White key height', 2.2, 1, 3, 0.1, 'cm'],
   ['Keyboard (controller)', 'blackKeyLength', 'Black key length', 9.5, 6, 12, 0.1, 'cm'],
@@ -152,19 +160,20 @@ const SCHEMA = [
   ['Speakers', 'speakerWidth', 'Width', 19, 10, 30, 0.1, 'cm'],
   ['Speakers', 'speakerHeight', 'Height', 29, 15, 45, 0.1, 'cm'],
   ['Speakers', 'speakerDepth', 'Depth', 22, 10, 35, 0.1, 'cm'],
-  ['Speakers', 'speakerTilt', 'Tilt (face up)', 6.9, 0, 20, 0.1, '°'],
+  ['Speakers', 'speakerTilt', 'Tilt (face up)', 0, 0, 20, 0.1, '°'],
+  ['Speakers', 'speakerBackGap', 'Space behind them (sets the cabinet depth)', 2, 0, 15, 0.1, 'cm'],
   ['Speakers', 'speakerSetback', 'Face behind the cabinet front', 4, 1, 15, 0.1, 'cm'],
-  ['Speakers', 'speakerLift', 'Lift above the plinth', 3, 0, 20, 0.1, 'cm'],
+  ['Speakers', 'speakerLift', 'Lift above the plinth (on pads or a stand)', 0, 0, 20, 0.1, 'cm'],
   ['Speakers', 'wooferDiameter', 'Woofer diameter', 13, 5, 20, 0.1, 'cm'],
   ['Speakers', 'wooferHeight', 'Woofer centre height (on the face)', 10, 5, 30, 0.1, 'cm'],
   ['Speakers', 'tweeterDiameter', 'Tweeter diameter', 3.6, 1, 6, 0.1, 'cm'],
   ['Speakers', 'tweeterHeight', 'Tweeter centre height (on the face)', 22, 10, 40, 0.1, 'cm'],
 
-  ['Electronics', 'pcLeft', 'PC left edge (from the centre)', -62, -75, 40, 0.1, 'cm'],
-  ['Electronics', 'pcWidth', 'PC width', 35.6, 15, 50, 0.1, 'cm'],
-  ['Electronics', 'pcHeight', 'PC height', 7.6, 3, 20, 0.1, 'cm'],
-  ['Electronics', 'pcDepth', 'PC depth', 25.4, 10, 35, 0.1, 'cm'],
-  ['Electronics', 'pcFrontGap', 'PC set back from the line', 0, 0, 10, 0.1, 'cm'],
+  ['Electronics', 'pcLeft', 'PC left edge (from the centre)', -17.8, -75, 40, 0.1, 'cm'],
+  ['Electronics', 'pcWidth', 'PC width', 35.6, 5, 50, 0.1, 'cm'],
+  ['Electronics', 'pcHeight', 'PC height (standing on its edge)', 25.4, 3, 45, 0.1, 'cm'],
+  ['Electronics', 'pcDepth', 'PC depth (front to back)', 7.6, 3, 35, 0.1, 'cm'],
+  ['Electronics', 'pcBackGap', 'PC gap from the back frame', 0.5, 0, 15, 0.1, 'cm'],
   ['Electronics', 'ampLeft', 'Amp left edge (from the centre)', 5, -75, 70, 0.1, 'cm'],
   ['Electronics', 'ampWidth', 'Amp width', 13, 5, 30, 0.1, 'cm'],
   ['Electronics', 'ampHeight', 'Amp height', 4, 1, 15, 0.1, 'cm'],
@@ -266,8 +275,20 @@ function tex(file, srgb = false) {
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+// A wood scan: its three maps, repeated so one tile covers the scan's real size (wood UVs are in
+// metres). Scans whose grain runs across the image are turned a quarter turn, because the UVs
+// run the grain along v.
+function woodTex(name, sizeM, grainAcross) {
+  const maps = { map: tex(`${name}_diff_2k.jpg`, true), normalMap: tex(`${name}_nor_gl_2k.jpg`), roughnessMap: tex(`${name}_rough_2k.jpg`) };
+  for (const t of Object.values(maps)) {
+    t.repeat.set(1 / sizeM, 1 / sizeM);
+    if (grainAcross) t.rotation = Math.PI / 2;
+  }
+  return maps;
+}
 const TEX = {
-  wood:   { map: tex('wood_table_001_diff_2k.jpg', true), normalMap: tex('wood_table_001_nor_gl_2k.jpg'), roughnessMap: tex('wood_table_001_rough_2k.jpg') },
+  walnut: woodTex('walnut_veneer_02', 1.0, true),
+  oak:    woodTex('silver_oak_veneer_01', 1.0, true),
   floor:  { map: tex('laminate_floor_02_diff_1k.jpg', true), normalMap: tex('laminate_floor_02_nor_gl_1k.jpg'), roughnessMap: tex('laminate_floor_02_rough_1k.jpg') },
   fabric: { map: tex('fabric030_color_1k.jpg', true), normalMap: tex('fabric030_normal_1k.jpg'), roughnessMap: tex('fabric030_rough_1k.jpg') },
   brass:  { normalMap: tex('metal009_normal_1k.jpg'), roughnessMap: tex('metal009_rough_1k.jpg') },
@@ -278,13 +299,105 @@ const pt = { on: false, tracer: null, dirty: true, changedAt: 0 };
 function ptChanged() { pt.dirty = true; pt.changedAt = performance.now(); }
 
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 50);
-camera.position.set(1.6, 1.4, 2.4);
-
 const controls = new OrbitControls(camera, renderer.domElement);
-controls.target.set(0, 0.65, 0);
 controls.enableDamping = true;
-controls.update();
+// Middle-drag pans (as in Blender); the wheel zooms.
+controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
 
+// The view (camera position and orbit centre) is kept in the browser across reloads.
+// "Reset view" goes back to the default view and forgets the saved one.
+const VIEW_KEY = 'piano-cabinet-view';
+const DEFAULT_VIEW = { position: [1.6, 1.4, 2.4], target: [0, 0.65, 0] };
+function setView({ position, target }) {
+  camera.position.set(...position);
+  controls.target.set(...target);
+  controls.update();
+}
+function loadView() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY));
+    const ok = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+    if (ok(v?.position) && ok(v?.target)) return v;
+  } catch { /* nothing saved, or unreadable */ }
+  return DEFAULT_VIEW;
+}
+setView(loadView());
+// Save once the view settles (damping keeps it moving briefly after the mouse stops).
+let viewSaveTimer;
+controls.addEventListener('change', () => {
+  clearTimeout(viewSaveTimer);
+  viewSaveTimer = setTimeout(() => localStorage.setItem(VIEW_KEY, JSON.stringify({
+    position: camera.position.toArray(), target: controls.target.toArray(),
+  })), 300);
+});
+document.getElementById('resetview').addEventListener('click', () => {
+  localStorage.removeItem(VIEW_KEY);
+  setView(DEFAULT_VIEW);
+  clearTimeout(viewSaveTimer); // setView fired a change: don't save the default as a view
+});
+
+// ---------- Navigation around the point under the cursor (like Blender's Auto Depth) ----------
+// Zoom heads for the surface under the cursor, and orbiting turns around it. Panning is
+// OrbitControls' own.
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+// The first visible, solid surface under the cursor, or null (empty background).
+function surfaceUnder(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  ndc.set((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  const solid = m => !(Array.isArray(m) ? m[0] : m).transparent || (Array.isArray(m) ? m[0] : m).opacity > 0.5;
+  const hit = raycaster.intersectObjects(scene.children, true).find(h => h.object.isMesh && shown(h.object) && solid(h.object.material));
+  return hit ? hit.point : null;
+}
+// Moves the orbit centre to the depth of a point, straight along the line of sight, so the
+// view doesn't change but zooming works at that depth.
+const fwd = new THREE.Vector3();
+function targetToDepthOf(point) {
+  camera.getWorldDirection(fwd);
+  const depth = point.clone().sub(camera.position).dot(fwd);
+  if (depth > camera.near) controls.target.copy(camera.position).addScaledVector(fwd, depth);
+}
+controls.zoomToCursor = true;
+renderer.domElement.addEventListener('wheel', e => {
+  const p = surfaceUnder(e.clientX, e.clientY);
+  if (p) targetToDepthOf(p);
+}, { capture: true }); // before OrbitControls handles the wheel
+
+// Orbit: our own left-drag, turning the camera (and the orbit centre with it) around the
+// surface point picked when the drag starts.
+controls.enableRotate = false;
+const orbit = { on: false, x: 0, y: 0, pivot: new THREE.Vector3() };
+const UP = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), q = new THREE.Quaternion();
+function turnAround(pivot, axis, angle) {
+  q.setFromAxisAngle(axis, angle);
+  camera.position.sub(pivot).applyQuaternion(q).add(pivot);
+  controls.target.sub(pivot).applyQuaternion(q).add(pivot);
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  // Shift/Ctrl/Cmd + left-drag is OrbitControls' pan: leave it to them.
+  if (e.button !== 0 || e.pointerType === 'touch' || e.shiftKey || e.ctrlKey || e.metaKey) return;
+  orbit.on = true; orbit.x = e.clientX; orbit.y = e.clientY;
+  orbit.pivot.copy(surfaceUnder(e.clientX, e.clientY) ?? controls.target);
+});
+addEventListener('pointermove', e => {
+  if (!orbit.on) return;
+  if (!(e.buttons & 1)) { orbit.on = false; return; } // the release was missed
+  const h = renderer.domElement.clientHeight;
+  const yaw = -2 * Math.PI * (e.clientX - orbit.x) / h, pitch = -2 * Math.PI * (e.clientY - orbit.y) / h;
+  orbit.x = e.clientX; orbit.y = e.clientY;
+  turnAround(orbit.pivot, UP, yaw);
+  // Pitch about the screen's horizontal, unless it would tip the view over the top or bottom.
+  camera.getWorldDirection(fwd);
+  right.crossVectors(fwd, UP).normalize();
+  const tipped = fwd.clone().applyAxisAngle(right, pitch);
+  if (Math.abs(tipped.y) < 0.98) turnAround(orbit.pivot, right, pitch);
+  camera.lookAt(controls.target);
+  // The render loop's controls.update() picks up the move (saving the view, restarting the path tracer).
+});
+addEventListener('pointerup', () => { orbit.on = false; });
+addEventListener('pointercancel', () => { orbit.on = false; });
 // The HDRI supplies the fill light. (No hemisphere light: the path tracer ignores those,
 // so the real-time view and the path-traced still would be lit differently.)
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -315,8 +428,14 @@ const mat = {
   blackKey:  new THREE.MeshPhysicalMaterial({ color: 0x0d0d0e, roughness: 0.4, clearcoat: 1.0, clearcoatRoughness: 0.08 }),
   // Polished, lacquered brass: fully metallic, lightly brushed (anisotropic), thin clear coat.
   brass:     new THREE.MeshPhysicalMaterial({
-    color: 0xe0b764, metalness: 1.0, roughness: 0.3, ...TEX.brass, normalScale: new THREE.Vector2(0.3, 0.3),
+    // A cool, yellow brass: the room photo's warm light would turn a warmer brass orange.
+    color: 0xd8cd8a, metalness: 1.0, roughness: 0.2, ...TEX.brass, normalScale: new THREE.Vector2(0.3, 0.3),
     anisotropy: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.05,
+  }),
+  // The same brass, polished smooth with no brushing, for the casters: their parts are small
+  // and round, where a brushed bump map breaks up into facets and bands.
+  brassSmooth: new THREE.MeshPhysicalMaterial({
+    color: 0xd8cd8a, metalness: 1.0, roughness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.05,
   }),
   rubber:    new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8 }),
   // Gear
@@ -341,7 +460,8 @@ skin.wood.transparent = true;
 // Textures are mapped by real size, not stretched per face (the image's grain runs along v).
 // Boxes: each face is projected along its main axis, so grain runs up the sides and front and
 // across the top. A per-part offset keeps neighbouring boards from showing the same patch of grain.
-const UV_TILE = new Map([[mat.wood, 0.9], [skin.wood, 0.9], [mat.woodDark, 0.9], [skin.fabric, 0.25], [mat.brass, 0.25]]);
+// Wood is mapped in metres: each wood texture's repeat sets its real size.
+const UV_TILE = new Map([[mat.wood, 1], [skin.wood, 1], [mat.woodDark, 1], [skin.fabric, 0.25], [mat.brass, 0.25]]);
 function boxUV(geo, tile, seed) {
   const pos = geo.attributes.position, nor = geo.attributes.normal;
   const uv = new Float32Array(pos.count * 2);
@@ -374,8 +494,10 @@ function profileUV(geo, tile, seed) {
 }
 
 // Helper: a box given its min/max extents (metres), so the layout reads like a drawing.
-// Edges are rounded (up to 4 mm) so they catch highlights; thin parts get a proportionally smaller radius.
-function roundedBox(w, h, d, maxR = 0.004) {
+// Edges get a light 1 mm arris, as on sanded plywood, so they still catch a highlight;
+// thin parts get a proportionally smaller radius.
+const ARRIS = 0.001;
+function roundedBox(w, h, d, maxR = ARRIS) {
   const r = Math.min(maxR, Math.min(w, h, d) * 0.45);
   return new RoundedBoxGeometry(w, h, d, 2, r);
 }
@@ -502,6 +624,133 @@ scene.add(wall);
 // Axes: x = width (bass on the left), y = up, z = towards the player.
 // Positions are in metres; the cabinet's front face sits at z = FRONT.
 const FRONT = 0.04;
+const SLOT_GAP = 0.008; // the pedal slot starts this far below the pedals' underside
+
+// The pedal's half-width at distance s from the hinge end (top view).
+function pedalHalfWidth(P, s) {
+  const L = P.pedalLength;
+  const waistAt = Math.min(P.pedalWaistAt, L - 0.02);
+  const widestAt = THREE.MathUtils.clamp(P.pedalWidestAt, waistAt + 0.005, L - 0.01);
+  const smooth = (a, b, t) => a + (b - a) * t * t * (3 - 2 * t); // flat at both ends
+  if (s <= waistAt) return smooth(P.pedalLeverWidth / 2, P.pedalWaistWidth / 2, s / waistAt);
+  if (s <= widestAt) return smooth(P.pedalWaistWidth / 2, P.pedalPadWidth / 2, (s - waistAt) / (widestAt - waistAt));
+  // Toe: a superellipse, a little fuller than a semicircle.
+  const t = Math.min(1, (s - widestAt) / (L - widestAt)), n = 2.4;
+  return P.pedalPadWidth / 2 * Math.pow(1 - Math.pow(t, n), 1 / n);
+}
+// Pedal geometry in pedal coordinates: x across, y = -forward, z = up (bottom at z = 0).
+// Built like the casting: a rounded rim profile swept all the way round the top-view outline
+// (sides, toe and hinge end), then a top that steps inward in rings and domes gently to the
+// middle. Nothing collapses to a point, so the toe has no pinch.
+function pedalGeometry(P) {
+  const L = P.pedalLength, T = P.pedalThickness;
+  const minHalf = Math.min(P.pedalLeverWidth, P.pedalWaistWidth) / 2;
+  // Top and bottom rim radii: together they can't exceed the thickness (leaving a sliver of
+  // straight side), and neither can be wider than the narrowest part allows.
+  const R = THREE.MathUtils.clamp(P.pedalEdgeRound, 0.0003, Math.min(T * 0.98 - 0.0002, minHalf * 0.8));
+  const Rb = THREE.MathUtils.clamp(P.pedalBottomEdgeRound, 0.0002, Math.min(T * 0.98 - R, minHalf * 0.8));
+  const toeStart = L - P.pedalToeLength;
+  const drop = s => (s > toeStart && P.pedalToeLength > 0) ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
+  const BRASS_TILE = 0.25; // brushed texture size (metres)
+
+  // 1. The outline, resampled evenly by length (a closed loop, clockwise seen from above).
+  const dense = [];
+  const K = 1500;
+  for (let i = 0; i <= K; i++) { const t = i / K, sv = L * (1 - (1 - t) ** 2); dense.push([pedalHalfWidth(P, sv), -sv]); }
+  for (let i = K - 1; i >= 0; i--) { const t = i / K, sv = L * (1 - (1 - t) ** 2); dense.push([-pedalHalfWidth(P, sv), -sv]); }
+  const hw0 = pedalHalfWidth(P, 0);
+  for (let i = 1; i < 20; i++) dense.push([-hw0 + 2 * hw0 * i / 20, 0]); // across the hinge end
+  const cum = [0];
+  for (let i = 1; i <= dense.length; i++) {
+    const a = dense[i - 1], b = dense[i % dense.length];
+    cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const perim = cum[cum.length - 1], M = 260;
+  const outline = [];
+  for (let k = 0, i = 0; k < M; k++) {
+    const target = perim * k / M;
+    while (cum[i + 1] < target) i++;
+    const a = dense[i], b = dense[(i + 1) % dense.length], f = (target - cum[i]) / (cum[i + 1] - cum[i] || 1);
+    outline.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, target]);
+  }
+
+  // 2. For each outline point: the outward normal and how far the top can step inward (the
+  //    distance to the pedal's middle line, which runs from the hinge to the toe's centre).
+  const spineEnd = Math.max(P.pedalWidestAt, L - P.pedalPadWidth / 2);
+  const ring = outline.map(([x, y, p], i) => {
+    const prev = outline[(i - 1 + M) % M], next = outline[(i + 1) % M];
+    let tx = next[0] - prev[0], ty = next[1] - prev[1];
+    const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    const nx = -ty, ny = tx; // outward: the loop runs clockwise seen from above
+    const sy = THREE.MathUtils.clamp(-y, 0, spineEnd);
+    const reach = Math.max(R * 1.05, Math.hypot(x, y + sy)); // the top's rings end on the middle line
+    return { x, y, p, nx, ny, reach, spineY: -sy };
+  });
+
+  // 3. The profile, from the underside round the rim to the top's innermost ring:
+  //    each column gives [inward offset, height] and, for the top rings, how far they run towards
+  //    the middle line.
+  const ARC = 8, RINGS = 12;
+  const cols = [];
+  cols.push(r => [Rb, 0]);                                   // underside, just inside the rim
+  for (let k = 1; k <= ARC; k++) { const a = Math.PI / 2 * (1 - k / ARC); // bottom rim: underside to side
+    cols.push(r => [Rb - Rb * Math.cos(a), Rb - Rb * Math.sin(a)]); }
+  // The crown is a convex dome: steepest at the rim, flat in the middle. The top rim's round
+  // stops short of level (by angle tilt), where its slope matches the dome's, so the two meet
+  // without a kink.
+  // The full crown is on the widest part; narrower parts dome in proportion to their width.
+  // It is set by where a ring ends on the middle line, so rings that meet there (all round the
+  // toe) arrive at the same height.
+  const crown = r => P.pedalCrown * Math.min(1, pedalHalfWidth(P, -r.spineY) / (P.pedalPadWidth / 2));
+  const tilt = r => Math.atan(2 * crown(r) / Math.max(1e-4, r.reach - R));
+  for (let k = 0; k <= ARC; k++) { const f = k / ARC;                     // top rim: side to top
+    cols.push(r => { const a = (Math.PI / 2 - tilt(r)) * f; return [R - R * Math.cos(a), T - R + R * Math.sin(a)]; }); }
+  for (let k = 1; k <= RINGS; k++) { const f = k / RINGS;                 // top rings, doming inward
+    cols.push(r => {
+      const a = Math.PI / 2 - tilt(r), d0 = R - R * Math.cos(a), z0 = T - R + R * Math.sin(a);
+      const dome = 1 - (1 - f) ** 2;
+      return [d0, z0 + (T + crown(r) - z0) * dome, f]; // f: how far towards the middle line
+    }); }
+  const C = cols.length;
+
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= M; i++) {                             // the last row repeats the first
+    const r = ring[i % M];
+    for (let j = 0; j < C; j++) {
+      const [d, z, f] = cols[j](r);
+      let x = r.x - r.nx * d, y = r.y - r.ny * d;
+      // Top rings head straight for the nearest point on the middle line, so both halves of
+      // the top end on exactly the same line.
+      if (f !== undefined) { x += (0 - x) * f; y += (r.spineY - y) * f; }
+      const zz = z - drop(-y);
+      pos.push(x, y, zz);
+      // Brush lines run along the pedal on top and carry on down over the toe and the sides.
+      uv.push(x / BRASS_TILE, (zz - y) / BRASS_TILE);
+    }
+  }
+  for (let i = 0; i < M; i++) for (let j = 0; j < C - 1; j++) {
+    const a = i * C + j, b = a + 1, c = a + C, d = c + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  // 4. Close the underside with a flat fill. (The top needs none: its innermost ring lies on
+  //    the middle line, where the two halves meet level.)
+  for (const [j, up] of [[0, false]]) {
+    const loop = ring.map((_, i) => i * C + j);
+    const v2 = loop.map(k => new THREE.Vector2(pos[3 * k], pos[3 * k + 1]));
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(v2, [])) {
+      const A = loop[a], B = loop[b], Cc = loop[c];
+      const cross = (v2[b].x - v2[a].x) * (v2[c].y - v2[a].y) - (v2[b].y - v2[a].y) * (v2[c].x - v2[a].x);
+      idx.push(...((cross > 0) === up ? [A, B, Cc] : [A, Cc, B]));
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  geo.userData.ownUV = true; // mapped here, not by the box or profile mapping
+  return geo;
+}
 
 // Builds the whole piano from parameters in model units. Returns its root group, the parts the
 // toggles need, and the derived positions the report measures.
@@ -509,7 +758,11 @@ function build(P) {
   const piano = new THREE.Group(); piano.name = 'piano';
 
   const W = P.width, H = P.height;
-  const BACK = FRONT - P.depth;            // back edge of the cabinet (open back)
+  // The cabinet is just deep enough for the speakers: their setback, their depth (tilted, if
+  // they are) and a gap behind them.
+  const DEPTH = P.speakerSetback + P.speakerHeight * Math.sin(P.speakerTilt)
+              + P.speakerDepth * Math.cos(P.speakerTilt) + P.speakerBackGap;
+  const BACK = FRONT - DEPTH;              // back edge of the cabinet (open back)
   const SIDE = P.sideThickness;
   const IN = W / 2 - SIDE;                 // inner half-width
   const FLOOR = P.floorClearance;          // bottom of the side panels, plinth and toe blocks
@@ -526,7 +779,7 @@ function build(P) {
   // ---------- Cabinet ----------
   const cabinet = new THREE.Group(); cabinet.name = 'cabinet'; piano.add(cabinet);
 
-  // The upper front leans back by SLANT, starting where the fallboard ends.
+  // The upper front leans back by SLANT, starting on top of the music shelf.
   const UP_Y0 = P.shelfHeight;             // bottom of the slanted upper front (= top of the music shelf)
   const SLANT = P.slant;                   // θ, lean-back angle of the upper front
   const TOP_Z = FRONT - (H - UP_Y0) * Math.tan(SLANT); // front edge at the top
@@ -540,8 +793,8 @@ function build(P) {
     s.lineTo(TOP_Z, H);
     s.lineTo(BACK, H);
     s.closePath();
-    // Small bevel (3 mm) = rounded edges; inset the depth so the panel stays SIDE thick overall.
-    const BEV = 0.003;
+    // A light arris on the edges; inset the depth so the panel stays SIDE thick overall.
+    const BEV = ARRIS;
     const m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, {
       depth: SIDE - 2 * BEV, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelOffset: -BEV, bevelSegments: 2,
     }), mat.wood);
@@ -578,22 +831,20 @@ function build(P) {
   cabinet.add(upper);
   const PANEL_L = (H - UP_Y0) / Math.cos(SLANT);
   box('upper-panel', skin.wood, [-IN, 0, -P.upperPanelThickness], [IN, PANEL_L, 0], upper);
-  // Inner shelf the electronics sit on, just above the fallboard.
-  const E = UP_Y0 + P.electronicsShelfThickness; // shelf top
-  box('electronics-shelf', mat.woodDark, [-IN, UP_Y0, BACK], [IN, E, FRONT - FF], cabinet);
+  // The electronics sit on the music shelf, which runs through to the open back (one board).
+  const E = UP_Y0; // shelf top
 
-  // --- Fallboard: a vertical board behind the keys with a flat shelf on top (Boston-style) ---
-  // It hides the keyboard's back panel, and its top shelf is the one ledge for music and phone.
+  // --- Music shelf: one board from the open back to just over the back ends of the keys ---
+  // No fallboard: the shelf floats above the keyboard, which slides in and out underneath.
+  // In front of the upper panel it holds the phone or music; behind it, the electronics.
   const KEY_FRONT = ARM_FRONT - P.keySetback;
-  const FALL_FRONT = KEY_FRONT - P.whiteKeyLength + P.fallboardOverhang; // overhangs the back ends of the keys
+  const SHELF_FRONT = KEY_FRONT - P.whiteKeyLength + P.musicShelfOverhang; // front edge
   const SHELF_T = P.musicShelfThickness;
-  // Clears the black-key tops, leaving room to slide the keyboard in and out.
-  const FALL_BOTTOM = KEY_Y + P.blackKeyRise + P.fallboardKeyGap;
-  // Runs only between the cheek blocks, so its ends don't poke through their curved tops.
-  const FALL_X = W / 2 - ARM_W;            // inner face of the cheek blocks
-  box('fallboard', mat.wood, [-FALL_X, FALL_BOTTOM, FRONT - FF], [FALL_X, UP_Y0 - SHELF_T, FALL_FRONT], cabinet);
-  const SHELF_FRONT = FALL_FRONT + P.musicShelfLip; // front edge of the phone/music shelf
-  box('fallboard-shelf', mat.wood, [-FALL_X, UP_Y0 - SHELF_T, FRONT - FF], [FALL_X, UP_Y0, SHELF_FRONT], cabinet);
+  const SHELF_BOTTOM = UP_Y0 - SHELF_T;
+  // Runs between the cheek blocks and the side panels, whichever is narrower.
+  const MUSIC_X = Math.min(W / 2 - ARM_W, IN);
+  // It stops at the back frame's inner face, butted against the posts and rail.
+  box('music-shelf', mat.wood, [-MUSIC_X, SHELF_BOTTOM, BACK + P.backFrameDepth], [MUSIC_X, UP_Y0, SHELF_FRONT], cabinet);
 
   // --- On the shelf: phone, tablet or sheet music, leaning back on the slanted panel ---
   function device(name, w, h, bezel, screenMat) {
@@ -651,7 +902,7 @@ function build(P) {
   for (const [s, n] of [[-1, 'left'], [1, 'right']]) {
     const x0 = s < 0 ? -W/2 : W/2 - ARM_W;
     const x1 = s < 0 ? -W/2 + ARM_W : W/2;
-    const BEV = 0.003; // rounded edges, inset so the block keeps its size
+    const BEV = ARRIS; // light arris, inset so the block keeps its size
     const arm = new THREE.Mesh(
       new THREE.ExtrudeGeometry(armShape, {
         depth: x1 - x0 - 2 * BEV, curveSegments: 24,
@@ -692,53 +943,98 @@ function build(P) {
         [cx + LEG, KB_SHELF_BOTTOM, ARM_FRONT - P.legSetback], cabinet);
     box(`toe-${n}`, mat.wood, [cx - TOE, FLOOR, FRONT], [cx + TOE, TOE_TOP, ARM_FRONT], cabinet);
   }
-  const casterR = P.casterDiameter / 2;
-  const casterGeo = new THREE.SphereGeometry(casterR, 16, 12);
+  // Casters: brass twin-wheel piano casters. From the floor up: two wheels side by side with a
+  // groove between, held by a horn-shaped fork (teardrop side plates wrapping over the top) whose
+  // axle trails behind the swivel, domed axle caps, a round swivel race and a rectangular plate
+  // against the cabinet's underside. The small parts' sizes are cosmetic, fixed here.
+  const D = P.casterDiameter, WW = P.casterWheelWidth;
+  const FORK_T = 0.0015, FORK_GAP = 0.0005, TOP_GAP = 0.0015, BRIDGE_T = 0.0025, SWIVEL_H = 0.0008, PLATE_T = 0.002;
+  const AXLE_Z = -0.3 * D, AXLE_Y = D / 2;          // the axle trails behind the swivel
+  const forkX = WW / 2 + FORK_GAP;                  // inner faces of the fork's side plates
+  // The plate sits flush under the cabinet; any spare height goes into the gap over the wheels.
+  const CASTER_H = D + TOP_GAP + BRIDGE_T + SWIVEL_H + PLATE_T; // the shortest it can be
+  const plateY = Math.max(FLOOR, CASTER_H) - PLATE_T, swivelY = plateY - SWIVEL_H, topY = swivelY - BRIDGE_T;
+  // One wheel of the pair: a lathe with a rounded tyre, axis along x.
+  const GROOVE = WW * 0.08, wheelW = (WW - GROOVE) / 2;
+  const e = Math.min(wheelW / 2, D / 2) * 0.45;
+  const tyre = [new THREE.Vector2(0, -wheelW / 2)];
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.sin(a), -wheelW / 2 + e - e * Math.cos(a))); }
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.cos(a), wheelW / 2 - e + e * Math.sin(a))); }
+  tyre.push(new THREE.Vector2(0, wheelW / 2));
+  const wheelGeo = new THREE.LatheGeometry(tyre, 48).rotateZ(Math.PI / 2);
+  // Fork side plate: a teardrop in side view, wide under the swivel, round around the axle.
+  const rb = 0.3 * D, zf = 0.42 * D, zb = AXLE_Z - 0.75 * rb;
+  const horn = new THREE.Shape();                  // shape coords: (u = z, v = y)
+  horn.moveTo(zb, topY);
+  horn.lineTo(zf, topY);
+  horn.quadraticCurveTo(zf, AXLE_Y + rb * 0.4, AXLE_Z + rb, AXLE_Y);
+  horn.absarc(AXLE_Z, AXLE_Y, rb, 0, -Math.PI, true);
+  horn.quadraticCurveTo(zb, AXLE_Y + rb * 0.6, zb, topY);
+  const HB = 0.0004;                               // softened edges
+  const hornGeo = new THREE.ExtrudeGeometry(horn, {
+    depth: FORK_T - 2 * HB, curveSegments: 24, bevelEnabled: true, bevelThickness: HB, bevelSize: HB, bevelOffset: -HB, bevelSegments: 2,
+  });
+  hornGeo.translate(0, 0, HB);
+  hornGeo.rotateY(-Math.PI / 2);                   // shape u -> world z, extrusion -> world -x
+  const capGeo = new THREE.SphereGeometry(D * 0.14, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2); // dome facing +x
+  const raceR = Math.min(0.42 * D, P.casterPlateWidth / 2);
+  const raceGeo = new THREE.CylinderGeometry(raceR * 0.85, raceR, SWIVEL_H, 32);
+  // The axle: a rod through both fork plates and both wheels, ending under the domed caps,
+  // with a washer filling the gap between each wheel and its fork plate, and a spacer
+  // in the groove between the wheels.
+  const axleGeo = new THREE.CylinderGeometry(D * 0.06, D * 0.06, 2 * (forkX + FORK_T), 20).rotateZ(Math.PI / 2);
+  const washerGeo = new THREE.CylinderGeometry(D * 0.13, D * 0.13, FORK_GAP, 28).rotateZ(Math.PI / 2);
+  const spacerGeo = new THREE.CylinderGeometry(D * 0.1, D * 0.1, GROOVE, 24).rotateZ(Math.PI / 2);
+  const part = (geo, parent, x, y, z, flipX = false) => {
+    const m = new THREE.Mesh(geo, mat.brassSmooth); m.position.set(x, y, z);
+    if (flipX) m.scale.x = -1;
+    m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+  };
   const cxs = W/2 - P.casterInsetSide;
   for (const [x, z] of [[-cxs, ARM_FRONT - P.casterInsetFront], [cxs, ARM_FRONT - P.casterInsetFront],
                         [-cxs, BACK + P.casterInsetBack], [cxs, BACK + P.casterInsetBack]]) {
-    const c = new THREE.Mesh(casterGeo, mat.rubber);
-    c.position.set(x, casterR, z); c.castShadow = true; cabinet.add(c);
+    const c = new THREE.Group(); c.name = 'caster'; c.position.set(x, 0, z); cabinet.add(c);
+    for (const s of [-1, 1]) {
+      part(wheelGeo, c, s * (GROOVE / 2 + wheelW / 2), AXLE_Y, AXLE_Z);
+      // Side plates: the extrusion runs towards -x, so the right plate starts at its outer face.
+      part(hornGeo, c, s > 0 ? forkX + FORK_T : -forkX, 0, 0);
+      part(capGeo, c, s * (forkX + FORK_T), AXLE_Y, AXLE_Z, s < 0);
+      part(washerGeo, c, s * (forkX - FORK_GAP / 2), AXLE_Y, AXLE_Z);
+    }
+    part(axleGeo, c, 0, AXLE_Y, AXLE_Z);
+    part(spacerGeo, c, 0, AXLE_Y, AXLE_Z);
+    box('caster-bridge', mat.brassSmooth, [-forkX - FORK_T, topY, zb], [forkX + FORK_T, swivelY, zf], c);
+    part(raceGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
+    box('caster-plate', mat.brassSmooth, [-P.casterPlateWidth / 2, plateY, -P.casterPlateLength / 2],
+        [P.casterPlateWidth / 2, plateY + PLATE_T, P.casterPlateLength / 2], c);
   }
 
   // ---------- Pedals ----------
   const pedals = new THREE.Group(); pedals.name = 'pedals'; piano.add(pedals);
-  // Top-view outline (u = x, v = -forward): a narrow lever that flares into a rounded foot pad.
-  const lw = P.pedalLeverWidth / 2, pw = P.pedalPadWidth / 2, L = P.pedalLength, L1 = P.pedalLeverLength;
-  const flareCtl = L1 + (L - L1) * 0.16, flareEnd = L - (L - L1) * 7 / 15;
-  const pedalShape = new THREE.Shape();
-  pedalShape.moveTo(-lw, 0);
-  pedalShape.lineTo(-lw, -L1);
-  pedalShape.quadraticCurveTo(-pw, -flareCtl, -pw, -flareEnd);
-  pedalShape.quadraticCurveTo(-pw, -L, 0, -L);
-  pedalShape.quadraticCurveTo(pw, -L, pw, -flareEnd);
-  pedalShape.quadraticCurveTo(pw, -flareCtl, lw, -L1);
-  pedalShape.lineTo(lw, 0);
-  pedalShape.closePath();
-  const pedalGeo = new THREE.ExtrudeGeometry(pedalShape, {
-    depth: P.pedalThickness, curveSegments: 16,
-    bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 2, // softened edges
-  });
+  // A cast pedal, shaped like a spoon on a stem: from the hinge it runs to a waist,
+  // flares in one S-curve to its widest point far forward, and ends in a broad rounded toe.
+  // Its edges are rounded almost to a half-round, the top is crowned across the width, and the
+  // toe curls down.
+  const pedalGeo = pedalGeometry(P);
   ['soft', 'middle', 'sustain'].forEach((n, i) => {
     const pedal = new THREE.Group(); pedal.name = `pedal-${n}`;
     pedal.position.set((i - 1) * P.pedalSpacing, P.pedalHeight, FRONT - P.pedalSetback); // lever starts inside the cabinet
     pedal.rotation.x = -P.pedalTilt;                     // foot pad tilts up towards the front
     pedals.add(pedal);
     const m = new THREE.Mesh(pedalGeo, mat.brass);
-    m.userData.profileUV = true;
     m.rotation.x = -Math.PI / 2;  // shape v -> world -z (forward is +z), extrusion -> world +y
     m.castShadow = true;
     pedal.add(m);
   });
   // Dark slot in the plinth where the levers come out.
-  const SLOT_Y0 = P.pedalHeight - 0.008;
+  const SLOT_Y0 = P.pedalHeight - SLOT_GAP;
   box('pedal-slot', mat.rubber, [-P.pedalSlotWidth / 2, SLOT_Y0, FRONT - 0.002],
       [P.pedalSlotWidth / 2, SLOT_Y0 + P.pedalSlotHeight, FRONT + 0.001], pedals);
 
   // ---------- Gear (rough placeholder sizes, check real specs before building) ----------
   const gear = new THREE.Group(); gear.name = 'gear'; piano.add(gear);
 
-  // Speakers: lower corners, outside the knee zone, behind the fabric, tilted up a little.
+  // Speakers: lower corners, outside the knee zone, behind the fabric, facing forward.
   const CENTRE = P.kneeZoneWidth / 2;
   const SPK_X = (IN + CENTRE) / 2;          // centred between the knee zone and the side panel
   for (const s of [-1, 1]) {
@@ -752,7 +1048,7 @@ function build(P) {
     disc(mat.tweeter, P.tweeterDiameter / 2, 0.01, [0, P.tweeterHeight, 0.002], spk);
   }
 
-  // Keyboard controller on the shelf: body + 88 keys. Its back panel hides under the fallboard.
+  // Keyboard controller on the shelf: body + 88 keys. Its back slides under the music shelf.
   const KEYS_W = P.keyRangeWidth;
   const WHITE_LEN = P.whiteKeyLength, WHITE_H = P.whiteKeyHeight;
   const BLACK_LEN = P.blackKeyLength, BLACK_H = P.blackKeyRise;
@@ -791,12 +1087,17 @@ function build(P) {
     keys.set(midi, mesh);
   }
 
-  // Upper cabinet: electronics on the inner shelf, behind the slanted panel.
+  // PC: a slim SilverStone-style Mini-ITX case (~7.6 x 25.4 x 35.6 cm), standing on its long edge
+  // on the plinth, between the speakers and against the back frame.
+  const pc = { left: P.pcLeft, right: P.pcLeft + P.pcWidth, bottom: LOW_Y0, top: LOW_Y0 + P.pcHeight,
+               back: BACK + P.backFrameDepth + P.pcBackGap };
+  pc.front = pc.back + P.pcDepth;
+  box('pc', mat.pc, [pc.left, pc.bottom, pc.back], [pc.right, pc.top, pc.front], gear);
+
+  // Upper cabinet: the amp and audio interface on the music shelf, behind the slanted panel.
   // Each item's front sits on a line EF (behind the panel), set back by its own gap.
   const EF = FRONT - P.gearSetback;
   const gearItems = [
-    // PC: slim SilverStone-style Mini-ITX case, ~7.6 x 25.4 x 35.6 cm, lying flat.
-    { name: 'pc', label: 'PC', material: mat.pc, left: P.pcLeft, w: P.pcWidth, h: P.pcHeight, d: P.pcDepth, gap: P.pcFrontGap },
     { name: 'fosi-amp', label: 'Amp', material: mat.amp, left: P.ampLeft, w: P.ampWidth, h: P.ampHeight, d: P.ampDepth, gap: P.ampFrontGap },
     { name: 'scarlett', label: 'Interface', material: mat.scarlett, left: P.interfaceLeft, w: P.interfaceWidth, h: P.interfaceHeight, d: P.interfaceDepth, gap: P.interfaceFrontGap },
   ];
@@ -810,8 +1111,8 @@ function build(P) {
     // Positions and sizes the report measures (metres / radians).
     m: {
       W, H, BACK, IN, UP_Y0, SLANT, PANEL_L, E, SHELF_TOP, KB_SHELF_BOTTOM, ARM_W, ARM_FRONT,
-      FALL_BOTTOM, FALL_FRONT, SHELF_FRONT, LOW_Y0, LOW_Y1, RAIL, CENTRE, SPK_X, KEY_Y, KEY_FRONT,
-      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems,
+      SHELF_BOTTOM, SHELF_FRONT, LOW_Y0, LOW_Y1, RAIL, CENTRE, SPK_X, KEY_Y, KEY_FRONT,
+      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems, DEPTH, pc, FF, CASTER_H, cxs,
     },
   };
 }
@@ -828,6 +1129,7 @@ function measure(P, m) {
   const gaps = sorted.slice(1).map((it, i) => it.left - sorted[i].right);
 
   const derived = [
+    ['Cabinet depth (back to front face, from the speakers)', cm(m.DEPTH)],
     ['Upper section height (shelf to lid)', cm(m.H - m.UP_Y0)],
     ['Upper panel length (along the slant)', cm(m.PANEL_L)],
     ['Overall depth (back to cheek front)', cm(m.ARM_FRONT - m.BACK)],
@@ -836,31 +1138,39 @@ function measure(P, m) {
     ['Music shelf depth (from the panel)', cm(m.SHELF_FRONT - FRONT)],
     ['Keyboard shelf top height', cm(m.SHELF_TOP)],
     ['Keyboard shelf underside height', cm(m.KB_SHELF_BOTTOM)],
-    ['Fallboard bottom height', cm(m.FALL_BOTTOM)],
+    ['Music shelf underside height', cm(m.SHELF_BOTTOM)],
     ['Leg width', cm(m.ARM_W - 2 * P.legInset)],
   ];
   // [label, margin (cm), minimum wanted (cm)]
   const spkTop = m.LOW_Y0 + P.speakerLift + P.speakerHeight * Math.cos(P.speakerTilt);
   const spkBackBottom = m.LOW_Y0 + P.speakerLift - P.speakerDepth * Math.sin(P.speakerTilt);
-  const spkBackZ = FRONT - P.speakerSetback - P.speakerHeight * Math.sin(P.speakerTilt) - P.speakerDepth * Math.cos(P.speakerTilt);
-  const leverOuter = P.pedalSpacing + P.pedalLeverWidth / 2;
+  // The outer pedals' outer edges where they pass through the cabinet front (the slot).
+  const leverOuter = P.pedalSpacing + pedalHalfWidth(P, P.pedalSetback);
   const checks = [
-    ['Sheet music clears the lid', cm(m.H - (m.UP_Y0 + P.pageHeight * Math.cos(m.SLANT))), 3],
+    ['Casters fit under the cabinet', cm(P.floorClearance - m.CASTER_H), 0],
+    // The back casters sit under the side panels and plinth, which run unbroken to the sides.
+    ['Front caster plates sit under the toe blocks', cm(Math.min(
+      (m.cxs - P.casterPlateWidth / 2) - (m.W / 2 - m.ARM_W - P.toeOverhang), (m.W / 2 + P.toeOverhang) - (m.cxs + P.casterPlateWidth / 2),
+      (m.ARM_FRONT - P.casterInsetFront - P.casterPlateLength / 2) - FRONT, P.casterInsetFront - P.casterPlateLength / 2)), 0],
     ['Tablet clears the lid', cm(m.H - (m.UP_Y0 + P.tabletHeight * Math.cos(m.SLANT))), 1],
     ['Keyboard fits between the cheek blocks (each side)', cm((m.W - 2 * m.ARM_W - m.CTRL_W) / 2), 1],
     ['Keyboard clears the back frame', cm(m.ctrlBackZ - (m.BACK + P.backFrameDepth)), 0],
-    ['Keyboard back slides under the fallboard', cm(m.FALL_BOTTOM - m.CTRL_TOP), 0.5],
+    ['Music shelf clears the black keys', cm(m.SHELF_BOTTOM - (m.KEY_Y + P.blackKeyRise)), 0.5],
+    ['Keyboard back slides under the music shelf', cm(m.SHELF_BOTTOM - m.CTRL_TOP), 0.5],
     ['Electronics clear the upper panel', cm(Math.min(...g.map(it => panelInnerZ(it.top) - it.front))), 1],
     ['Electronics stay below the lid', cm(Math.min(...g.map(it => m.H - it.top))), 1],
     ['Electronics fit between the side panels', cm(Math.min(...g.map(it => Math.min(it.left + m.IN, m.IN - it.right)))), 0],
     ['Electronics don\'t overlap each other', cm(Math.min(...gaps)), 0],
-    ['Electronics fit the cabinet depth', cm(Math.min(...g.map(it => it.back - m.BACK))), 0],
+    ['Electronics fit the cabinet depth', cm(Math.min(...g.map(it => it.back - (m.BACK + P.backFrameDepth)))), 0],
+    ['PC fits between the speakers (each side)', cm(Math.min(m.pc.left + (m.SPK_X - P.speakerWidth / 2), (m.SPK_X - P.speakerWidth / 2) - m.pc.right)), 1],
+    ['PC clears the knee board', cm(FRONT - Math.max(m.FF, P.fabricInset + P.fabricThickness) - m.pc.front), 1],
+    ['PC fits under the keyboard shelf', cm(m.KB_SHELF_BOTTOM - m.pc.top), 1],
     ['Speakers stay outside the knee zone', cm(m.SPK_X - P.speakerWidth / 2 - m.CENTRE), 0],
     ['Speakers fit inside the side panels', cm(m.IN - (m.SPK_X + P.speakerWidth / 2)), 0],
     ['Speakers clear the plinth (tilted back edge)', cm(spkBackBottom - m.LOW_Y0), 0],
     ['Speakers fit under the knee rail', cm((m.LOW_Y1 - m.RAIL) - spkTop), 0],
-    ['Speakers fit the cabinet depth', cm(spkBackZ - m.BACK), 0],
-    ['Pedal levers fit the slot', cm(P.pedalSlotWidth / 2 - leverOuter), 0],
+    ['Pedal levers fit the slot (width)', cm(P.pedalSlotWidth / 2 - leverOuter), 0],
+    ['Pedal levers fit the slot (height)', cm(P.pedalSlotHeight - SLOT_GAP - P.pedalThickness - P.pedalCrown), 0],
   ];
   return { derived, checks };
 }
@@ -890,7 +1200,7 @@ function rebuild() {
   const mapped = new Set();
   current.piano.traverse(o => {
     const tile = o.isMesh && UV_TILE.get(o.material);
-    if (!tile || mapped.has(o.geometry)) return;
+    if (!tile || mapped.has(o.geometry) || o.geometry.userData.ownUV) return;
     mapped.add(o.geometry);
     (o.userData.profileUV ? profileUV : boxUV)(o.geometry, tile, seed++);
   });
@@ -921,16 +1231,21 @@ xray.addEventListener('change', () => {
 // Finish: sets the cabinet wood, inner wood and grille fabric together.
 // Colours multiply the textures (white shows the texture as photographed). The fabric photo is dark,
 // so its tint is given in linear RGB and may go above 1.
+// The wood scans are raw, unfinished veneer, so the wood colour darkens them the way oil and
+// lacquer darken real wood.
 const FINISHES = {
-  // Satin walnut veneer under a softer clear coat.
-  walnut: { grain: true, wood: 0xffffff, woodRough: 0.8, coat: 0.6, coatRough: 0.15, woodDark: 0x9a8a7c, fabric: [1.5, 0.98, 0.61] },
+  // Satin American walnut veneer under a softer clear coat.
+  walnut: { grain: TEX.walnut, wood: 0x7a675e, woodRough: 0.8, coat: 0.6, coatRough: 0.15, woodDark: 0x4e413b, fabric: [1.5, 0.98, 0.61] },
+  // Pale silver oak under a matt clear coat, with a light grey-beige fabric.
+  oak:    { grain: TEX.oak, wood: 0xf2ece6, woodRough: 0.85, coat: 0.4, coatRough: 0.3, woodDark: 0xb5aba2, fabric: [2.4, 2.2, 1.9] },
   // Polished ebony: no visible grain, a full mirror-like clear coat over a slightly soft black base.
   black:  { grain: false, wood: 0x0b0b0c, woodRough: 0.35, coat: 1.0, coatRough: 0.04, woodDark: 0x060606, fabric: [0.12, 0.12, 0.125] },
 };
-function setWoodMaps(m, on) {
-  m.map = on ? TEX.wood.map : null;
-  m.normalMap = on ? TEX.wood.normalMap : null;
-  m.roughnessMap = on ? TEX.wood.roughnessMap : null;
+// grain: the wood's texture set, or false for a plain lacquer with no grain.
+function setWoodMaps(m, grain) {
+  m.map = grain ? grain.map : null;
+  m.normalMap = grain ? grain.normalMap : null;
+  m.roughnessMap = grain ? grain.roughnessMap : null;
   m.needsUpdate = true;
 }
 function applyFinish(name) {
@@ -951,6 +1266,24 @@ applyFinish(finishSel.value);
 
 const wallBox = document.getElementById('wall');
 wallBox.addEventListener('change', () => { wall.visible = wallBox.checked; ptChanged(); });
+
+// The panel's settings are kept in the browser across reloads. (Not the path-traced still:
+// switching it on compiles a large shader, which shouldn't start by surprise on a reload.)
+const PANEL_KEY = 'piano-cabinet-panel';
+const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel };
+try {
+  const saved = JSON.parse(localStorage.getItem(PANEL_KEY)) ?? {};
+  for (const [k, el] of Object.entries(panelControls)) {
+    const v = saved[k];
+    if (el.type === 'checkbox' ? typeof v !== 'boolean' : ![...el.options].some(o => o.value === v)) continue;
+    if (el.type === 'checkbox') el.checked = v; else el.value = v;
+    el.dispatchEvent(new Event('change'));
+  }
+} catch { /* nothing saved, or unreadable: keep the page's defaults */ }
+for (const el of Object.values(panelControls)) el.addEventListener('change', () => {
+  const values = Object.fromEntries(Object.entries(panelControls).map(([k, e]) => [k, e.type === 'checkbox' ? e.checked : e.value]));
+  localStorage.setItem(PANEL_KEY, JSON.stringify(values));
+});
 
 // ---------- Path-traced still ----------
 // Off: the normal real-time view. On: three-gpu-pathtracer refines the same scene sample by sample
