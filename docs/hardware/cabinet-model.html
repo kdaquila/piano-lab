@@ -603,8 +603,8 @@ function pedalGeometry(P) {
     const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
     const nx = -ty, ny = tx; // outward: the loop runs clockwise seen from above
     const sy = THREE.MathUtils.clamp(-y, 0, spineEnd);
-    const reach = Math.max(R * 1.05, Math.hypot(x, y + sy) * 0.97);
-    return { x, y, p, nx, ny, reach };
+    const reach = Math.max(R * 1.05, Math.hypot(x, y + sy)); // the top's rings end on the middle line
+    return { x, y, p, nx, ny, reach, spineY: -sy };
   });
 
   // 3. The profile, from the underside round the rim to the top's innermost ring:
@@ -614,18 +614,32 @@ function pedalGeometry(P) {
   cols.push(r => [R, 0]);                                    // underside, just inside the rim
   for (let k = 1; k <= ARC; k++) { const a = Math.PI / 2 * (1 - k / ARC); // bottom rim: underside to side
     cols.push(r => [R - R * Math.cos(a), R - R * Math.sin(a)]); }
-  for (let k = 0; k <= ARC; k++) { const a = Math.PI / 2 * k / ARC;       // top rim: side to top
-    cols.push(r => [R - R * Math.cos(a), T - R + R * Math.sin(a)]); }
+  // The crown is a convex dome: steepest at the rim, flat in the middle. The top rim's round
+  // stops short of level (by angle tilt), where its slope matches the dome's, so the two meet
+  // without a kink.
+  // The full crown is on the widest part; narrower parts dome in proportion to their width.
+  const maxReach = Math.max(...ring.map(r => r.reach));
+  const crown = r => P.pedalCrown * r.reach / maxReach;
+  const tilt = r => Math.atan(2 * crown(r) / Math.max(1e-4, r.reach - R));
+  for (let k = 0; k <= ARC; k++) { const f = k / ARC;                     // top rim: side to top
+    cols.push(r => { const a = (Math.PI / 2 - tilt(r)) * f; return [R - R * Math.cos(a), T - R + R * Math.sin(a)]; }); }
   for (let k = 1; k <= RINGS; k++) { const f = k / RINGS;                 // top rings, doming inward
-    cols.push(r => { const d = R + (r.reach - R) * f, dome = f * f * (3 - 2 * f); return [d, T + P.pedalCrown * dome]; }); }
+    cols.push(r => {
+      const a = Math.PI / 2 - tilt(r), d0 = R - R * Math.cos(a), z0 = T - R + R * Math.sin(a);
+      const dome = 1 - (1 - f) ** 2;
+      return [d0, z0 + (T + crown(r) - z0) * dome, f]; // f: how far towards the middle line
+    }); }
   const C = cols.length;
 
   const pos = [], uv = [], idx = [];
   for (let i = 0; i <= M; i++) {                             // the last row repeats the first
     const r = ring[i % M];
     for (let j = 0; j < C; j++) {
-      const [d, z] = cols[j](r);
-      const x = r.x - r.nx * d, y = r.y - r.ny * d;
+      const [d, z, f] = cols[j](r);
+      let x = r.x - r.nx * d, y = r.y - r.ny * d;
+      // Top rings head straight for the nearest point on the middle line, so both halves of
+      // the top end on exactly the same line.
+      if (f !== undefined) { x += (0 - x) * f; y += (r.spineY - y) * f; }
       const zz = z - drop(-y);
       pos.push(x, y, zz);
       // Brush lines run along the pedal on top and carry on down over the toe and the sides.
@@ -636,8 +650,9 @@ function pedalGeometry(P) {
     const a = i * C + j, b = a + 1, c = a + C, d = c + 1;
     idx.push(a, b, c, b, d, c);
   }
-  // 4. Close the underside and the top's small middle with flat fills.
-  for (const [j, up] of [[0, false], [C - 1, true]]) {
+  // 4. Close the underside with a flat fill. (The top needs none: its innermost ring lies on
+  //    the middle line, where the two halves meet level.)
+  for (const [j, up] of [[0, false]]) {
     const loop = ring.map((_, i) => i * C + j);
     const v2 = loop.map(k => new THREE.Vector2(pos[3 * k], pos[3 * k + 1]));
     for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(v2, [])) {
