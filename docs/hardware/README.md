@@ -13,7 +13,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - **Shape:** an upright piano, always against a wall, with an open back. The open back lets the speakers and the electronics breathe, and gives access from behind.
 - **Built from plywood:** one sheet thickness (18 mm plywood) for every panel, shelf and frame part, with flush, square edges and no overhangs, so it can be cut from sheets and butt-jointed.
 - **Size:** compact: 143.1 cm wide, 28 cm deep (54.3 cm including the cheek blocks), 1.00 m tall to under the lid. The speakers set the depth: their setback behind the front, their own depth and 2 cm behind them.
-- **Upper panel:** slanted back 10 degrees, one seamless panel that lifts off (hidden clips or magnets), as on a real upright.
+- **Upper panel:** slanted back 15 degrees, one seamless panel that lifts off (hidden clips or magnets), as on a real upright.
 - **Upper section:** 21.4 cm tall, sized for a tablet in landscape to clear the lid. Sheet music may stand taller than the lid.
 - **No built-in screen.** A phone or tablet running the web UI rests on the music shelf, where sheet music would go. It reaches piano-lab over the local network, not `localhost`, so this cabinet needs [network mode](../plan/milestone-0.md#09-network-mode-and-pairing) (plan step 0.9).
 - **Electronics:** a Mini-ITX PC (about 7.6 × 25 × 36 cm) stands on its long edge on the plinth, between the speakers and against the back frame. A Fosi amplifier and a Focusrite Scarlett audio interface sit behind the slanted upper panel, on the music shelf, which is one board running through to the open back.
