@@ -1190,6 +1190,24 @@ applyFinish(finishSel.value);
 const wallBox = document.getElementById('wall');
 wallBox.addEventListener('change', () => { wall.visible = wallBox.checked; ptChanged(); });
 
+// The panel's settings are kept in the browser across reloads. (Not the path-traced still:
+// switching it on compiles a large shader, which shouldn't start by surprise on a reload.)
+const PANEL_KEY = 'piano-cabinet-panel';
+const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel };
+try {
+  const saved = JSON.parse(localStorage.getItem(PANEL_KEY)) ?? {};
+  for (const [k, el] of Object.entries(panelControls)) {
+    const v = saved[k];
+    if (el.type === 'checkbox' ? typeof v !== 'boolean' : ![...el.options].some(o => o.value === v)) continue;
+    if (el.type === 'checkbox') el.checked = v; else el.value = v;
+    el.dispatchEvent(new Event('change'));
+  }
+} catch { /* nothing saved, or unreadable: keep the page's defaults */ }
+for (const el of Object.values(panelControls)) el.addEventListener('change', () => {
+  const values = Object.fromEntries(Object.entries(panelControls).map(([k, e]) => [k, e.type === 'checkbox' ? e.checked : e.value]));
+  localStorage.setItem(PANEL_KEY, JSON.stringify(values));
+});
+
 // ---------- Path-traced still ----------
 // Off: the normal real-time view. On: three-gpu-pathtracer refines the same scene sample by sample
 // (soft shadows, true reflections, light bouncing between surfaces). Orbiting restarts it.

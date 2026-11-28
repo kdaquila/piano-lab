@@ -35,6 +35,8 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - **Path-traced still:** switches from the real-time view to a path tracer, which refines the same view sample by sample, with soft shadows, true reflections and light bouncing between surfaces. *Save PNG* downloads the current image. Orbiting or changing anything starts it over.
 - **Reset view:** the view (where the camera is and what it orbits around) is kept in the browser across reloads. This button goes back to the default view.
 
+The panel's settings (X-ray, wall, finish and what is on the shelf) are kept across reloads too. The path-traced still always starts off, because switching it on compiles a large shader.
+
 ### Parametric: every dimension is a slider
 The model is built entirely from named parameters, so it can be tweaked without touching the code. The way of working: Claude builds the geometry from reference photos or descriptions, and the owner fine-tunes it with the sliders.
 - **Dimensions panel** (top right): every design dimension in centimetres or degrees, in folders by part (cabinet, lid, upper section, cheek blocks, pedals, gear, ...). Moving a slider rebuilds the model at once. Changed values are highlighted, and double-clicking a value's name puts it back to its default.
