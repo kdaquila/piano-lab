@@ -112,7 +112,9 @@ const SCHEMA = [
   ['Legs and casters', 'legInset', 'Leg inset (each side of the cheek)', 0, 0, 2, 0.1, 'cm'],
   ['Legs and casters', 'toeHeight', 'Toe block height', 7.6, 2, 15, 0.1, 'cm'],
   ['Legs and casters', 'toeOverhang', 'Toe block overhang (each side)', 0, 0, 3, 0.1, 'cm'],
-  ['Legs and casters', 'casterDiameter', 'Caster diameter', 2.5, 2, 8, 0.1, 'cm'],
+  ['Legs and casters', 'casterDiameter', 'Caster wheel diameter', 2.5, 1, 8, 0.1, 'cm'],
+  ['Legs and casters', 'casterWheelWidth', 'Caster wheel width', 1, 0.4, 3, 0.1, 'cm'],
+  ['Legs and casters', 'casterPlateSize', 'Caster mounting plate (square)', 1.6, 1, 6, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetSide', 'Caster inset from the sides', 1, 0, 15, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetFront', 'Front caster inset (behind cheek front)', 3.8, 1, 15, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetBack', 'Back caster inset (from the back)', 6.7, 1, 15, 0.1, 'cm'],
@@ -929,13 +931,41 @@ function build(P) {
         [cx + LEG, KB_SHELF_BOTTOM, ARM_FRONT - P.legSetback], cabinet);
     box(`toe-${n}`, mat.wood, [cx - TOE, FLOOR, FRONT], [cx + TOE, TOE_TOP, ARM_FRONT], cabinet);
   }
-  const casterR = P.casterDiameter / 2;
-  const casterGeo = new THREE.SphereGeometry(casterR, 16, 12);
+  // Casters: brass, like an upright's. From the floor up: a wheel with a rounded tyre (rolling
+  // front to back), a fork of two side plates and a bridge, a swivel and a mounting plate that
+  // sits against the cabinet's underside. The small parts' sizes are cosmetic, fixed here.
+  const D = P.casterDiameter, WW = P.casterWheelWidth;
+  const FORK_T = 0.0015, FORK_GAP = 0.0005, TOP_GAP = 0.0015, BRIDGE_T = 0.0025, SWIVEL_H = 0.0025, PLATE_T = 0.002;
+  const forkX = WW / 2 + FORK_GAP, forkZ = D * 0.55;
+  const bridgeY = D + TOP_GAP, swivelY = bridgeY + BRIDGE_T, plateY = swivelY + SWIVEL_H;
+  const CASTER_H = plateY + PLATE_T;               // floor to the top of the mounting plate
+  const e = Math.min(WW / 2, D / 2) * 0.35;        // tyre rounding
+  const tyre = [new THREE.Vector2(0, -WW / 2)];
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.sin(a), -WW / 2 + e - e * Math.cos(a))); }
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.cos(a), WW / 2 - e + e * Math.sin(a))); }
+  tyre.push(new THREE.Vector2(0, WW / 2));
+  const wheelGeo = new THREE.LatheGeometry(tyre, 40);
+  wheelGeo.rotateZ(Math.PI / 2);                   // lathe axis (y) -> x: the wheel rolls along z
+  const capGeo = new THREE.CylinderGeometry(D * 0.12, D * 0.12, 0.002, 20).rotateZ(Math.PI / 2);
+  const swivelGeo = new THREE.CylinderGeometry(Math.min(P.casterPlateSize, forkZ) * 0.3, Math.min(P.casterPlateSize, forkZ) * 0.35, SWIVEL_H, 24);
+  const part = (geo, parent, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat.brass); m.position.set(x, y, z);
+    m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+  };
   const cxs = W/2 - P.casterInsetSide;
   for (const [x, z] of [[-cxs, ARM_FRONT - P.casterInsetFront], [cxs, ARM_FRONT - P.casterInsetFront],
                         [-cxs, BACK + P.casterInsetBack], [cxs, BACK + P.casterInsetBack]]) {
-    const c = new THREE.Mesh(casterGeo, mat.rubber);
-    c.position.set(x, casterR, z); c.castShadow = true; cabinet.add(c);
+    const c = new THREE.Group(); c.name = 'caster'; c.position.set(x, 0, z); cabinet.add(c);
+    part(wheelGeo, c, 0, D / 2, 0);
+    for (const s of [-1, 1]) {
+      box('caster-fork', mat.brass, [s * forkX - (s < 0 ? FORK_T : 0), D * 0.3, -forkZ / 2],
+          [s * forkX + (s > 0 ? FORK_T : 0), bridgeY + BRIDGE_T, forkZ / 2], c);
+      part(capGeo, c, s * (forkX + FORK_T + 0.001), D / 2, 0);
+    }
+    box('caster-bridge', mat.brass, [-forkX - FORK_T, bridgeY, -forkZ / 2], [forkX + FORK_T, swivelY, forkZ / 2], c);
+    part(swivelGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
+    box('caster-plate', mat.brass, [-P.casterPlateSize / 2, plateY, -P.casterPlateSize / 2],
+        [P.casterPlateSize / 2, CASTER_H, P.casterPlateSize / 2], c);
   }
 
   // ---------- Pedals ----------
@@ -1041,7 +1071,7 @@ function build(P) {
     m: {
       W, H, BACK, IN, UP_Y0, SLANT, PANEL_L, E, SHELF_TOP, KB_SHELF_BOTTOM, ARM_W, ARM_FRONT,
       SHELF_BOTTOM, SHELF_FRONT, LOW_Y0, LOW_Y1, RAIL, CENTRE, SPK_X, KEY_Y, KEY_FRONT,
-      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems, DEPTH, pc, FF,
+      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems, DEPTH, pc, FF, CASTER_H,
     },
   };
 }
@@ -1076,6 +1106,7 @@ function measure(P, m) {
   // The outer pedals' outer edges where they pass through the cabinet front (the slot).
   const leverOuter = P.pedalSpacing + pedalHalfWidth(P, P.pedalSetback);
   const checks = [
+    ['Casters fit under the cabinet', cm(P.floorClearance - m.CASTER_H), 0],
     ['Tablet clears the lid', cm(m.H - (m.UP_Y0 + P.tabletHeight * Math.cos(m.SLANT))), 1],
     ['Keyboard fits between the cheek blocks (each side)', cm((m.W - 2 * m.ARM_W - m.CTRL_W) / 2), 1],
     ['Keyboard clears the back frame', cm(m.ctrlBackZ - (m.BACK + P.backFrameDepth)), 0],
