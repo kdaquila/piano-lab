@@ -16,6 +16,11 @@
   #report .want { opacity: .6; padding-left: 8px; white-space: nowrap; }
   #ptbar { margin-top: 4px; font-variant-numeric: tabular-nums; }
   #ptbar button { font-size: 12px; margin-left: 6px; }
+  #ptbar label { display: inline; margin-right: 8px; }
+  #ptbar select { font-size: 12px; }
+  /* The path-traced still draws on its own WebGPU canvas, over the real-time one. */
+  #ptcanvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  #ui, #report, #hint, #toast { z-index: 1; }
   #hint { position: fixed; left: 12px; bottom: 10px; color: #333; font-size: 12px; opacity: .7; }
   #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   /* lil-gui: values that differ from the committed defaults are highlighted. */
@@ -27,8 +32,12 @@
   "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.0/src/index.js",
-  "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.28/src/index.js"
+  "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+  "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/index.js",
+  "three-mesh-bvh/webgpu": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/webgpu/index.js",
+  "three-gpu-pathtracer/webgpu": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.28/src/webgpu/index.js",
+  "oidn-webgpu": "https://cdn.jsdelivr.net/npm/oidn-webgpu@0.6.1/dist/oidn.js"
 } }
 </script>
 </head>
@@ -53,7 +62,18 @@
   </label>
   <label><input type="checkbox" id="pathtrace"> Path-traced still</label>
   <button id="resetview">Reset view</button>
-  <div id="ptbar" hidden><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
+  <div id="ptbar" hidden>
+    <label>Samples:
+      <select id="ptsamples">
+        <option value="16">16</option>
+        <option value="64" selected>64</option>
+        <option value="256">256</option>
+        <option value="1024">1024</option>
+      </select>
+    </label>
+    <label><input type="checkbox" id="ptdenoise" checked> Denoise</label>
+    <div><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
+  </div>
 </div>
 <div id="report"></div>
 <div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right- or middle-drag to pan · gear sizes are rough placeholders</div>
@@ -65,7 +85,6 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { WebGLPathTracer } from 'three-gpu-pathtracer';
 
 // ---------- Parameters ----------
 // Every design dimension of the model, in centimetres or degrees. Each one gets a slider.
@@ -1176,6 +1195,13 @@ function measure(P, m) {
 }
 
 const reportEl = document.getElementById('report');
+// The report sits just below the panel, which grows when the path-traced still's options show.
+const uiEl = document.getElementById('ui');
+new ResizeObserver(() => {
+  const top = uiEl.getBoundingClientRect().bottom + 8;
+  reportEl.style.top = `${top}px`;
+  reportEl.style.maxHeight = `calc(100% - ${top + 42}px)`;
+}).observe(uiEl);
 const fmt = v => `${v.toFixed(1)} cm`;
 function renderReport({ derived, checks }) {
   const rows = (list, f) => list.map(f).join('');
@@ -1267,10 +1293,12 @@ applyFinish(finishSel.value);
 const wallBox = document.getElementById('wall');
 wallBox.addEventListener('change', () => { wall.visible = wallBox.checked; ptChanged(); });
 
-// The panel's settings are kept in the browser across reloads. (Not the path-traced still:
-// switching it on compiles a large shader, which shouldn't start by surprise on a reload.)
+// The panel's settings are kept in the browser across reloads, including the still's sample count
+// and denoising. (Not the path-traced still itself: switching it on loads and compiles a lot, which
+// shouldn't start by surprise on a reload.)
 const PANEL_KEY = 'piano-cabinet-panel';
-const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel };
+const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel,
+  ptSamples: document.getElementById('ptsamples'), ptDenoise: document.getElementById('ptdenoise') };
 try {
   const saved = JSON.parse(localStorage.getItem(PANEL_KEY)) ?? {};
   for (const [k, el] of Object.entries(panelControls)) {
@@ -1286,36 +1314,125 @@ for (const el of Object.values(panelControls)) el.addEventListener('change', () 
 });
 
 // ---------- Path-traced still ----------
-// Off: the normal real-time view. On: three-gpu-pathtracer refines the same scene sample by sample
-// (soft shadows, true reflections, light bouncing between surfaces). Orbiting restarts it.
-const PT_MAX_SAMPLES = 2000;
+// Off: the normal real-time view. On: three-gpu-pathtracer's WebGPU path tracer renders the same
+// scene on its own canvas, sample by sample (soft shadows, true reflections, light bouncing
+// between surfaces), up to the chosen sample count. Then, like Blender's denoiser, Open Image
+// Denoise cleans up the remaining noise, guided by albedo and normal passes the tracer gathers
+// along the way. Orbiting or changing anything starts it over.
+// The WebGPU modules and the denoiser's weights load only when the still is first switched on.
 const PT_SETTLE_MS = 250;
+// OIDN weights for HDR colour with albedo and normal (Apache 2.0, from the oidn-webgpu repository).
+const OIDN_WEIGHTS = 'https://cdn.jsdelivr.net/gh/pissang/oidn-webgpu@v0.6.1/weights/rt_hdr_alb_nrm.tza';
 const ptBox = document.getElementById('pathtrace');
 const ptBar = document.getElementById('ptbar');
 const ptStatus = document.getElementById('ptstatus');
 const ptSave = document.getElementById('ptsave');
-ptBox.addEventListener('change', () => {
+const ptSamples = document.getElementById('ptsamples');
+const ptDenoise = document.getElementById('ptdenoise');
+// The tracer's latest progress event: stage, fraction done, and samples per pixel (the minimum).
+const ptStage = { stage: '', progress: null, samples: 0 };
+
+async function startPathTracer() {
+  if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('No WebGPU adapter');
+  const [{ WebGPURenderer, ACESFilmicToneMapping }, { WebGPUPathTracer, OIDNDenoiser }, { initUNetFromURL }] =
+    await Promise.all([import('three/webgpu'), import('three-gpu-pathtracer/webgpu'), import('oidn-webgpu')]);
+  const r = new WebGPURenderer({ antialias: false });
+  await r.init();
+  r.setPixelRatio(window.devicePixelRatio);
+  r.setSize(innerWidth, innerHeight);
+  r.toneMapping = ACESFilmicToneMapping;
+  r.toneMappingExposure = renderer.toneMappingExposure;
+  r.domElement.id = 'ptcanvas';
+  r.domElement.hidden = true;
+  renderer.domElement.after(r.domElement); // above the real-time canvas, below the panels
+  const t = new WebGPUPathTracer(r);
+  t.maxBounces = 6;
+  t.filterGlossyFactor = 0.5;
+  t.renderDelay = 0;
+  t.fadeDuration = 0;
+  t.asyncCompile = true; // compile without freezing the page; the real-time view shows meanwhile
+  t.maxSamples = Number(ptSamples.value);
+  t.addEventListener('progress', e => {
+    ptStage.stage = e.stage; ptStage.progress = e.progress;
+    if (e.samples) ptStage.samples = e.samples.min;
+  });
+  t.addEventListener('complete', () => { ptStage.stage = 'complete'; });
+  pt.denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: OIDN_WEIGHTS });
+  pt.denoiser.addEventListener('error', e => {
+    console.error(e.error);
+    toast('The denoiser failed to start, so the still stays noisy.', 6000);
+  });
+  if (ptDenoise.checked) t.setDenoiser(pt.denoiser);
+  pt.gpu = r; pt.tracer = t;
+  window.piano.pt = pt;
+}
+ptBox.addEventListener('change', async () => {
   pt.on = ptBox.checked;
   ptBar.hidden = !pt.on;
-  if (pt.on && !pt.tracer) {
-    pt.tracer = new WebGLPathTracer(renderer);
-    pt.tracer.tiles.set(2, 2);
-    pt.tracer.bounces = 6;
-    pt.tracer.filterGlossyFactor = 0.5;
-    pt.tracer.renderDelay = 0;
-    pt.tracer.fadeDuration = 0;
-    pt.tracer.minSamples = 1;
-    window.piano.pt = pt;
+  if (!pt.on && pt.gpu) pt.gpu.domElement.hidden = true;
+  ptChanged();
+  if (!pt.on || pt.tracer || pt.starting) return;
+  pt.starting = true;
+  try {
+    await startPathTracer();
+  } catch (err) {
+    console.error(err);
+    toast('The path-traced still needs WebGPU (a recent Chrome or Edge).', 6000);
+    ptBox.checked = pt.on = false; ptBar.hidden = true;
   }
+  pt.starting = false;
   ptChanged();
 });
+ptSamples.addEventListener('change', () => {
+  if (pt.tracer) pt.tracer.maxSamples = Number(ptSamples.value);
+  ptStage.stage = '';
+});
+ptDenoise.addEventListener('change', () => {
+  if (pt.tracer) pt.tracer.setDenoiser(ptDenoise.checked ? pt.denoiser : null);
+  ptStage.stage = '';
+});
+// Each frame while the still is on: hands changes to the tracer, renders, and shows its progress.
+function drawPathTraced(moved) {
+  const t = pt.tracer;
+  // Rebuilding the tracer's scene (BVH, textures) is slow, so while a slider is still moving
+  // the real-time view shows instead, and the rebuild waits until changes settle.
+  const settling = pt.dirty && performance.now() - pt.changedAt < PT_SETTLE_MS;
+  const ready = t && !settling;
+  if (ready) {
+    if (pt.dirty) {
+      pt.dirty = false;
+      ptStage.stage = 'building'; ptStage.samples = 0;
+      t.setScene(scene, camera);
+    } else if (moved) {
+      ptStage.stage = ''; ptStage.samples = 0;
+      t.updateCamera();
+    }
+    t.renderSample();
+  }
+  // Until the kernels have compiled, the tracer has nothing to show: the real-time view stands in.
+  const showing = ready && !t.compiling;
+  if (pt.gpu) pt.gpu.domElement.hidden = !showing;
+  if (!showing) renderer.render(scene, camera);
+  const max = Number(ptSamples.value);
+  const s = ptStage.stage;
+  ptStatus.textContent =
+    !t ? 'Starting…' :
+    settling ? 'Updating…' :
+    t.compiling ? 'Compiling…' :
+    s === 'building' ? 'Building…' :
+    s === 'denoising' ? `Denoising ${Math.round(100 * (ptStage.progress ?? 0))}%` :
+    s === 'complete' ? `Done: ${max} samples${ptDenoise.checked ? ', denoised' : ''}` :
+    `${Math.min(max, Math.floor(ptStage.samples))} / ${max} samples`;
+  ptSave.disabled = !showing;
+}
 ptSave.addEventListener('click', () => {
   // Draw once more and read the canvas in the same task, before the browser clears it.
   pt.tracer.renderSample();
-  renderer.domElement.toBlob(blob => {
+  pt.gpu.domElement.toBlob(blob => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `piano-cabinet-${Math.floor(pt.tracer.samples)}spp.png`;
+    const denoised = ptStage.stage === 'complete' && ptDenoise.checked;
+    a.download = `piano-cabinet-${Math.floor(ptStage.samples)}spp${denoised ? '-denoised' : ''}.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }, 'image/png');
@@ -1407,25 +1524,13 @@ addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  pt.gpu?.setSize(innerWidth, innerHeight);
 });
 renderer.setAnimationLoop(() => {
   if (dirty) { dirty = false; rebuild(); }
   const moved = controls.update();
-  const t = pt.tracer;
-  // Rebuilding the path tracer's scene (BVH, textures) is slow, so while a slider is still moving
-  // the real-time view shows instead, and the rebuild waits until changes settle.
-  const settling = pt.dirty && performance.now() - pt.changedAt < PT_SETTLE_MS;
-  if (pt.on && !settling) {
-    if (pt.dirty) { pt.dirty = false; t.setScene(scene, camera); }
-    else if (moved) t.updateCamera();
-    t.pausePathTracing = t.samples >= PT_MAX_SAMPLES;
-    t.renderSample();
-    ptStatus.textContent = t.isCompiling ? 'Compiling…' : `${Math.floor(t.samples)} / ${PT_MAX_SAMPLES} samples`;
-    ptSave.disabled = t.isCompiling || t.samples < 1;
-  } else {
-    renderer.render(scene, camera);
-    if (pt.on) { ptStatus.textContent = 'Updating…'; ptSave.disabled = true; }
-  }
+  if (pt.on) drawPathTraced(moved);
+  else renderer.render(scene, camera);
 });
 </script>
 </body>

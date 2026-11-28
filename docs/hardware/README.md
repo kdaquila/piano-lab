@@ -32,10 +32,10 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - **Show wall:** shows or hides the wall behind the piano.
 - **Finish:** walnut, silver oak or polished black.
 - **On the shelf:** nothing, a phone, a tablet or sheet music. The phone and tablet show a mock-up of a piano plugin screen.
-- **Path-traced still:** switches from the real-time view to a path tracer, which refines the same view sample by sample, with soft shadows, true reflections and light bouncing between surfaces. *Save PNG* downloads the current image. Orbiting or changing anything starts it over.
+- **Path-traced still:** switches from the real-time view to a path tracer, which refines the same view sample by sample, with soft shadows, true reflections and light bouncing between surfaces, up to the chosen number of **Samples**. Then, with **Denoise** on, it cleans up the remaining grain the way Blender does: [Open Image Denoise](https://github.com/RenderKit/oidn) (OIDN), guided by albedo and normal passes, so 16 to 64 samples already give a clean image. *Save PNG* downloads the current image. Orbiting or changing anything starts it over.
 - **Reset view:** the view (where the camera is and what it orbits around) is kept in the browser across reloads. This button goes back to the default view.
 
-The panel's settings (X-ray, wall, finish and what is on the shelf) are kept across reloads too. The path-traced still always starts off, because switching it on compiles a large shader.
+The panel's settings (X-ray, wall, finish, what is on the shelf, and the still's samples and denoising) are kept across reloads too. The path-traced still itself always starts off, because switching it on loads and compiles a lot.
 
 ### Parametric: every dimension is a slider
 The model is built entirely from named parameters, so it can be tweaked without touching the code. The way of working: Claude builds the geometry from reference photos or descriptions, and the owner fine-tunes it with the sliders.
@@ -49,7 +49,7 @@ The defaults in the file are the current design. To adopt a set of tweaks, paste
 ### Materials and light
 The wood, floor, speaker fabric and brass use photographed textures (colour, surface bumps and glossiness), mapped at their real size, and the room light and reflections come from an HDRI photo of a living room. The wood scans are raw, unfinished veneer, so each finish tints them darker, the way oil and lacquer darken real wood. The black finish is plain polished lacquer, with no visible grain.
 
-The first switch to the path tracer compiles a large shader, which takes from a few seconds to a couple of minutes depending on the graphics card (about 1½ minutes on integrated Intel graphics). After that, a few hundred samples give a clean image.
+The path-traced still runs on **WebGPU**, so it needs a browser that has it (a recent Chrome or Edge; the real-time view works anywhere). The first switch loads the path tracer and the denoiser's weights (about 2 MB) and compiles them, which takes some seconds; on integrated Intel graphics, 16 denoised samples take about 20 seconds in all.
 
 ### Textures
 All in [textures/](textures/), all **CC0** (public domain, no attribution needed; listed here anyway). The ambientCG maps and the veneer scans were re-encoded smaller.
@@ -66,4 +66,4 @@ All in [textures/](textures/), all **CC0** (public domain, no attribution needed
 ### Opening it
 The page loads its textures from the `textures` folder, which browsers block for pages opened as local files. Serve the `docs/hardware` folder with any static file server, for example `python -m http.server --directory docs/hardware`, and open `http://localhost:8000/cabinet-model.html`.
 
-It loads **three.js 0.187.0** and **three-gpu-pathtracer 0.0.28** (with **three-mesh-bvh 0.10.0**) from the jsDelivr CDN, pinned to those exact versions, so it needs an internet connection. It's a design sketch, not part of piano-lab: nothing builds or tests it.
+It loads **three.js 0.187.0**, **three-gpu-pathtracer 0.0.28** (its WebGPU path tracer, with **three-mesh-bvh 0.9.18**, the version it was built against) and **oidn-webgpu 0.6.1** from the jsDelivr CDN, pinned to those exact versions, plus OIDN's `rt_hdr_alb_nrm` weights from the [oidn-webgpu repository](https://github.com/pissang/oidn-webgpu) at the same version (Apache 2.0). So it needs an internet connection. It's a design sketch, not part of piano-lab: nothing builds or tests it.
