@@ -430,6 +430,11 @@ const mat = {
     color: 0xd8cd8a, metalness: 1.0, roughness: 0.2, ...TEX.brass, normalScale: new THREE.Vector2(0.3, 0.3),
     anisotropy: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.05,
   }),
+  // The same brass, polished smooth with no brushing, for the casters: their parts are small
+  // and round, where a brushed bump map breaks up into facets and bands.
+  brassSmooth: new THREE.MeshPhysicalMaterial({
+    color: 0xd8cd8a, metalness: 1.0, roughness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.05,
+  }),
   rubber:    new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8 }),
   // Gear
   speaker:   new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.6 }),
@@ -468,15 +473,6 @@ function boxUV(geo, tile, seed) {
     uv[2 * i] = u / tile + ou; uv[2 * i + 1] = v / tile + ov;
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-}
-// Turned parts (lathe, sphere, cylinder): keep the geometry's own UVs, which run around the
-// axis, so the brushing circles the part like turning marks. The box mapping would switch
-// projection at 45 degrees round a cylinder and show a hard band. Sizes in metres; brass tile 0.25 m.
-function turnedUV(geo, around, along, tile = 0.25) {
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * around / tile, uv.getY(i) * along / tile);
-  geo.userData.ownUV = true;
-  return geo;
 }
 // Extruded parts (side panels, cheek blocks, pedals): the flat faces use the shape's own
 // coordinates, and the edge faces run the grain along the profile, like veneer bent around a
@@ -961,7 +957,7 @@ function build(P) {
   for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.sin(a), -wheelW / 2 + e - e * Math.cos(a))); }
   for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.cos(a), wheelW / 2 - e + e * Math.sin(a))); }
   tyre.push(new THREE.Vector2(0, wheelW / 2));
-  const wheelGeo = turnedUV(new THREE.LatheGeometry(tyre, 48).rotateZ(Math.PI / 2), Math.PI * D, D + wheelW);
+  const wheelGeo = new THREE.LatheGeometry(tyre, 48).rotateZ(Math.PI / 2);
   // Fork side plate: a teardrop in side view, wide under the swivel, round around the axle.
   const rb = 0.3 * D, zf = 0.42 * D, zb = AXLE_Z - 0.75 * rb;
   const horn = new THREE.Shape();                  // shape coords: (u = z, v = y)
@@ -976,12 +972,11 @@ function build(P) {
   });
   hornGeo.translate(0, 0, HB);
   hornGeo.rotateY(-Math.PI / 2);                   // shape u -> world z, extrusion -> world -x
-  const capGeo = turnedUV(new THREE.SphereGeometry(D * 0.14, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2), // dome facing +x
-    2 * Math.PI * D * 0.14, Math.PI / 2 * D * 0.14);
+  const capGeo = new THREE.SphereGeometry(D * 0.14, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2); // dome facing +x
   const raceR = Math.min(0.42 * D, P.casterPlateWidth / 2);
-  const raceGeo = turnedUV(new THREE.CylinderGeometry(raceR * 0.85, raceR, SWIVEL_H, 32), 2 * Math.PI * raceR, SWIVEL_H + raceR);
+  const raceGeo = new THREE.CylinderGeometry(raceR * 0.85, raceR, SWIVEL_H, 32);
   const part = (geo, parent, x, y, z, flipX = false) => {
-    const m = new THREE.Mesh(geo, mat.brass); m.position.set(x, y, z);
+    const m = new THREE.Mesh(geo, mat.brassSmooth); m.position.set(x, y, z);
     if (flipX) m.scale.x = -1;
     m.castShadow = m.receiveShadow = true; parent.add(m); return m;
   };
@@ -995,9 +990,9 @@ function build(P) {
       part(hornGeo, c, s > 0 ? forkX + FORK_T : -forkX, 0, 0);
       part(capGeo, c, s * (forkX + FORK_T), AXLE_Y, AXLE_Z, s < 0);
     }
-    box('caster-bridge', mat.brass, [-forkX - FORK_T, topY, zb], [forkX + FORK_T, swivelY, zf], c);
+    box('caster-bridge', mat.brassSmooth, [-forkX - FORK_T, topY, zb], [forkX + FORK_T, swivelY, zf], c);
     part(raceGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
-    box('caster-plate', mat.brass, [-P.casterPlateWidth / 2, plateY, -P.casterPlateLength / 2],
+    box('caster-plate', mat.brassSmooth, [-P.casterPlateWidth / 2, plateY, -P.casterPlateLength / 2],
         [P.casterPlateWidth / 2, plateY + PLATE_T, P.casterPlateLength / 2], c);
   }
 
