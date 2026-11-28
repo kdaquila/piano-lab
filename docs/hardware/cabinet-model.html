@@ -63,7 +63,6 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
-import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
 
@@ -533,39 +532,47 @@ function pedalHalfWidth(P, s) {
   const t = Math.min(1, (s - widestAt) / (L - widestAt)), n = 2.4;
   return P.pedalPadWidth / 2 * Math.pow(1 - Math.pow(t, n), 1 / n);
 }
-// Pedal geometry in pedal coordinates: x across, y = -forward (the shape plane), z = up.
+// Pedal geometry in pedal coordinates: x across, y = -forward, z = up (bottom at z = 0).
+// A loft: one smooth cross-section swept from the hinge end to the toe, so the domed top runs
+// into the rounded edge without a seam. The cross-section is a superellipse: an ellipse (fully
+// round edge) when the edge rounding is half the thickness, squarer as the rounding shrinks.
+// At the toe the thickness rounds off too, so the front has the same rolled rim as the sides.
 function pedalGeometry(P) {
-  const L = P.pedalLength, N = 48;
-  // Sample finer towards the toe, where the outline turns fastest.
-  const ss = Array.from({ length: N + 1 }, (_, i) => L * (1 - Math.pow(1 - i / N, 1.6)));
-  const shape = new THREE.Shape();
-  shape.moveTo(-pedalHalfWidth(P, 0), 0);
-  for (const s of ss.slice(1)) shape.lineTo(-pedalHalfWidth(P, s), -s);
-  for (const s of ss.slice(0, -1).reverse()) shape.lineTo(pedalHalfWidth(P, s), -s);
-  shape.closePath();
-  // Rounded edges: the bevel is the rounding, kept inside the outline (bevelOffset) and inside
-  // the thickness (a thinner core), so the pedal keeps its size.
-  const minHalf = Math.min(P.pedalLeverWidth, P.pedalWaistWidth) / 2;
-  const R = Math.max(0.0002, Math.min(P.pedalEdgeRound, P.pedalThickness * 0.49, minHalf * 0.8));
-  let geo = new THREE.ExtrudeGeometry(shape, {
-    depth: Math.max(0.0002, P.pedalThickness - 2 * R), curveSegments: 1,
-    bevelEnabled: true, bevelThickness: R, bevelSize: R, bevelOffset: -R, bevelSegments: 6,
-  });
-  geo.translate(0, 0, R); // bottom at z = 0
-  // Crown the top across the width (the bottom stays flat), then curl the toe down.
-  const T = P.pedalThickness, toeStart = L - P.pedalToeLength;
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), s = -pos.getY(i);
-    let z = pos.getZ(i);
-    const across = Math.min(1, Math.abs(x) / Math.max(1e-4, pedalHalfWidth(P, s)));
-    z += P.pedalCrown * (z / T) * (1 - across * across);
-    if (s > toeStart && P.pedalToeLength > 0) z -= P.pedalToeDrop * Math.pow((s - toeStart) / P.pedalToeLength, 2);
-    pos.setZ(i, z);
+  const L = P.pedalLength, T = P.pedalThickness;
+  const NS = 72, NA = 48;                        // stations along the length, points around
+  const eTop = 2 / THREE.MathUtils.clamp(2 * P.pedalEdgeRound / T, 0.15, 1);
+  const eBot = Math.max(eTop, 4);                // the underside is flatter
+  const zc = 0.4 * T, hTop = T - zc, hBot = zc;  // the widest line sits a little below the middle
+  const rTip = T / 2, toeStart = L - P.pedalToeLength;
+  const pw = (a, e) => Math.sign(a) * Math.pow(Math.abs(a), 2 / e);
+  const pos = [];
+  for (let i = 0; i <= NS; i++) {
+    const s = L * (1 - Math.pow(1 - i / NS, 1.6)); // finer towards the toe
+    const w = pedalHalfWidth(P, s);
+    const tf = s > L - rTip ? Math.sqrt(Math.max(0, 1 - ((s - (L - rTip)) / rTip) ** 2)) : 1;
+    const drop = s > toeStart && P.pedalToeLength > 0 ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
+    for (let j = 0; j < NA; j++) {
+      const a = 2 * Math.PI * j / NA, c = Math.cos(a), sn = Math.sin(a);
+      const top = sn >= 0, e = top ? eTop : eBot;
+      const x = w * pw(c, e);
+      let z = zc + (top ? hTop : hBot) * tf * pw(sn, e);
+      // Crown: the top domes a little more across the width.
+      if (top && w > 0) z += P.pedalCrown * tf * sn * (1 - (x / w) ** 2);
+      pos.push(x, -s, z - drop);
+    }
   }
-  // Weld the extrusion's separate faces so the rounded surface shades smoothly.
-  geo.deleteAttribute('normal'); geo.deleteAttribute('uv');
-  geo = mergeVertices(geo, 1e-5);
+  const idx = [];
+  for (let i = 0; i < NS; i++) for (let j = 0; j < NA; j++) {
+    const a = i * NA + j, b = i * NA + (j + 1) % NA, c = a + NA, d = b + NA;
+    idx.push(a, b, c, b, d, c);
+  }
+  // Close the hinge end (hidden inside the cabinet) with a fan.
+  const hub = pos.length / 3;
+  pos.push(0, 0, zc);
+  for (let j = 0; j < NA; j++) idx.push(hub, (j + 1) % NA, j);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
   geo.computeVertexNormals();
   return geo;
 }
