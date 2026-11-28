@@ -7,7 +7,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 
 | Closed | X-ray (front panels see-through) |
 |---|---|
-| ![The cabinet, closed, in black with sheet music on the shelf](cabinet-closed.jpg) | ![The same view with the fabric and upper panel see-through, showing the gear inside](cabinet-xray.jpg) |
+| ![The cabinet, closed, in walnut with sheet music on the shelf](cabinet-closed.jpg) | ![The same view with the fabric and upper panel see-through, showing the gear inside](cabinet-xray.jpg) |
 
 ### Decisions so far
 - **Shape:** an upright piano, always against a wall, with an open back. The open back lets the speakers and the electronics breathe, and gives access from behind.
