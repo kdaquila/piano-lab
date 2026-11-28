@@ -533,59 +533,96 @@ function pedalHalfWidth(P, s) {
   return P.pedalPadWidth / 2 * Math.pow(1 - Math.pow(t, n), 1 / n);
 }
 // Pedal geometry in pedal coordinates: x across, y = -forward, z = up (bottom at z = 0).
-// A loft: one smooth cross-section swept from the hinge end to the toe, so the domed top runs
-// into the rounded edge without a seam. The cross-section is a superellipse: an ellipse (fully
-// round edge) when the edge rounding is half the thickness, squarer as the rounding shrinks.
-// At the toe the thickness rounds off too, so the front has the same rolled rim as the sides.
+// Built like the casting: a rounded rim profile swept all the way round the top-view outline
+// (sides, toe and hinge end), then a top that steps inward in rings and domes gently to the
+// middle. Nothing collapses to a point, so the toe has no pinch.
 function pedalGeometry(P) {
   const L = P.pedalLength, T = P.pedalThickness;
-  const NS = 160, NA = 96;                       // stations along the length, points around
-  const eTop = 2 / THREE.MathUtils.clamp(2 * P.pedalEdgeRound / T, 0.15, 1);
-  const eBot = Math.max(eTop, 4);                // the underside is flatter
-  const zc = 0.4 * T, hTop = T - zc, hBot = zc;  // the widest line sits a little below the middle
-  const rTip = T / 2, toeStart = L - P.pedalToeLength;
-  const pw = (a, e) => Math.sign(a) * Math.pow(Math.abs(a), 2 / e);
-  const R1 = NA + 1;                             // ring points; the first and last meet under the pedal
-  const BRASS_TILE = 0.25;                       // brushed texture size (metres), along and around
-  const pos = [], uv = [];
-  for (let i = 0; i <= NS; i++) {
-    const s = L * (1 - Math.pow(1 - i / NS, 1.6)); // finer towards the toe
-    const w = pedalHalfWidth(P, s);
-    // The front rim rounds off like the side rim: the same superellipse, seen from the side.
-    const tf = s > L - rTip ? Math.pow(Math.max(0, 1 - ((s - (L - rTip)) / rTip) ** eTop), 1 / eTop) : 1;
-    const drop = s > toeStart && P.pedalToeLength > 0 ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
-    let around = 0, px = 0, pz = 0;
-    for (let j = 0; j < R1; j++) {
-      // Points crowd towards the side rim (a = 0 and pi), where the section curves fastest.
-      const u = -Math.PI / 2 + 2 * Math.PI * j / NA, a = u - 0.3 * Math.sin(2 * u);
-      const c = Math.cos(a), sn = Math.sin(a);
-      const top = sn >= 0, e = top ? eTop : eBot;
-      const x = w * pw(c, e);
-      let z = zc + (top ? hTop : hBot) * tf * pw(sn, e);
-      // Crown: the top domes a little more across the width.
-      if (top && w > 0) z += P.pedalCrown * tf * sn * (1 - (x / w) ** 2);
-      pos.push(x, -s, z - drop);
-      // Brush lines run along the pedal; u is the distance around the section.
-      if (j > 0) around += Math.hypot(x - px, z - pz);
-      px = x; pz = z;
-      uv.push(around / BRASS_TILE, s / BRASS_TILE);
+  const minHalf = Math.min(P.pedalLeverWidth, P.pedalWaistWidth) / 2;
+  const R = THREE.MathUtils.clamp(P.pedalEdgeRound, 0.0003, Math.min(T * 0.49, minHalf * 0.8));
+  const toeStart = L - P.pedalToeLength;
+  const drop = s => (s > toeStart && P.pedalToeLength > 0) ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
+  const BRASS_TILE = 0.25; // brushed texture size (metres)
+
+  // 1. The outline, resampled evenly by length (a closed loop, clockwise seen from above).
+  const dense = [];
+  const K = 1500;
+  for (let i = 0; i <= K; i++) { const t = i / K, sv = L * (1 - (1 - t) ** 2); dense.push([pedalHalfWidth(P, sv), -sv]); }
+  for (let i = K - 1; i >= 0; i--) { const t = i / K, sv = L * (1 - (1 - t) ** 2); dense.push([-pedalHalfWidth(P, sv), -sv]); }
+  const hw0 = pedalHalfWidth(P, 0);
+  for (let i = 1; i < 20; i++) dense.push([-hw0 + 2 * hw0 * i / 20, 0]); // across the hinge end
+  const cum = [0];
+  for (let i = 1; i <= dense.length; i++) {
+    const a = dense[i - 1], b = dense[i % dense.length];
+    cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const perim = cum[cum.length - 1], M = 260;
+  const outline = [];
+  for (let k = 0, i = 0; k < M; k++) {
+    const target = perim * k / M;
+    while (cum[i + 1] < target) i++;
+    const a = dense[i], b = dense[(i + 1) % dense.length], f = (target - cum[i]) / (cum[i + 1] - cum[i] || 1);
+    outline.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, target]);
+  }
+
+  // 2. For each outline point: the outward normal and how far the top can step inward (the
+  //    distance to the pedal's middle line, which runs from the hinge to the toe's centre).
+  const spineEnd = Math.max(P.pedalWidestAt, L - P.pedalPadWidth / 2);
+  const ring = outline.map(([x, y, p], i) => {
+    const prev = outline[(i - 1 + M) % M], next = outline[(i + 1) % M];
+    let tx = next[0] - prev[0], ty = next[1] - prev[1];
+    const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    const nx = -ty, ny = tx; // outward: the loop runs clockwise seen from above
+    const sy = THREE.MathUtils.clamp(-y, 0, spineEnd);
+    const reach = Math.max(R * 1.05, Math.hypot(x, y + sy) * 0.97);
+    return { x, y, p, nx, ny, reach };
+  });
+
+  // 3. The profile, from the underside round the rim to the top's innermost ring:
+  //    [inward offset, height, is top] for each column.
+  const ARC = 8, RINGS = 12;
+  const cols = [];
+  cols.push(r => [R, 0]);                                    // underside, just inside the rim
+  for (let k = 1; k <= ARC; k++) { const a = Math.PI / 2 * (1 - k / ARC); // bottom rim: underside to side
+    cols.push(r => [R - R * Math.cos(a), R - R * Math.sin(a)]); }
+  for (let k = 0; k <= ARC; k++) { const a = Math.PI / 2 * k / ARC;       // top rim: side to top
+    cols.push(r => [R - R * Math.cos(a), T - R + R * Math.sin(a)]); }
+  for (let k = 1; k <= RINGS; k++) { const f = k / RINGS;                 // top rings, doming inward
+    cols.push(r => { const d = R + (r.reach - R) * f, dome = f * f * (3 - 2 * f); return [d, T + P.pedalCrown * dome]; }); }
+  const C = cols.length;
+
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= M; i++) {                             // the last row repeats the first
+    const r = ring[i % M];
+    for (let j = 0; j < C; j++) {
+      const [d, z] = cols[j](r);
+      const x = r.x - r.nx * d, y = r.y - r.ny * d;
+      const zz = z - drop(-y);
+      pos.push(x, y, zz);
+      // Brush lines run along the pedal on top and carry on down over the toe and the sides.
+      uv.push(x / BRASS_TILE, (zz - y) / BRASS_TILE);
     }
   }
-  const idx = [];
-  for (let i = 0; i < NS; i++) for (let j = 0; j < NA; j++) {
-    const a = i * R1 + j, b = a + 1, c = a + R1, d = b + R1;
+  for (let i = 0; i < M; i++) for (let j = 0; j < C - 1; j++) {
+    const a = i * C + j, b = a + 1, c = a + C, d = c + 1;
     idx.push(a, b, c, b, d, c);
   }
-  // Close the hinge end (hidden inside the cabinet) with a fan.
-  const hub = pos.length / 3;
-  pos.push(0, 0, zc); uv.push(0, 0);
-  for (let j = 0; j < NA; j++) idx.push(hub, j + 1, j);
+  // 4. Close the underside and the top's small middle with flat fills.
+  for (const [j, up] of [[0, false], [C - 1, true]]) {
+    const loop = ring.map((_, i) => i * C + j);
+    const v2 = loop.map(k => new THREE.Vector2(pos[3 * k], pos[3 * k + 1]));
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(v2, [])) {
+      const A = loop[a], B = loop[b], Cc = loop[c];
+      const cross = (v2[b].x - v2[a].x) * (v2[c].y - v2[a].y) - (v2[b].y - v2[a].y) * (v2[c].x - v2[a].x);
+      idx.push(...((cross > 0) === up ? [A, B, Cc] : [A, Cc, B]));
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.userData.ownUV = true; // mapped here, not by the box or profile mapping
   geo.setIndex(idx);
   geo.computeVertexNormals();
+  geo.userData.ownUV = true; // mapped here, not by the box or profile mapping
   return geo;
 }
 
