@@ -63,6 +63,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 import { WebGLPathTracer } from 'three-gpu-pathtracer';
 
@@ -131,10 +132,16 @@ const SCHEMA = [
   ['Pedals', 'pedalSetback', 'Lever start (behind the front)', 0.8, 0, 5, 0.1, 'cm'],
   ['Pedals', 'pedalTilt', 'Tilt (pad up)', 0, 0, 15, 0.1, '°'],
   ['Pedals', 'pedalLength', 'Length', 12.2, 8, 20, 0.1, 'cm'],
-  ['Pedals', 'pedalLeverLength', 'Straight lever length', 2, 2, 10, 0.1, 'cm'],
-  ['Pedals', 'pedalLeverWidth', 'Lever width', 2.1, 0.8, 3, 0.1, 'cm'],
-  ['Pedals', 'pedalPadWidth', 'Foot pad width', 3.9, 2, 6, 0.1, 'cm'],
-  ['Pedals', 'pedalThickness', 'Thickness', 0.6, 0.3, 2, 0.1, 'cm'],
+  ['Pedals', 'pedalLeverWidth', 'Width at the hinge end', 2.1, 0.8, 4, 0.1, 'cm'],
+  ['Pedals', 'pedalWaistAt', 'Waist (narrowest) from the hinge end', 3.5, 1, 10, 0.1, 'cm'],
+  ['Pedals', 'pedalWaistWidth', 'Waist width', 1.9, 0.8, 4, 0.1, 'cm'],
+  ['Pedals', 'pedalWidestAt', 'Widest point from the hinge end', 9, 4, 18, 0.1, 'cm'],
+  ['Pedals', 'pedalPadWidth', 'Foot pad width (widest)', 3.9, 2, 6, 0.1, 'cm'],
+  ['Pedals', 'pedalThickness', 'Thickness', 1.1, 0.3, 2.5, 0.1, 'cm'],
+  ['Pedals', 'pedalEdgeRound', 'Edge rounding (radius)', 0.45, 0, 1.2, 0.05, 'cm'],
+  ['Pedals', 'pedalCrown', 'Crown (top domed across)', 0.15, 0, 0.6, 0.05, 'cm'],
+  ['Pedals', 'pedalToeDrop', 'Toe curls down by', 0.5, 0, 2, 0.05, 'cm'],
+  ['Pedals', 'pedalToeLength', 'Toe curl length', 2.5, 0.5, 6, 0.1, 'cm'],
   ['Pedals', 'pedalSlotWidth', 'Slot width', 20, 10, 40, 0.1, 'cm'],
   ['Pedals', 'pedalSlotHeight', 'Slot height', 2.5, 1, 6, 0.1, 'cm'],
 
@@ -517,6 +524,55 @@ scene.add(wall);
 // Positions are in metres; the cabinet's front face sits at z = FRONT.
 const FRONT = 0.04;
 
+// The pedal's half-width at distance s from the hinge end (top view).
+function pedalHalfWidth(P, s) {
+  const L = P.pedalLength;
+  const waistAt = Math.min(P.pedalWaistAt, L - 0.02);
+  const widestAt = THREE.MathUtils.clamp(P.pedalWidestAt, waistAt + 0.005, L - 0.01);
+  const smooth = (a, b, t) => a + (b - a) * t * t * (3 - 2 * t); // flat at both ends
+  if (s <= waistAt) return smooth(P.pedalLeverWidth / 2, P.pedalWaistWidth / 2, s / waistAt);
+  if (s <= widestAt) return smooth(P.pedalWaistWidth / 2, P.pedalPadWidth / 2, (s - waistAt) / (widestAt - waistAt));
+  // Toe: a superellipse, a little fuller than a semicircle.
+  const t = Math.min(1, (s - widestAt) / (L - widestAt)), n = 2.4;
+  return P.pedalPadWidth / 2 * Math.pow(1 - Math.pow(t, n), 1 / n);
+}
+// Pedal geometry in pedal coordinates: x across, y = -forward (the shape plane), z = up.
+function pedalGeometry(P) {
+  const L = P.pedalLength, N = 48;
+  // Sample finer towards the toe, where the outline turns fastest.
+  const ss = Array.from({ length: N + 1 }, (_, i) => L * (1 - Math.pow(1 - i / N, 1.6)));
+  const shape = new THREE.Shape();
+  shape.moveTo(-pedalHalfWidth(P, 0), 0);
+  for (const s of ss.slice(1)) shape.lineTo(-pedalHalfWidth(P, s), -s);
+  for (const s of ss.slice(0, -1).reverse()) shape.lineTo(pedalHalfWidth(P, s), -s);
+  shape.closePath();
+  // Rounded edges: the bevel is the rounding, kept inside the outline (bevelOffset) and inside
+  // the thickness (a thinner core), so the pedal keeps its size.
+  const minHalf = Math.min(P.pedalLeverWidth, P.pedalWaistWidth) / 2;
+  const R = Math.max(0.0002, Math.min(P.pedalEdgeRound, P.pedalThickness * 0.49, minHalf * 0.8));
+  let geo = new THREE.ExtrudeGeometry(shape, {
+    depth: Math.max(0.0002, P.pedalThickness - 2 * R), curveSegments: 1,
+    bevelEnabled: true, bevelThickness: R, bevelSize: R, bevelOffset: -R, bevelSegments: 6,
+  });
+  geo.translate(0, 0, R); // bottom at z = 0
+  // Crown the top across the width (the bottom stays flat), then curl the toe down.
+  const T = P.pedalThickness, toeStart = L - P.pedalToeLength;
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), s = -pos.getY(i);
+    let z = pos.getZ(i);
+    const across = Math.min(1, Math.abs(x) / Math.max(1e-4, pedalHalfWidth(P, s)));
+    z += P.pedalCrown * (z / T) * (1 - across * across);
+    if (s > toeStart && P.pedalToeLength > 0) z -= P.pedalToeDrop * Math.pow((s - toeStart) / P.pedalToeLength, 2);
+    pos.setZ(i, z);
+  }
+  // Weld the extrusion's separate faces so the rounded surface shades smoothly.
+  geo.deleteAttribute('normal'); geo.deleteAttribute('uv');
+  geo = mergeVertices(geo, 1e-5);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // Builds the whole piano from parameters in model units. Returns its root group, the parts the
 // toggles need, and the derived positions the report measures.
 function build(P) {
@@ -717,22 +773,11 @@ function build(P) {
 
   // ---------- Pedals ----------
   const pedals = new THREE.Group(); pedals.name = 'pedals'; piano.add(pedals);
-  // Top-view outline (u = x, v = -forward): a narrow lever that flares into a rounded foot pad.
-  const lw = P.pedalLeverWidth / 2, pw = P.pedalPadWidth / 2, L = P.pedalLength, L1 = P.pedalLeverLength;
-  const flareCtl = L1 + (L - L1) * 0.16, flareEnd = L - (L - L1) * 7 / 15;
-  const pedalShape = new THREE.Shape();
-  pedalShape.moveTo(-lw, 0);
-  pedalShape.lineTo(-lw, -L1);
-  pedalShape.quadraticCurveTo(-pw, -flareCtl, -pw, -flareEnd);
-  pedalShape.quadraticCurveTo(-pw, -L, 0, -L);
-  pedalShape.quadraticCurveTo(pw, -L, pw, -flareEnd);
-  pedalShape.quadraticCurveTo(pw, -flareCtl, lw, -L1);
-  pedalShape.lineTo(lw, 0);
-  pedalShape.closePath();
-  const pedalGeo = new THREE.ExtrudeGeometry(pedalShape, {
-    depth: P.pedalThickness, curveSegments: 16,
-    bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 2, // softened edges
-  });
+  // A cast pedal, shaped like a spoon on a stem: from the hinge it narrows a little to a waist,
+  // flares in one S-curve to its widest point far forward, and ends in a broad rounded toe.
+  // Its edges are rounded almost to a half-round, the top is crowned across the width, and the
+  // toe curls down.
+  const pedalGeo = pedalGeometry(P);
   ['soft', 'middle', 'sustain'].forEach((n, i) => {
     const pedal = new THREE.Group(); pedal.name = `pedal-${n}`;
     pedal.position.set((i - 1) * P.pedalSpacing, P.pedalHeight, FRONT - P.pedalSetback); // lever starts inside the cabinet
@@ -873,7 +918,9 @@ function measure(P, m) {
     ['Speakers clear the plinth (tilted back edge)', cm(spkBackBottom - m.LOW_Y0), 0],
     ['Speakers fit under the knee rail', cm((m.LOW_Y1 - m.RAIL) - spkTop), 0],
     ['Speakers fit the cabinet depth', cm(spkBackZ - m.BACK), 0],
-    ['Pedal levers fit the slot', cm(P.pedalSlotWidth / 2 - leverOuter), 0],
+    ['Pedal levers fit the slot (width)', cm(P.pedalSlotWidth / 2 - leverOuter), 0],
+    // The slot starts 8 mm below the pedals' underside (see build).
+    ['Pedal levers fit the slot (height)', cm(P.pedalSlotHeight - 0.008 - P.pedalThickness - P.pedalCrown), 0],
   ];
   return { derived, checks };
 }
