@@ -49,7 +49,7 @@ The defaults in the file are the current design. To adopt a set of tweaks, paste
 ### Materials and light
 The wood, floor, speaker fabric and brass use photographed textures (colour, surface bumps and glossiness), mapped at their real size, and the room light and reflections come from an HDRI photo of a living room. The wood scans are raw, unfinished veneer, so each finish tints them darker, the way oil and lacquer darken real wood. The black finish is plain polished lacquer, with no visible grain.
 
-The path-traced still runs on **WebGPU**, so it needs a browser that has it (a recent Chrome or Edge; the real-time view works anywhere). The first switch loads the path tracer and the denoiser's weights (about 2 MB) and compiles them, which takes some seconds; on integrated Intel graphics, 16 denoised samples take about 20 seconds in all.
+The path-traced still runs on **WebGPU**, so it needs a browser that has it (a recent Chrome or Edge). Where WebGPU is missing, as on many phones, the switch is hidden; the real-time view works anywhere. The first switch loads the path tracer and the denoiser's weights (about 2 MB) and compiles them, which takes some seconds; on integrated Intel graphics, 16 denoised samples take about 20 seconds in all.
 
 ### Textures
 All in [textures/](textures/), all **CC0** (public domain, no attribution needed; listed here anyway). The ambientCG maps and the veneer scans were re-encoded smaller.

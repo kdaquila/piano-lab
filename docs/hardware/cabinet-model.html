@@ -61,7 +61,7 @@
       <option value="music">Sheet music</option>
     </select>
   </label>
-  <label><input type="checkbox" id="pathtrace"> Path-traced still</label>
+  <label id="ptlabel" hidden><input type="checkbox" id="pathtrace"> Path-traced still</label>
   <button id="resetview">Reset view</button>
   <div id="ptbar" hidden>
     <label>Samples:
@@ -1403,6 +1403,11 @@ async function startPathTracer() {
   restartSchedule();
   window.piano.pt = pt;
 }
+// The switch stays hidden unless the browser has a WebGPU adapter, since the still can't run without one.
+(async () => {
+  try { if (navigator.gpu && await navigator.gpu.requestAdapter()) document.getElementById('ptlabel').hidden = false; }
+  catch (err) { console.warn('WebGPU check failed', err); }
+})();
 ptBox.addEventListener('change', async () => {
   pt.on = ptBox.checked;
   ptBar.hidden = !pt.on;
@@ -1414,7 +1419,7 @@ ptBox.addEventListener('change', async () => {
     await startPathTracer();
   } catch (err) {
     console.error(err);
-    toast('The path-traced still needs WebGPU (a recent Chrome or Edge).', 6000);
+    toast('The path-traced still failed to start.', 6000);
     ptBox.checked = pt.on = false; ptBar.hidden = true;
   }
   pt.starting = false;
