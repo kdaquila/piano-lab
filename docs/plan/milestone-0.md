@@ -380,6 +380,7 @@ Decided while building 0.7 (2026-11-28):
 - The on-screen keyboard's touch-to-sound latency too, for comparison
 - A physical loopback or recorded tap test (method decided when we get here)
 - Results written up in `docs/`
+- **The share of each block's time budget used** (how long the audio callback takes, against the block's length), reported by the audio service's monitor alongside underruns: the measure later quality tiers adapt to ([plan](README.md#after-the-mvp-unordered): runs on modest hardware)
 
 **Acceptance checks:**
 - A measured number per mode and buffer size, compared against the 5–10 ms target

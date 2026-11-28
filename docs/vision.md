@@ -56,7 +56,7 @@ That opens the door to things we'd never build ourselves:
 | **All-in-one desktop** | A Windows laptop (ideally with a touchscreen) or a desktop with a touch monitor, on or near the piano. Everything on one machine; a phone or scripts on the local network if you opt in. | **First: the MVP** |
 | **Headless box** | An old desktop or laptop behind the piano, controlled from a phone | Possible from the MVP with network mode on. Making it a polished appliance (auto-start on boot, no screen needed, network discovery) comes after the MVP. |
 | **DAW plugin** | Producers and home studios (VST3 / CLAP, AU on macOS) | Later |
-| **Small boards** (e.g. Raspberry Pi) | Tinkerers wanting a tiny appliance | Later, via low-cost quality presets |
+| **Modest hardware** (e.g. a Raspberry Pi 5) | Tinkerers wanting a tiny headless box under the piano, used from a phone through network mode | Later, through optimisation, quality tiers and graceful degradation |
 
 The owner's own setup is a headless box built into a piano-style cabinet, with a phone or tablet on the music shelf as the only screen: see [docs/hardware](hardware/README.md). It reaches piano-lab over the local network, not `localhost`, which is why network mode (step 0.9) matters.
 
@@ -99,7 +99,7 @@ Every user-facing surface (a command, an option, a mode, a file) is part of the 
 An error must never interrupt someone playing, in any build. The engine recovers from every problem it can (and there's a defined fallback for each), records it, and keeps playing. The audio service and the web server log everything (it's a single-user local program, so they can log freely), and the web UI shows problems in a log and error panel the user can show or hide like any other part of the interface. See [docs/coding-style.md](coding-style.md).
 
 ## Performance: scale by presets, not by targeting the weakest machine
-We don't tune for small boards up front. Instead, quality is **customisable**: presets can trade quality for CPU (fewer modes per string, simpler soundboard, lower polyphony for sympathetic resonance, etc.), so weaker hardware still plays flawlessly at reduced detail. The original target stays the reference: the sustain-pedal worst case under 50% of one core on a normal Windows laptop.
+We don't tune for small boards up front. Instead, quality is **customisable**: presets can trade quality for CPU (fewer modes per string, simpler soundboard, lower polyphony for sympathetic resonance, etc.), so weaker hardware still plays flawlessly at reduced detail. Later, the audio service also **degrades gracefully on its own**: it watches how much of each block's time it uses and steps down a quality tier before the sound breaks up, so a Raspberry Pi 5 can be the box under the piano (see the [plan](plan/README.md#after-the-mvp-unordered)). The original target stays the reference: the sustain-pedal worst case under 50% of one core on a normal Windows laptop.
 
 ## Security first
 piano-lab listens for connections, so it's treated as something worth attacking, even as a piano app: AI-assisted attacks make small targets worthwhile. Nothing it handles is private (it's music and settings), so the thing to protect is **the user's computer**: no bug in piano-lab may let anyone run code on it. Most of the effort therefore goes into keeping the attack surface small.
