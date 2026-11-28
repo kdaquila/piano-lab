@@ -95,7 +95,6 @@ const SCHEMA = [
   ['Upper section', 'shelfHeight', 'Music shelf height (top)', 78.6, 75, 110, 0.1, 'cm'],
   ['Upper section', 'slant', 'Upper panel lean-back', 10, 0, 25, 0.5, '°'],
   ['Upper section', 'upperPanelThickness', 'Upper panel thickness', 1.8, 0.5, 5, 0.1, 'cm'],
-  ['Upper section', 'electronicsShelfThickness', 'Electronics shelf thickness', 1.8, 0.5, 5, 0.1, 'cm'],
   ['Upper section', 'frontFrameDepth', 'Front frame depth (rails, boards)', 1.8, 1, 8, 0.1, 'cm'],
   ['Upper section', 'gearSetback', 'Electronics setback from the front', 5.9, 0, 20, 0.1, 'cm'],
 
@@ -648,9 +647,8 @@ function build(P) {
   cabinet.add(upper);
   const PANEL_L = (H - UP_Y0) / Math.cos(SLANT);
   box('upper-panel', skin.wood, [-IN, 0, -P.upperPanelThickness], [IN, PANEL_L, 0], upper);
-  // Inner shelf the electronics sit on, just above the fallboard.
-  const E = UP_Y0 + P.electronicsShelfThickness; // shelf top
-  box('electronics-shelf', mat.woodDark, [-IN, UP_Y0, BACK], [IN, E, FRONT - FF], cabinet);
+  // The electronics sit on the music shelf, which runs through to the open back (one board).
+  const E = UP_Y0; // shelf top
 
   // --- Fallboard: a vertical board behind the keys with a flat shelf on top (Boston-style) ---
   // It hides the keyboard's back panel, and its top shelf is the one ledge for music and phone.
@@ -663,7 +661,9 @@ function build(P) {
   const FALL_X = W / 2 - ARM_W;            // inner face of the cheek blocks
   box('fallboard', mat.wood, [-FALL_X, FALL_BOTTOM, FRONT - FF], [FALL_X, UP_Y0 - SHELF_T, FALL_FRONT], cabinet);
   const SHELF_FRONT = FALL_FRONT + P.musicShelfLip; // front edge of the phone/music shelf
-  box('fallboard-shelf', mat.wood, [-FALL_X, UP_Y0 - SHELF_T, FRONT - FF], [FALL_X, UP_Y0, SHELF_FRONT], cabinet);
+  // One board: the music shelf in front of the upper panel and the electronics shelf behind it.
+  const MUSIC_X = Math.min(FALL_X, IN);
+  box('music-shelf', mat.wood, [-MUSIC_X, UP_Y0 - SHELF_T, BACK], [MUSIC_X, UP_Y0, SHELF_FRONT], cabinet);
 
   // --- On the shelf: phone, tablet or sheet music, leaning back on the slanted panel ---
   function device(name, w, h, bezel, screenMat) {
