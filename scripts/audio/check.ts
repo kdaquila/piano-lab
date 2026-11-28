@@ -1,8 +1,10 @@
 // check:audio: the quality gate for the C++ (the sound engine and the audio service). Formatting
-// (checked, never changed), the dev build and tests, clang-tidy, then the sound engine's build and
-// tests under AddressSanitizer. Stops at the first failing stage.
+// (checked, never changed), the dev build and tests, clang-tidy, the sound engine's build and tests
+// under AddressSanitizer, then a short run of each fuzz target (npm run fuzz runs them longer).
+// Stops at the first failing stage.
 
 import { build, buildEnv, test } from './cmake.ts';
+import { runFuzzers, fuzzTargets, smokeSeconds } from './fuzzing.ts';
 import { format, lint, requireLlvm } from './llvm.ts';
 import { noArgs, runTask, stage } from '../lib/run.ts';
 
@@ -16,4 +18,8 @@ await runTask(async (args) => {
     await stage('Lint (clang-tidy)', () => lint(env));
     await build(env, 'asan');
     await test(env, 'asan');
+    await build(env, 'fuzz');
+    await stage(`Fuzz (${smokeSeconds} s each)`, () =>
+        runFuzzers(env, fuzzTargets, smokeSeconds, false),
+    );
 });

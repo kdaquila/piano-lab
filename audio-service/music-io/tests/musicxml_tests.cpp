@@ -6,7 +6,10 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <juce_core/juce_core.h>
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <format>
 #include <memory>
 #include <string>
@@ -294,6 +297,34 @@ TEST_CASE("a compressed .mxl file reads like the score inside it") {
     const auto notes = played(*reading);
     REQUIRE(notes.size() == 1);
     CHECK(notes[0].pitch == 69);
+}
+
+TEST_CASE("an .mxl file claiming a huge score is refused, not unpacked into memory") {
+    // Found by fuzz_musicxml: a zip may claim any unpacked size, and JUCE reserved it all up front.
+    const std::string xml = score(measure(1, note("A", 4, 1)));
+    juce::ZipFile::Builder builder;
+    builder.addEntry(std::make_unique<juce::MemoryInputStream>(xml.data(), xml.size(), false), 9,
+                     "piece.musicxml", juce::Time());
+    juce::MemoryOutputStream zipped;
+    REQUIRE(builder.writeToStream(zipped, nullptr));
+    const auto* first = static_cast<const std::byte*>(zipped.getData());
+    std::vector<std::byte> bytes(first, first + zipped.getDataSize());
+    // Claim 2 GB unpacked in the central directory entry (its uncompressed size, 24 bytes in).
+    const std::array<std::byte, 4> signature{std::byte{0x50}, std::byte{0x4b}, std::byte{0x01},
+                                             std::byte{0x02}};
+    const auto entry = std::ranges::search(bytes, signature);
+    REQUIRE_FALSE(entry.empty());
+    const auto size = static_cast<std::size_t>(entry.begin() - bytes.begin()) + 24;
+    REQUIRE(size + 4 <= bytes.size());
+    for (std::size_t i = 0; i < 4; ++i) {
+        bytes[size + i] = std::byte{i == 3 ? std::uint8_t{0x7f} : std::uint8_t{0xff}};
+    }
+
+    const auto reading = mio::readCompressedMusicXml(bytes);
+
+    REQUIRE_FALSE(reading);
+    CHECK(reading.error().message ==
+          "piece.musicxml in the .mxl file is too large to be a score (over 256 MB unpacked)");
 }
 
 TEST_CASE("data that isn't a zip is not an .mxl file") {

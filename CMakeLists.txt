@@ -10,6 +10,8 @@ project(piano-lab
 option(PIANOLAB_BUILD_AUDIO_SERVICE "Build the JUCE audio service (devices, MIDI, settings)" ON)
 option(PIANOLAB_BUILD_TESTS "Build the test suites" ON)
 option(PIANOLAB_ASAN "Build everything with AddressSanitizer" OFF)
+# Fuzz targets for the audio service's parsers (audio-service/fuzz), with coverage for libFuzzer.
+option(PIANOLAB_FUZZ "Build the fuzz targets (needs PIANOLAB_ASAN)" OFF)
 # ASIO (Windows): selectable, never the default device. JUCE bundles Steinberg's ASIO SDK headers,
 # licensed under the Steinberg ASIO licence or GPLv3; a distributed binary with ASIO must follow
 # one of them (checked before release; see docs/vision.md#openness). Turn off for an ASIO-free build.

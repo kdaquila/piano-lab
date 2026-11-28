@@ -5,6 +5,7 @@
 #include <pianolab/music_io/files.hpp>
 #include <pianolab/settings/settings.hpp>
 
+#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -15,6 +16,7 @@
 #include <string_view>
 #include <system_error>
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -58,7 +60,19 @@ std::string tomlString(std::string_view text) {
 /// A number as TOML, in full (the shortest text that reads back exactly), so writing and reading
 /// it never changes it.
 template <typename V> std::string tomlValue(V value) {
-    return std::format("{}", value);
+    std::string text = std::format("{}", value);
+    if constexpr (std::is_floating_point_v<V>) {
+        // The shortest text of a large whole number has no point (5.6e20 is
+        // "555555555555555600000"), and TOML reads that as an integer, which has only 64 bits: past
+        // them, the file couldn't be read back. Written as a float, it can. (Found by
+        // fuzz_settings.)
+        constexpr V integerLimit = 0x1p63;
+        if (std::isfinite(value) && std::fabs(value) >= integerLimit &&
+            text.find_first_not_of("-0123456789") == std::string::npos) {
+            text += ".0";
+        }
+    }
+    return text;
 }
 
 /// See the number overload.

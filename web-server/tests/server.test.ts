@@ -3,7 +3,7 @@
 // protections, the WebSocket and serving the web UI's files.
 
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { request as httpRequest } from 'node:http';
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer, type AddressInfo } from 'node:net';
@@ -19,6 +19,7 @@ import {
     allowedOrigin,
     buildServer,
     contentSecurityPolicy,
+    replyHeaders,
     type Audio,
 } from '../src/server.ts';
 
@@ -70,12 +71,27 @@ interface Reply {
     body: unknown;
 }
 
+/** A reply with its headers too. */
+interface FullReply extends Reply {
+    headers: IncomingHttpHeaders;
+}
+
 /** Sends a request to the server with exactly these headers, and reads the reply. */
-function call(
+async function call(
+    method: string,
+    path: string,
+    options: { headers?: Record<string, string>; body?: string } = {},
+): Promise<Reply> {
+    const { status, body } = await callFull(method, path, options);
+    return { status, body };
+}
+
+/** Sends a request to the server with exactly these headers, and reads the reply and its headers. */
+function callFull(
     method: string,
     path: string,
     { headers = {}, body }: { headers?: Record<string, string>; body?: string } = {},
-): Promise<Reply> {
+): Promise<FullReply> {
     return new Promise((resolve, reject) => {
         const request = httpRequest(
             {
@@ -96,6 +112,7 @@ function call(
                     resolve({
                         status: response.statusCode ?? 0,
                         body: text === '' ? null : JSON.parse(text),
+                        headers: response.headers,
                     }),
                 );
             },
@@ -131,6 +148,28 @@ async function until(condition: () => boolean, ms = 2_000): Promise<void> {
 }
 
 describe('the browser protections', () => {
+    it('put the reply headers on every reply, refusals and errors included', async () => {
+        const replies = [
+            await callFull('GET', '/api/v0/status'),
+            await callFull('GET', '/api/v0/nothing-here'),
+            await callFull('GET', '/api/v0/status', { headers: { host: 'evil.example' } }),
+            await callFull('POST', '/api/v0/settings', {
+                headers: { origin: 'http://evil.example' },
+                body: '{}',
+            }),
+            await callFull('POST', '/api/v0/settings', { body: '{"not a name": 1}' }),
+            // A URL that can't be decoded, refused before any hook runs.
+            await callFull('GET', '/api/v0/status%'),
+        ];
+        expect(replies.map((reply) => reply.status)).toEqual([200, 404, 403, 403, 400, 400]);
+        expect(replies[5]?.body).toMatchObject({ error: { code: 'invalid-request' } });
+        for (const reply of replies) {
+            for (const [name, value] of Object.entries(replyHeaders)) {
+                expect(reply.headers[name], name).toBe(value);
+            }
+        }
+    });
+
     it('take only requests addressed to this computer', () => {
         for (const host of ['localhost', 'localhost:4440', '127.0.0.1:4440', '[::1]:4440']) {
             expect(allowedHost(host), host).toBe(true);
@@ -301,7 +340,9 @@ describe('the web UI', () => {
         expect(page.status).toBe(200);
         expect(await page.text()).toContain('<title>piano-lab</title>');
         expect(page.headers.get('content-security-policy')).toBe(contentSecurityPolicy);
-        expect(page.headers.get('x-content-type-options')).toBe('nosniff');
+        for (const [name, value] of Object.entries(replyHeaders)) {
+            expect(page.headers.get(name)).toBe(value);
+        }
 
         const script = await fetch(`http://localhost:${port}/app.js`);
         expect(script.status).toBe(200);

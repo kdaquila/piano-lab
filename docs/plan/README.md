@@ -15,7 +15,7 @@ The MVP is the **all-in-one Windows desktop**: a Windows laptop (ideally a touch
 | Milestone | Goal | Status |
 |---|---|---|
 | [0: Skeleton](milestone-0.md) | C++ sound engine and JUCE audio service: MIDI in → one sine per note → audio out, with a TypeScript web server serving the touch-first web UI, and opt-in network mode with pairing | In progress |
-| 1: Decay | Damped modes, headless metric tests, audio analysis tools for agents (pitch, partials, decay; spectrogram images) | Not started |
+| 1: Decay | Damped modes, headless metric tests, audio analysis tools for agents (pitch, partials, decay; spectrogram images). The string model gets a **detail** parameter from day one, and a cost-per-voice benchmark joins the metric tests (see *Runs on modest hardware* below) | Not started |
 | 2: Partials | Several modes per note | Not started |
 | 3: Stiffness | Inharmonic partials | Not started |
 | 4: Hammer | Nonlinear strike, velocity-dependent brightness | Not started |
@@ -31,10 +31,16 @@ The MVP is the **all-in-one Windows desktop**: a Windows laptop (ideally a touch
 - **One-click private hotspot:** the laptop's own Wi-Fi network for playing away from home
 - **Headless appliance polish:** run as a background service, auto-start on boot, no screen needed
 - **MCP server:** lets a user's own AI assistant control and voice the piano through the public web API
-- **Quality presets for weaker hardware:** trade model detail and polyphony for CPU
 - **Linux and macOS builds**
 - **DAW plugins:** VST3 / CLAP, AU on macOS
-- **Small boards** such as the Raspberry Pi
+- **Runs on modest hardware (e.g. a Raspberry Pi 5)** through optimisation and graceful degradation: a headless box under the piano, used through network mode and pairing.
+  - **Portability:** the sound engine is portable C++; the audio service runs on Linux with JUCE (ALSA/JACK); Node runs on ARM64; the web UI runs on the phone or laptop.
+  - **Quality tiers** (e.g. `piano.quality = full | balanced | light`) plus **adaptive degradation:** the audio service watches the share of each block's time budget it uses, and steps down a tier *before* an underrun.
+  - **Levers:** detail per string (modes, waveguide length, hammer model); a voice budget where quiet, decaying notes fall back to a cheaper model (sharing computation, never stealing notes); a cheaper soundboard and body (convolution or a smaller resonator network); sympathetic resonance and duplex strings switched off first; sample rate and block size.
+  - **SIMD** (NEON, AVX) across strings or modes, with the sound engine still standard C++.
+  - **A cost-per-voice benchmark** among the headless metric tests, so cost regressions fail the build.
+  - **Raspberry Pi notes:** a USB audio interface or an I2S DAC HAT; a PREEMPT_RT kernel or real-time thread priority; the `performance` CPU governor; cooling.
+  - **Early hooks**, so this stays cheap later: the real string model takes a *detail* parameter from the day it lands (milestone 1), and step 0.10 and the audio service's monitor report the share of the block-time budget used, not just underruns.
 
 Only the current milestone is planned in detail. Later ones get broken down when we reach them.
 

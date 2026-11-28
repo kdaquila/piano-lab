@@ -393,6 +393,21 @@ TEST_CASE("the file sets what differs from the built-ins, and reads back the sam
     CHECK(settings::settingsText(loaded.settings) == text);
 }
 
+TEST_CASE("numbers too large for a TOML integer are written so they read back") {
+    // Found by fuzz_settings: 5.6e20's shortest text has no point, so it read back as an integer
+    // too large for TOML, and the whole file failed to read.
+    for (const double gain : {5.555555555555556e20, -9.3e18, 1e300}) {
+        settings::Settings current;
+        current.piano.sine.gain = gain;
+        const std::string text = settings::settingsText(current);
+
+        const auto loaded = settings::parseSettings(text, "settings.toml");
+
+        REQUIRE(loaded);
+        CHECK(loaded->settings.piano.sine.gain == gain);
+    }
+}
+
 TEST_CASE("saving replaces the file, keeping a copy only of one piano-lab didn't write") {
     const fs::path folder = scratchFolder("saving");
     const fs::path file = folder / "settings.toml";

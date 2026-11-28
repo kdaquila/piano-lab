@@ -22,8 +22,13 @@ namespace pianolab::music_io {
 /// appears. Returns an `Error` if `xml` isn't a MusicXML score.
 [[nodiscard]] std::expected<Reading, engine_core::Error> readMusicXml(std::string_view xml);
 
+/// The largest score `readCompressedMusicXml` unpacks. Large orchestral scores are tens of MB
+/// unpacked; past this, a zip is more likely crafted to take all the memory (a "zip bomb").
+inline constexpr std::size_t maxUnpackedScoreBytes = std::size_t{256} * 1024 * 1024;
+
 /// Reads a compressed MusicXML file (`.mxl`: a zip holding the score) like `readMusicXml`.
-/// Returns an `Error` if `data` isn't a zip or holds no score.
+/// Returns an `Error` if `data` isn't a zip, holds no score, or its score unpacks to more than
+/// `maxUnpackedScoreBytes`.
 [[nodiscard]] std::expected<Reading, engine_core::Error>
 readCompressedMusicXml(std::span<const std::byte> data);
 
