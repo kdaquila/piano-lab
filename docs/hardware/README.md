@@ -11,12 +11,14 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 
 ### Decisions so far
 - **Shape:** an upright piano, always against a wall, with an open back. The open back lets the speakers and the electronics breathe, and gives access from behind.
-- **Upper panel:** slanted back 12 degrees, one seamless panel that lifts off (hidden clips or magnets), as on a real upright.
-- **Height:** 1.20 m. The upper section is sized so open sheet music on the shelf clears the lid by about 3 cm.
+- **Built from plywood:** one sheet thickness (2.5 cm in the model) for every panel, shelf and frame part, with flush, square edges and no overhangs, so it can be cut from sheets and butt-jointed.
+- **Size:** compact: 143.1 cm wide, 33.7 cm deep (60 cm including the cheek blocks), 1.00 m tall to under the lid.
+- **Upper panel:** slanted back 10 degrees, one seamless panel that lifts off (hidden clips or magnets), as on a real upright.
+- **Upper section:** 21.4 cm tall, sized for a tablet in landscape to clear the lid. Sheet music may stand taller than the lid.
 - **No built-in screen.** A phone or tablet running the web UI rests on the shelf on top of the fallboard, where sheet music would go. It reaches piano-lab over the local network, not `localhost`, so this cabinet needs [network mode](../plan/milestone-0.md#09-network-mode-and-pairing) (plan step 0.9).
 - **Electronics:** behind the slanted upper panel, on a shelf just above the fallboard: a Mini-ITX PC (about 7.6 × 25 × 36 cm, lying flat), a Fosi amplifier and a Focusrite Scarlett audio interface. The PC is quiet enough to sit near the player's head.
-- **Speakers:** Polk ES15s in the lower corners, facing forward behind acoustically transparent fabric. The knee board is fabric except a narrow wooden panel (about 20 cm) above the pedals, like a grand piano's pedal lyre. Rear-only speakers were set aside: aimed into the wall, the treble would likely be dull and uneven.
-- **Keyboard:** a sturdy shelf takes a range of 88-key keyboards. Their own buttons are ignored except power, which is reached under the overhang. The fallboard hides the keyboard's back panel and sits 1.5 cm above the black keys, so the keyboard slides in and out.
+- **Speakers:** Polk ES15s in the lower corners, facing forward behind acoustically transparent fabric. The knee board is fabric except a narrow wooden panel (about 5 cm) above the pedals, like a grand piano's pedal lyre. Rear-only speakers were set aside: aimed into the wall, the treble would likely be dull and uneven.
+- **Keyboard:** a sturdy shelf takes a range of 88-key keyboards. Their own buttons are ignored except power, which is reached under the overhang. The fallboard hides the keyboard's back panel and sits 0.7 cm above the black keys, so the keyboard slides in and out.
 - **Style:** curved cheek blocks inspired by a Boston upright, flush with the top of the shelf; straight legs; brass pedals; a black polished finish.
 
 ### Not decided yet
@@ -36,7 +38,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 The model is built entirely from named parameters, so it can be tweaked without touching the code. The way of working: Claude builds the geometry from reference photos or descriptions, and the owner fine-tunes it with the sliders.
 - **Dimensions panel** (top right): every design dimension in centimetres or degrees, in folders by part (cabinet, lid, upper section, cheek blocks, pedals, gear, ...). Moving a slider rebuilds the model at once. Changed values are highlighted, and double-clicking a value's name puts it back to its default.
 - **What has no slider:** derived dimensions, which follow from the others (the upper section's height, for example, comes from the overall height and the music shelf height), and cosmetic numbers such as edge rounding and bevels.
-- **Report** (left): the derived dimensions, read-only, and **checks** that turn the design rules into margins, such as "sheet music clears the lid by at least 3 cm". A failing check turns red.
+- **Report** (left): the derived dimensions, read-only, and **checks** that turn the design rules into margins, such as "the tablet clears the lid by at least 1 cm". A failing check turns red.
 - **Values:** *Copy changed values* puts the changed values on the clipboard as JSON, to paste into a chat or an issue. *Paste values* loads a set back (anything not in it returns to its default), and *Reset to defaults* starts over. Tweaks are also kept in the browser across reloads, unless a new version of the file changes that value's default.
 
 The defaults in the file are the current design. To adopt a set of tweaks, paste the changed values to Claude, who commits them as the new defaults.
