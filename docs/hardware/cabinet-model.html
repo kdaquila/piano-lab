@@ -487,8 +487,10 @@ function profileUV(geo, tile, seed) {
 }
 
 // Helper: a box given its min/max extents (metres), so the layout reads like a drawing.
-// Edges are rounded (up to 4 mm) so they catch highlights; thin parts get a proportionally smaller radius.
-function roundedBox(w, h, d, maxR = 0.004) {
+// Edges get a light 1 mm arris, as on sanded plywood, so they still catch a highlight;
+// thin parts get a proportionally smaller radius.
+const ARRIS = 0.001;
+function roundedBox(w, h, d, maxR = ARRIS) {
   const r = Math.min(maxR, Math.min(w, h, d) * 0.45);
   return new RoundedBoxGeometry(w, h, d, 2, r);
 }
@@ -783,8 +785,8 @@ function build(P) {
     s.lineTo(TOP_Z, H);
     s.lineTo(BACK, H);
     s.closePath();
-    // Small bevel (3 mm) = rounded edges; inset the depth so the panel stays SIDE thick overall.
-    const BEV = 0.003;
+    // A light arris on the edges; inset the depth so the panel stays SIDE thick overall.
+    const BEV = ARRIS;
     const m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, {
       depth: SIDE - 2 * BEV, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelOffset: -BEV, bevelSegments: 2,
     }), mat.wood);
@@ -891,7 +893,7 @@ function build(P) {
   for (const [s, n] of [[-1, 'left'], [1, 'right']]) {
     const x0 = s < 0 ? -W/2 : W/2 - ARM_W;
     const x1 = s < 0 ? -W/2 + ARM_W : W/2;
-    const BEV = 0.003; // rounded edges, inset so the block keeps its size
+    const BEV = ARRIS; // light arris, inset so the block keeps its size
     const arm = new THREE.Mesh(
       new THREE.ExtrudeGeometry(armShape, {
         depth: x1 - x0 - 2 * BEV, curveSegments: 24,
@@ -937,11 +939,12 @@ function build(P) {
   // axle trails behind the swivel, domed axle caps, a round swivel race and a rectangular plate
   // against the cabinet's underside. The small parts' sizes are cosmetic, fixed here.
   const D = P.casterDiameter, WW = P.casterWheelWidth;
-  const FORK_T = 0.0015, FORK_GAP = 0.0005, TOP_GAP = 0.0015, BRIDGE_T = 0.0025, SWIVEL_H = 0.0025, PLATE_T = 0.002;
+  const FORK_T = 0.0015, FORK_GAP = 0.0005, TOP_GAP = 0.0015, BRIDGE_T = 0.0025, SWIVEL_H = 0.0008, PLATE_T = 0.002;
   const AXLE_Z = -0.3 * D, AXLE_Y = D / 2;          // the axle trails behind the swivel
   const forkX = WW / 2 + FORK_GAP;                  // inner faces of the fork's side plates
-  const topY = D + TOP_GAP, swivelY = topY + BRIDGE_T, plateY = swivelY + SWIVEL_H;
-  const CASTER_H = plateY + PLATE_T;               // floor to the top of the mounting plate
+  // The plate sits flush under the cabinet; any spare height goes into the gap over the wheels.
+  const CASTER_H = D + TOP_GAP + BRIDGE_T + SWIVEL_H + PLATE_T; // the shortest it can be
+  const plateY = Math.max(FLOOR, CASTER_H) - PLATE_T, swivelY = plateY - SWIVEL_H, topY = swivelY - BRIDGE_T;
   // One wheel of the pair: a lathe with a rounded tyre, axis along x.
   const GROOVE = WW * 0.08, wheelW = (WW - GROOVE) / 2;
   const e = Math.min(wheelW / 2, D / 2) * 0.45;
@@ -985,7 +988,7 @@ function build(P) {
     box('caster-bridge', mat.brass, [-forkX - FORK_T, topY, zb], [forkX + FORK_T, swivelY, zf], c);
     part(raceGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
     box('caster-plate', mat.brass, [-P.casterPlateWidth / 2, plateY, -P.casterPlateLength / 2],
-        [P.casterPlateWidth / 2, CASTER_H, P.casterPlateLength / 2], c);
+        [P.casterPlateWidth / 2, plateY + PLATE_T, P.casterPlateLength / 2], c);
   }
 
   // ---------- Pedals ----------
