@@ -383,6 +383,7 @@ renderer.domElement.addEventListener('pointerdown', e => {
 });
 addEventListener('pointermove', e => {
   if (!orbit.on) return;
+  if (!(e.buttons & 1)) { orbit.on = false; return; } // the release was missed
   const h = renderer.domElement.clientHeight;
   const yaw = -2 * Math.PI * (e.clientX - orbit.x) / h, pitch = -2 * Math.PI * (e.clientY - orbit.y) / h;
   orbit.x = e.clientX; orbit.y = e.clientY;
@@ -396,6 +397,7 @@ addEventListener('pointermove', e => {
   // The render loop's controls.update() picks up the move (saving the view, restarting the path tracer).
 });
 addEventListener('pointerup', () => { orbit.on = false; });
+addEventListener('pointercancel', () => { orbit.on = false; });
 // The HDRI supplies the fill light. (No hemisphere light: the path tracer ignores those,
 // so the real-time view and the path-traced still would be lit differently.)
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -622,6 +624,7 @@ scene.add(wall);
 // Axes: x = width (bass on the left), y = up, z = towards the player.
 // Positions are in metres; the cabinet's front face sits at z = FRONT.
 const FRONT = 0.04;
+const SLOT_GAP = 0.008; // the pedal slot starts this far below the pedals' underside
 
 // The pedal's half-width at distance s from the hinge end (top view).
 function pedalHalfWidth(P, s) {
@@ -840,7 +843,8 @@ function build(P) {
   const SHELF_BOTTOM = UP_Y0 - SHELF_T;
   // Runs between the cheek blocks and the side panels, whichever is narrower.
   const MUSIC_X = Math.min(W / 2 - ARM_W, IN);
-  box('music-shelf', mat.wood, [-MUSIC_X, SHELF_BOTTOM, BACK], [MUSIC_X, UP_Y0, SHELF_FRONT], cabinet);
+  // It stops at the back frame's inner face, butted against the posts and rail.
+  box('music-shelf', mat.wood, [-MUSIC_X, SHELF_BOTTOM, BACK + P.backFrameDepth], [MUSIC_X, UP_Y0, SHELF_FRONT], cabinet);
 
   // --- On the shelf: phone, tablet or sheet music, leaning back on the slanted panel ---
   function device(name, w, h, bezel, screenMat) {
@@ -1023,7 +1027,7 @@ function build(P) {
     pedal.add(m);
   });
   // Dark slot in the plinth where the levers come out.
-  const SLOT_Y0 = P.pedalHeight - 0.008;
+  const SLOT_Y0 = P.pedalHeight - SLOT_GAP;
   box('pedal-slot', mat.rubber, [-P.pedalSlotWidth / 2, SLOT_Y0, FRONT - 0.002],
       [P.pedalSlotWidth / 2, SLOT_Y0 + P.pedalSlotHeight, FRONT + 0.001], pedals);
 
@@ -1108,7 +1112,7 @@ function build(P) {
     m: {
       W, H, BACK, IN, UP_Y0, SLANT, PANEL_L, E, SHELF_TOP, KB_SHELF_BOTTOM, ARM_W, ARM_FRONT,
       SHELF_BOTTOM, SHELF_FRONT, LOW_Y0, LOW_Y1, RAIL, CENTRE, SPK_X, KEY_Y, KEY_FRONT,
-      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems, DEPTH, pc, FF, CASTER_H,
+      CTRL_W, CTRL_TOP, ctrlBackZ, gearItems, DEPTH, pc, FF, CASTER_H, cxs,
     },
   };
 }
@@ -1144,6 +1148,10 @@ function measure(P, m) {
   const leverOuter = P.pedalSpacing + pedalHalfWidth(P, P.pedalSetback);
   const checks = [
     ['Casters fit under the cabinet', cm(P.floorClearance - m.CASTER_H), 0],
+    // The back casters sit under the side panels and plinth, which run unbroken to the sides.
+    ['Front caster plates sit under the toe blocks', cm(Math.min(
+      (m.cxs - P.casterPlateWidth / 2) - (m.W / 2 - m.ARM_W - P.toeOverhang), (m.W / 2 + P.toeOverhang) - (m.cxs + P.casterPlateWidth / 2),
+      (m.ARM_FRONT - P.casterInsetFront - P.casterPlateLength / 2) - FRONT, P.casterInsetFront - P.casterPlateLength / 2)), 0],
     ['Tablet clears the lid', cm(m.H - (m.UP_Y0 + P.tabletHeight * Math.cos(m.SLANT))), 1],
     ['Keyboard fits between the cheek blocks (each side)', cm((m.W - 2 * m.ARM_W - m.CTRL_W) / 2), 1],
     ['Keyboard clears the back frame', cm(m.ctrlBackZ - (m.BACK + P.backFrameDepth)), 0],
@@ -1153,7 +1161,7 @@ function measure(P, m) {
     ['Electronics stay below the lid', cm(Math.min(...g.map(it => m.H - it.top))), 1],
     ['Electronics fit between the side panels', cm(Math.min(...g.map(it => Math.min(it.left + m.IN, m.IN - it.right)))), 0],
     ['Electronics don\'t overlap each other', cm(Math.min(...gaps)), 0],
-    ['Electronics fit the cabinet depth', cm(Math.min(...g.map(it => it.back - m.BACK))), 0],
+    ['Electronics fit the cabinet depth', cm(Math.min(...g.map(it => it.back - (m.BACK + P.backFrameDepth)))), 0],
     ['PC fits between the speakers (each side)', cm(Math.min(m.pc.left + (m.SPK_X - P.speakerWidth / 2), (m.SPK_X - P.speakerWidth / 2) - m.pc.right)), 1],
     ['PC clears the knee board', cm(FRONT - Math.max(m.FF, P.fabricInset + P.fabricThickness) - m.pc.front), 1],
     ['PC fits under the keyboard shelf', cm(m.KB_SHELF_BOTTOM - m.pc.top), 1],
@@ -1162,8 +1170,7 @@ function measure(P, m) {
     ['Speakers clear the plinth (tilted back edge)', cm(spkBackBottom - m.LOW_Y0), 0],
     ['Speakers fit under the knee rail', cm((m.LOW_Y1 - m.RAIL) - spkTop), 0],
     ['Pedal levers fit the slot (width)', cm(P.pedalSlotWidth / 2 - leverOuter), 0],
-    // The slot starts 8 mm below the pedals' underside (see build).
-    ['Pedal levers fit the slot (height)', cm(P.pedalSlotHeight - 0.008 - P.pedalThickness - P.pedalCrown), 0],
+    ['Pedal levers fit the slot (height)', cm(P.pedalSlotHeight - SLOT_GAP - P.pedalThickness - P.pedalCrown), 0],
   ];
   return { derived, checks };
 }
