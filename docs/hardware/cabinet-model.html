@@ -975,6 +975,12 @@ function build(P) {
   const capGeo = new THREE.SphereGeometry(D * 0.14, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2); // dome facing +x
   const raceR = Math.min(0.42 * D, P.casterPlateWidth / 2);
   const raceGeo = new THREE.CylinderGeometry(raceR * 0.85, raceR, SWIVEL_H, 32);
+  // The axle: a rod through both fork plates and both wheels, ending under the domed caps,
+  // with a washer filling the gap between each wheel and its fork plate, and a spacer
+  // in the groove between the wheels.
+  const axleGeo = new THREE.CylinderGeometry(D * 0.06, D * 0.06, 2 * (forkX + FORK_T), 20).rotateZ(Math.PI / 2);
+  const washerGeo = new THREE.CylinderGeometry(D * 0.13, D * 0.13, FORK_GAP, 28).rotateZ(Math.PI / 2);
+  const spacerGeo = new THREE.CylinderGeometry(D * 0.1, D * 0.1, GROOVE, 24).rotateZ(Math.PI / 2);
   const part = (geo, parent, x, y, z, flipX = false) => {
     const m = new THREE.Mesh(geo, mat.brassSmooth); m.position.set(x, y, z);
     if (flipX) m.scale.x = -1;
@@ -989,7 +995,10 @@ function build(P) {
       // Side plates: the extrusion runs towards -x, so the right plate starts at its outer face.
       part(hornGeo, c, s > 0 ? forkX + FORK_T : -forkX, 0, 0);
       part(capGeo, c, s * (forkX + FORK_T), AXLE_Y, AXLE_Z, s < 0);
+      part(washerGeo, c, s * (forkX - FORK_GAP / 2), AXLE_Y, AXLE_Z);
     }
+    part(axleGeo, c, 0, AXLE_Y, AXLE_Z);
+    part(spacerGeo, c, 0, AXLE_Y, AXLE_Z);
     box('caster-bridge', mat.brassSmooth, [-forkX - FORK_T, topY, zb], [forkX + FORK_T, swivelY, zf], c);
     part(raceGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
     box('caster-plate', mat.brassSmooth, [-P.casterPlateWidth / 2, plateY, -P.casterPlateLength / 2],
