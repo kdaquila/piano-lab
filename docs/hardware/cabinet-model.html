@@ -133,7 +133,7 @@ const SCHEMA = [
   ['Pedals', 'pedalWidestAt', 'Widest point from the hinge end', 9, 4, 18, 0.1, 'cm'],
   ['Pedals', 'pedalPadWidth', 'Foot pad width (widest)', 3.9, 2, 6, 0.1, 'cm'],
   ['Pedals', 'pedalThickness', 'Thickness', 1.1, 0.3, 2.5, 0.1, 'cm'],
-  ['Pedals', 'pedalEdgeRound', 'Edge rounding (radius)', 0.45, 0, 1.2, 0.05, 'cm'],
+  ['Pedals', 'pedalEdgeRound', 'Edge rounding (radius)', 0.25, 0.05, 1.2, 0.05, 'cm'],
   ['Pedals', 'pedalCrown', 'Crown (top domed across)', 0.15, 0, 0.6, 0.05, 'cm'],
   ['Pedals', 'pedalToeDrop', 'Toe curls down by', 0.5, 0, 2, 0.05, 'cm'],
   ['Pedals', 'pedalToeLength', 'Toe curl length', 2.5, 0.5, 6, 0.1, 'cm'],
@@ -551,7 +551,8 @@ function pedalGeometry(P) {
   for (let i = 0; i <= NS; i++) {
     const s = L * (1 - Math.pow(1 - i / NS, 1.6)); // finer towards the toe
     const w = pedalHalfWidth(P, s);
-    const tf = s > L - rTip ? Math.sqrt(Math.max(0, 1 - ((s - (L - rTip)) / rTip) ** 2)) : 1;
+    // The front rim rounds off like the side rim: the same superellipse, seen from the side.
+    const tf = s > L - rTip ? Math.pow(Math.max(0, 1 - ((s - (L - rTip)) / rTip) ** eTop), 1 / eTop) : 1;
     const drop = s > toeStart && P.pedalToeLength > 0 ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
     let around = 0, px = 0, pz = 0;
     for (let j = 0; j < R1; j++) {
