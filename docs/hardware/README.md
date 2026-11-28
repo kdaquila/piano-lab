@@ -27,7 +27,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - One-button power (turning everything on and off in order) is left for a later version.
 
 ## The 3D model
-[cabinet-model.html](cabinet-model.html) is an interactive three.js model of the concept. Drag to orbit, scroll to zoom, right-drag to pan. Its panel switches:
+[cabinet-model.html](cabinet-model.html) is an interactive three.js model of the concept. Drag to orbit, scroll to zoom, right-drag to pan. Like Blender's *Auto Depth*, orbiting turns around the surface point under the cursor, and zooming heads towards it. Its panel switches:
 - **X-ray:** makes the fabric and front panels see-through, to show the gear inside.
 - **Show wall:** shows or hides the wall behind the piano.
 - **Finish:** walnut, silver oak or polished black.

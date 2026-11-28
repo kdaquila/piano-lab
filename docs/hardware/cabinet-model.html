@@ -56,7 +56,7 @@
   <div id="ptbar" hidden><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
 </div>
 <div id="report"></div>
-<div id="hint">Drag to orbit · scroll to zoom · right-drag to pan · gear sizes are rough placeholders</div>
+<div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right-drag to pan · gear sizes are rough placeholders</div>
 <div id="toast"></div>
 <script type="module">
 import * as THREE from 'three';
@@ -330,6 +330,65 @@ document.getElementById('resetview').addEventListener('click', () => {
   clearTimeout(viewSaveTimer); // setView fired a change: don't save the default as a view
 });
 
+// ---------- Navigation around the point under the cursor (like Blender's Auto Depth) ----------
+// Zoom heads for the surface under the cursor, and orbiting turns around it. Panning is
+// OrbitControls' own.
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+// The first visible, solid surface under the cursor, or null (empty background).
+function surfaceUnder(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  ndc.set((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  const solid = m => !(Array.isArray(m) ? m[0] : m).transparent || (Array.isArray(m) ? m[0] : m).opacity > 0.5;
+  const hit = raycaster.intersectObjects(scene.children, true).find(h => h.object.isMesh && shown(h.object) && solid(h.object.material));
+  return hit ? hit.point : null;
+}
+// Moves the orbit centre to the depth of a point, straight along the line of sight, so the
+// view doesn't change but zooming works at that depth.
+const fwd = new THREE.Vector3();
+function targetToDepthOf(point) {
+  camera.getWorldDirection(fwd);
+  const depth = point.clone().sub(camera.position).dot(fwd);
+  if (depth > camera.near) controls.target.copy(camera.position).addScaledVector(fwd, depth);
+}
+controls.zoomToCursor = true;
+renderer.domElement.addEventListener('wheel', e => {
+  const p = surfaceUnder(e.clientX, e.clientY);
+  if (p) targetToDepthOf(p);
+}, { capture: true }); // before OrbitControls handles the wheel
+
+// Orbit: our own left-drag, turning the camera (and the orbit centre with it) around the
+// surface point picked when the drag starts.
+controls.enableRotate = false;
+const orbit = { on: false, x: 0, y: 0, pivot: new THREE.Vector3() };
+const UP = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), q = new THREE.Quaternion();
+function turnAround(pivot, axis, angle) {
+  q.setFromAxisAngle(axis, angle);
+  camera.position.sub(pivot).applyQuaternion(q).add(pivot);
+  controls.target.sub(pivot).applyQuaternion(q).add(pivot);
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || e.pointerType === 'touch') return;
+  orbit.on = true; orbit.x = e.clientX; orbit.y = e.clientY;
+  orbit.pivot.copy(surfaceUnder(e.clientX, e.clientY) ?? controls.target);
+});
+addEventListener('pointermove', e => {
+  if (!orbit.on) return;
+  const h = renderer.domElement.clientHeight;
+  const yaw = -2 * Math.PI * (e.clientX - orbit.x) / h, pitch = -2 * Math.PI * (e.clientY - orbit.y) / h;
+  orbit.x = e.clientX; orbit.y = e.clientY;
+  turnAround(orbit.pivot, UP, yaw);
+  // Pitch about the screen's horizontal, unless it would tip the view over the top or bottom.
+  camera.getWorldDirection(fwd);
+  right.crossVectors(fwd, UP).normalize();
+  const tipped = fwd.clone().applyAxisAngle(right, pitch);
+  if (Math.abs(tipped.y) < 0.98) turnAround(orbit.pivot, right, pitch);
+  camera.lookAt(controls.target);
+  // The render loop's controls.update() picks up the move (saving the view, restarting the path tracer).
+});
+addEventListener('pointerup', () => { orbit.on = false; });
 // The HDRI supplies the fill light. (No hemisphere light: the path tracer ignores those,
 // so the real-time view and the path-traced still would be lit differently.)
 const sun = new THREE.DirectionalLight(0xffffff, 1.6);
@@ -618,8 +677,9 @@ function pedalGeometry(P) {
   // stops short of level (by angle tilt), where its slope matches the dome's, so the two meet
   // without a kink.
   // The full crown is on the widest part; narrower parts dome in proportion to their width.
-  const maxReach = Math.max(...ring.map(r => r.reach));
-  const crown = r => P.pedalCrown * r.reach / maxReach;
+  // It is set by where a ring ends on the middle line, so rings that meet there (all round the
+  // toe) arrive at the same height.
+  const crown = r => P.pedalCrown * Math.min(1, pedalHalfWidth(P, -r.spineY) / (P.pedalPadWidth / 2));
   const tilt = r => Math.atan(2 * crown(r) / Math.max(1e-4, r.reach - R));
   for (let k = 0; k <= ARC; k++) { const f = k / ARC;                     // top rim: side to top
     cols.push(r => { const a = (Math.PI / 2 - tilt(r)) * f; return [R - R * Math.cos(a), T - R + R * Math.sin(a)]; }); }
