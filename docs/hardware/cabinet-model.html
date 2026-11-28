@@ -134,7 +134,8 @@ const SCHEMA = [
   ['Pedals', 'pedalWidestAt', 'Widest point from the hinge end', 8.9, 4, 18, 0.1, 'cm'],
   ['Pedals', 'pedalPadWidth', 'Foot pad width (widest)', 4.1, 2, 6, 0.1, 'cm'],
   ['Pedals', 'pedalThickness', 'Thickness', 1, 0.3, 2.5, 0.1, 'cm'],
-  ['Pedals', 'pedalEdgeRound', 'Edge rounding (radius)', 0.3, 0.05, 1.2, 0.05, 'cm'],
+  ['Pedals', 'pedalEdgeRound', 'Top edge rounding (radius)', 0.3, 0.05, 1.2, 0.05, 'cm'],
+  ['Pedals', 'pedalBottomEdgeRound', 'Bottom edge rounding (radius)', 0.1, 0.02, 1.2, 0.01, 'cm'],
   ['Pedals', 'pedalCrown', 'Crown (top domed across)', 0.1, 0, 0.6, 0.05, 'cm'],
   ['Pedals', 'pedalToeDrop', 'Toe curls down by', 0.2, 0, 2, 0.05, 'cm'],
   ['Pedals', 'pedalToeLength', 'Toe curl length', 2.4, 0.5, 6, 0.1, 'cm'],
@@ -628,7 +629,10 @@ function pedalHalfWidth(P, s) {
 function pedalGeometry(P) {
   const L = P.pedalLength, T = P.pedalThickness;
   const minHalf = Math.min(P.pedalLeverWidth, P.pedalWaistWidth) / 2;
-  const R = THREE.MathUtils.clamp(P.pedalEdgeRound, 0.0003, Math.min(T * 0.49, minHalf * 0.8));
+  // Top and bottom rim radii: together they can't exceed the thickness (leaving a sliver of
+  // straight side), and neither can be wider than the narrowest part allows.
+  const R = THREE.MathUtils.clamp(P.pedalEdgeRound, 0.0003, Math.min(T * 0.98 - 0.0002, minHalf * 0.8));
+  const Rb = THREE.MathUtils.clamp(P.pedalBottomEdgeRound, 0.0002, Math.min(T * 0.98 - R, minHalf * 0.8));
   const toeStart = L - P.pedalToeLength;
   const drop = s => (s > toeStart && P.pedalToeLength > 0) ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
   const BRASS_TILE = 0.25; // brushed texture size (metres)
@@ -668,12 +672,13 @@ function pedalGeometry(P) {
   });
 
   // 3. The profile, from the underside round the rim to the top's innermost ring:
-  //    [inward offset, height, is top] for each column.
+  //    each column gives [inward offset, height] and, for the top rings, how far they run towards
+  //    the middle line.
   const ARC = 8, RINGS = 12;
   const cols = [];
-  cols.push(r => [R, 0]);                                    // underside, just inside the rim
+  cols.push(r => [Rb, 0]);                                   // underside, just inside the rim
   for (let k = 1; k <= ARC; k++) { const a = Math.PI / 2 * (1 - k / ARC); // bottom rim: underside to side
-    cols.push(r => [R - R * Math.cos(a), R - R * Math.sin(a)]); }
+    cols.push(r => [Rb - Rb * Math.cos(a), Rb - Rb * Math.sin(a)]); }
   // The crown is a convex dome: steepest at the rim, flat in the middle. The top rim's round
   // stops short of level (by angle tilt), where its slope matches the dome's, so the two meet
   // without a kink.
