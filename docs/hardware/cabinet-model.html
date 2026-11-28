@@ -370,7 +370,8 @@ function turnAround(pivot, axis, angle) {
   controls.target.sub(pivot).applyQuaternion(q).add(pivot);
 }
 renderer.domElement.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || e.pointerType === 'touch') return;
+  // Shift/Ctrl/Cmd + left-drag is OrbitControls' pan: leave it to them.
+  if (e.button !== 0 || e.pointerType === 'touch' || e.shiftKey || e.ctrlKey || e.metaKey) return;
   orbit.on = true; orbit.x = e.clientX; orbit.y = e.clientY;
   orbit.pivot.copy(surfaceUnder(e.clientX, e.clientY) ?? controls.target);
 });
