@@ -421,7 +421,8 @@ const mat = {
   blackKey:  new THREE.MeshPhysicalMaterial({ color: 0x0d0d0e, roughness: 0.4, clearcoat: 1.0, clearcoatRoughness: 0.08 }),
   // Polished, lacquered brass: fully metallic, lightly brushed (anisotropic), thin clear coat.
   brass:     new THREE.MeshPhysicalMaterial({
-    color: 0xe0b764, metalness: 1.0, roughness: 0.3, ...TEX.brass, normalScale: new THREE.Vector2(0.3, 0.3),
+    // A cool, yellow brass: the room photo's warm light would turn a warmer brass orange.
+    color: 0xd8cd8a, metalness: 1.0, roughness: 0.2, ...TEX.brass, normalScale: new THREE.Vector2(0.3, 0.3),
     anisotropy: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.05,
   }),
   rubber:    new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8 }),
