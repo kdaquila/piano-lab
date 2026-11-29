@@ -75,6 +75,11 @@ export interface ServerOptions {
      * `addressesForDevices`); by default, those in `ownAddresses`.
      */
     addressesForDevices?: () => Promise<string[]>;
+    /**
+     * Whether network mode is on (the listener on every address is open); by default, whether
+     * `ownAddresses` names any.
+     */
+    networkOn?: () => boolean;
 }
 
 /**
@@ -195,9 +200,16 @@ function fastifyErrorCode(error: FastifyError): ErrorCode {
  * clients here are trusted without pairing (docs/security.md, T7).
  */
 export function fromThisComputer(request: FastifyRequest): boolean {
-    // A request injected in tests (Fastify's injectWS) has no socket: it's in-process.
-    const address = request.socket?.remoteAddress;
-    return address === undefined || isLoopback(address);
+    // A request injected in tests (Fastify's injectWS) has no socket at all: it's in-process.
+    // (The type says there's always one.)
+    const socket = request.socket as FastifyRequest['socket'] | undefined;
+    if (socket === undefined) {
+        return true;
+    }
+    // A connection that has already closed has no address: it's not known to be this computer,
+    // so it isn't trusted.
+    const address = socket.remoteAddress;
+    return address !== undefined && isLoopback(address);
 }
 
 /** The port a request arrived on. */
@@ -304,7 +316,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         if (!open.has(socket)) {
             const set = open;
             set.add(socket);
-            socket.once('close', () => set.delete(socket));
+            socket.once('close', () => {
+                set.delete(socket);
+                // A device with nothing open has no entry, so devices that come and go don't add up.
+                if (set.size === 0 && connections.get(id) === set) {
+                    connections.delete(id);
+                }
+            });
         }
     };
     const app = Fastify({
@@ -495,11 +513,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
 
     app.post(paths.pairingCode, { schema: { body: NoBody } }, async (request, reply) => {
         const own = [...(options.ownAddresses?.() ?? noAddresses)];
-        if (own.length === 0) {
+        const networkOn = options.networkOn?.() ?? own.length > 0;
+        if (!networkOn) {
             return reply
                 .code(errorStatus.refused)
                 .send(errorReply('refused', 'network mode is off: turn it on to pair a device'));
         }
+        // On, but on no network right now: a code with nowhere to use it, which the web UI says.
         // The IPv4 addresses: the ones people can read and type.
         const addresses =
             (await options.addressesForDevices?.()) ??

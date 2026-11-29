@@ -6,6 +6,8 @@ import type {
     ClientInfo,
     Devices,
     LogLevel,
+    NewPairingCode,
+    PairedDevice,
     ServiceState,
     SettingInfo,
     SettingValue,
@@ -60,6 +62,15 @@ export interface PianoState {
     logIds: number[];
     logById: Record<number, LogEntry>;
     nextLogId: number;
+    /**
+     * The paired devices' ids, in the order they paired; undefined until read (on this computer
+     * only, while its settings are open).
+     */
+    pairedIds: string[] | undefined;
+    /** The paired devices, by id. */
+    pairedById: Record<string, PairedDevice>;
+    /** The pairing code this computer is showing, if any. */
+    pairingCode: NewPairingCode | undefined;
 }
 
 /** How the store changes: one function per kind of news. */
@@ -76,6 +87,8 @@ export interface PianoActions {
     /** Drops piano-lab's own lines, which it's about to send again; keeps this page's. */
     dropPianoLabLog(): void;
     clearLog(): void;
+    setPairedDevices(devices: readonly PairedDevice[]): void;
+    setPairingCode(code: NewPairingCode | undefined): void;
 }
 
 export type PianoStore = PianoState & PianoActions;
@@ -93,6 +106,9 @@ export const initialState: PianoState = {
     logIds: [],
     logById: {},
     nextLogId: 1,
+    pairedIds: undefined,
+    pairedById: {},
+    pairingCode: undefined,
 };
 
 /** Makes a store (the app has one, `usePiano`; tests make their own). */
@@ -138,6 +154,12 @@ export function createPianoStore() {
                 return { logIds, logById };
             }),
         clearLog: () => set({ logIds: [], logById: {} }),
+        setPairedDevices: (devices) =>
+            set({
+                pairedIds: devices.map((device) => device.id),
+                pairedById: Object.fromEntries(devices.map((device) => [device.id, device])),
+            }),
+        setPairingCode: (pairingCode) => set({ pairingCode }),
     }));
 }
 

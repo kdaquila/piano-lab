@@ -22,25 +22,20 @@ import {
     Switch,
     Typography,
 } from '@mui/material';
-import type {
-    NewPairingCode,
-    PairedDevice,
-    PairedDevices as PairedDeviceList,
-} from '@piano-lab/web-api';
-import type { Result } from '../api.ts';
+import type { NewPairingCode, PairedDevices } from '@piano-lab/web-api';
 import { useEffect, useEffectEvent, useState, type ReactNode } from 'react';
-import { useApi, usePiano, useSender } from '../piano.tsx';
+import type { Result } from '../api.ts';
+import { useApi, usePiano, usePianoStore, useSender } from '../piano.tsx';
 import { QrCode } from './QrCode.tsx';
 
 /** How often the paired devices are read again while they're on screen, in milliseconds. */
 export const devicesRefreshMs = 3_000;
 
+/** Touch-sized buttons: 44 px at least (.claude/rules/web-ui.md). */
+const touchSize = { minHeight: 44, minWidth: 44 };
+
 export function NetworkSettings(): ReactNode {
     const client = usePiano((state) => state.client);
-    const listen = usePiano((state) => state.settings['server.listen']);
-    const sender = useSender();
-    const [pairing, setPairing] = useState(false);
-
     if (client === 'unknown' || client === 'unpaired') return null;
     if (!client.thisComputer) {
         return (
@@ -55,6 +50,51 @@ export function NetworkSettings(): ReactNode {
             </Stack>
         );
     }
+    return <ThisComputer />;
+}
+
+/** The Network section on the computer piano-lab runs on. */
+function ThisComputer(): ReactNode {
+    const api = useApi();
+    const store = usePianoStore();
+    const sender = useSender();
+    const listen = usePiano((state) => state.settings['server.listen']);
+    const loaded = usePiano((state) => state.pairedIds !== undefined);
+    const [pairing, setPairing] = useState(false);
+    const [problem, setProblem] = useState<string>();
+
+    /** Puts what reading the devices came to in the store. */
+    const show = (result: Result<PairedDevices>) => {
+        if (result.ok) {
+            store.getState().setPairedDevices(result.value);
+            setProblem(undefined);
+        } else {
+            setProblem(result.message);
+        }
+    };
+    const showRead = useEffectEvent(show);
+
+    // Read now, then every few seconds, so a device that pairs shows up.
+    useEffect(() => {
+        let mounted = true;
+        const read = async () => {
+            const result = await api.pairedDevices();
+            if (mounted) showRead(result);
+        };
+        void read();
+        const timer = setInterval(() => void read(), devicesRefreshMs);
+        return () => {
+            mounted = false;
+            clearInterval(timer);
+        };
+    }, [api]);
+
+    const unpair = async (id: string) => {
+        const result = await api.unpair(id);
+        if (!result.ok) setProblem(result.message);
+        show(await api.pairedDevices());
+    };
+
     const on = listen === 'network';
     return (
         <Stack spacing={1}>
@@ -80,118 +120,85 @@ export function NetworkSettings(): ReactNode {
                 paired. Nothing it sends is encrypted, so use it on a network you trust.
             </Typography>
             {on && (
-                <Button variant="outlined" onClick={() => setPairing(true)}>
+                // Once the paired devices are known, so the dialog can tell a new one from them.
+                <Button
+                    variant="outlined"
+                    disabled={!loaded}
+                    onClick={() => setPairing(true)}
+                    sx={touchSize}
+                >
                     Pair a device
                 </Button>
             )}
-            <PairedDevices pairing={pairing} onPairingClose={() => setPairing(false)} />
+            {problem !== undefined && <Alert severity="warning">{problem}</Alert>}
+            <PairedList onUnpair={(id) => void unpair(id)} />
+            {pairing && <PairDialog onClose={() => setPairing(false)} />}
         </Stack>
     );
 }
 
-/** The paired devices, read again every few seconds, and the pairing dialog, which uses them. */
-function PairedDevices({
-    pairing,
-    onPairingClose,
-}: {
-    pairing: boolean;
-    onPairingClose: () => void;
-}): ReactNode {
-    const api = useApi();
-    const [devices, setDevices] = useState<readonly PairedDevice[]>();
-    const [problem, setProblem] = useState<string>();
-
-    /** Shows what reading the devices came to. */
-    const show = (result: Result<PairedDeviceList>) => {
-        if (result.ok) {
-            setDevices(result.value);
-            setProblem(undefined);
-        } else {
-            setProblem(result.message);
-        }
-    };
-    const showRead = useEffectEvent(show);
-
-    // Read now, then every few seconds, so a device that pairs shows up.
-    useEffect(() => {
-        let mounted = true;
-        const read = async () => {
-            const result = await api.pairedDevices();
-            if (mounted) showRead(result);
-        };
-        void read();
-        const timer = setInterval(() => void read(), devicesRefreshMs);
-        return () => {
-            mounted = false;
-            clearInterval(timer);
-        };
-    }, [api]);
-
-    const unpair = async (device: PairedDevice) => {
-        const result = await api.unpair(device.id);
-        if (!result.ok) setProblem(result.message);
-        show(await api.pairedDevices());
-    };
-
+/** The paired devices, from the store, each with its Unpair button. */
+function PairedList({ onUnpair }: { onUnpair: (id: string) => void }): ReactNode {
+    const ids = usePiano((state) => state.pairedIds);
+    const byId = usePiano((state) => state.pairedById);
+    if (ids === undefined || ids.length === 0) return null;
     return (
         <>
-            {problem !== undefined && <Alert severity="warning">{problem}</Alert>}
-            {devices !== undefined && devices.length > 0 && (
-                <>
-                    <Typography variant="subtitle2" component="h4" sx={{ pt: 1 }}>
-                        Paired devices
-                    </Typography>
-                    <List dense disablePadding aria-label="Paired devices">
-                        {devices.map((device) => (
-                            <ListItem
-                                key={device.id}
-                                disableGutters
-                                secondaryAction={
-                                    <Button
-                                        size="small"
-                                        color="error"
-                                        onClick={() => void unpair(device)}
-                                        aria-label={`Unpair ${device.name}`}
-                                    >
-                                        Unpair
-                                    </Button>
-                                }
-                            >
-                                <ListItemText
-                                    primary={device.name}
-                                    secondary={`Paired ${formatDate(device.pairedAt)} · last seen ${formatAgo(device.lastSeen)}`}
-                                />
-                            </ListItem>
-                        ))}
-                    </List>
-                </>
-            )}
-            {pairing && <PairDialog devices={devices ?? []} onClose={onPairingClose} />}
+            <Typography variant="subtitle2" component="h4" sx={{ pt: 1 }}>
+                Paired devices
+            </Typography>
+            <List dense disablePadding aria-label="Paired devices">
+                {ids.map((id) => {
+                    const device = byId[id];
+                    if (device === undefined) return null;
+                    return (
+                        <ListItem
+                            key={id}
+                            disableGutters
+                            sx={{ pr: 12 }}
+                            secondaryAction={
+                                <Button
+                                    color="error"
+                                    onClick={() => onUnpair(id)}
+                                    aria-label={`Unpair ${device.name}`}
+                                    sx={touchSize}
+                                >
+                                    Unpair
+                                </Button>
+                            }
+                        >
+                            <ListItemText
+                                primary={device.name}
+                                secondary={`Paired ${formatDate(device.pairedAt)} · last seen ${formatAgo(device.lastSeen)}`}
+                            />
+                        </ListItem>
+                    );
+                })}
+            </List>
         </>
     );
 }
 
 /** The pairing dialog: the address, a new code, and a QR code that holds both. */
-function PairDialog({
-    devices,
-    onClose,
-}: {
-    devices: readonly PairedDevice[];
-    onClose: () => void;
-}): ReactNode {
+function PairDialog({ onClose }: { onClose: () => void }): ReactNode {
     const api = useApi();
-    const [code, setCode] = useState<NewPairingCode>();
+    const store = usePianoStore();
+    const code = usePiano((state) => state.pairingCode);
+    const ids = usePiano((state) => state.pairedIds);
+    const byId = usePiano((state) => state.pairedById);
     const [problem, setProblem] = useState<string>();
     const [url, setUrl] = useState<string>();
     const [now, setNow] = useState(() => Date.now());
-    // The devices paired before the dialog opened, so a new one can be greeted.
-    const [before] = useState(() => new Set(devices.map((device) => device.id)));
-    const newDevice = devices.find((device) => !before.has(device.id));
+    // The devices paired before the dialog opened (it opens only once they're known), so a new
+    // one can be greeted.
+    const [before] = useState(() => new Set(ids));
+    const newId = ids?.find((id) => !before.has(id));
+    const newDevice = newId === undefined ? undefined : byId[newId];
 
-    /** Shows what asking for a code came to. */
+    /** Puts what asking for a code came to in the store. */
     const show = (result: Result<NewPairingCode>) => {
         if (result.ok) {
-            setCode(result.value);
+            store.getState().setPairingCode(result.value);
             setUrl((chosen) => chosen ?? result.value.urls[0]);
             setProblem(undefined);
         } else {
@@ -200,7 +207,7 @@ function PairDialog({
     };
     const showAsked = useEffectEvent(show);
 
-    // A code is asked for on opening; "New code" asks for another.
+    // A code is asked for on opening, and forgotten on closing; "New code" asks for another.
     useEffect(() => {
         let mounted = true;
         void api.newCode().then((result) => {
@@ -208,8 +215,9 @@ function PairDialog({
         });
         return () => {
             mounted = false;
+            store.getState().setPairingCode(undefined);
         };
-    }, [api]);
+    }, [api, store]);
 
     useEffect(() => {
         const timer = setInterval(() => setNow(Date.now()), 1_000);
@@ -286,9 +294,13 @@ function PairDialog({
             </DialogContent>
             <DialogActions>
                 {newDevice === undefined && (
-                    <Button onClick={() => void api.newCode().then(show)}>New code</Button>
+                    <Button onClick={() => void api.newCode().then(show)} sx={touchSize}>
+                        New code
+                    </Button>
                 )}
-                <Button onClick={onClose}>{newDevice === undefined ? 'Cancel' : 'Done'}</Button>
+                <Button onClick={onClose} sx={touchSize}>
+                    {newDevice === undefined ? 'Cancel' : 'Done'}
+                </Button>
             </DialogActions>
         </Dialog>
     );

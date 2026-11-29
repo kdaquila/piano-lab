@@ -6,18 +6,14 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { defaultPort, paths } from '@piano-lab/web-api';
+import { applyByPart } from './apply-settings.ts';
 import { AudioService, audioServiceCommand, type Command, type Log } from './audio-service.ts';
 import { LiveHub } from './live.ts';
 import { consoleLog } from './log.ts';
 import { buildServer } from './server.ts';
 import { settingsFileName } from './settings/files.ts';
-import {
-    combineSchemas,
-    readAudioSchema,
-    valuesIn,
-    type SettingsSchema,
-} from './settings/schema.ts';
-import { serverSchema, serverSections, type Listen } from './settings/server-schema.ts';
+import { combineSchemas, readAudioSchema, type SettingsSchema } from './settings/schema.ts';
+import { serverSchema, type Listen } from './settings/server-schema.ts';
 import { SettingsRefused, SettingsStore } from './settings/store.ts';
 import { NetworkListener, addressesForDevices, ownAddresses } from './network.ts';
 import { Pairing, pairedDevicesFileName } from './pairing.ts';
@@ -95,21 +91,15 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         file: join(dirname(command.file), settingsFileName),
         schema: everyPart,
         log: shared,
-        // Each part applies its own: the audio service its sections, the web server `[server]`.
-        apply: async (changes) => {
-            const forAudio = valuesIn(changes, audioSections);
-            const forServer = valuesIn(changes, serverSections);
-            const applied =
-                Object.keys(forAudio).length > 0
-                    ? await audio.request('settings.set', forAudio)
-                    : {};
-            const listen = forServer['server.listen'];
-            if (listen !== undefined) {
-                await switchNetwork(listen as Listen);
-                hub.setSettings(forServer);
-            }
-            return { ...applied, ...forServer };
-        },
+        // Each part applies its own, all or nothing (apply-settings.ts).
+        apply: (changes) =>
+            applyByPart({
+                audioSections,
+                audio,
+                networkOn: () => network.listening,
+                switchNetwork,
+                onServerSettings: (values) => hub.setSettings(values),
+            })(changes),
     });
     hub.setSettings(settings.values());
     // The paired devices are kept in the install folder too.
@@ -176,6 +166,7 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         webUi,
         ownAddresses: () => (network.listening ? ownAddresses() : new Set()),
         addressesForDevices,
+        networkOn: () => network.listening,
     });
     const network = new NetworkListener(app, port);
     try {
@@ -192,13 +183,14 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
     const url = `http://localhost:${port}`;
     log.info(`piano-lab ${version()} is listening on ${url}`);
     if (settings.values()['server.listen'] === 'network') {
-        // As the audio service does with a setting it can't use: piano-lab runs without it, and
-        // the settings record what it really runs with.
+        // piano-lab runs without it this time, and the web UI shows it off. The file keeps the
+        // user's choice, so a passing problem (another program holding the port for a moment)
+        // doesn't turn network mode off for good: it's tried again at the next start, or when
+        // it's turned on in the settings.
         await switchNetwork('network').catch((error: unknown) => {
             shared.error(
-                `${error instanceof Error ? error.message : String(error)}; network mode is off`,
+                `${error instanceof Error ? error.message : String(error)}; network mode is off for now, and is tried again when piano-lab next starts`,
             );
-            settings.record({ 'server.listen': 'local' });
             hub.setSettings({ 'server.listen': 'local' });
         });
     }

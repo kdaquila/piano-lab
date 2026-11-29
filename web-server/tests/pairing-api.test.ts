@@ -39,6 +39,8 @@ const settings: Settings = {
     },
 };
 let networkOn = true;
+/** Whether this computer is on a network (it has an address). */
+let onNetwork = true;
 let app: FastifyInstance;
 
 beforeAll(async () => {
@@ -51,7 +53,8 @@ beforeAll(async () => {
         version: '9.9.9',
         onStop: () => {},
         webUi: { problem: 'not built in this test' },
-        ownAddresses: () => new Set(networkOn ? [ours] : []),
+        ownAddresses: () => new Set(networkOn && onNetwork ? [ours] : []),
+        networkOn: () => networkOn,
     });
 });
 
@@ -119,6 +122,17 @@ describe('pairing codes', () => {
             expect(reply.json<ErrorReply>().error.code).toBe('refused');
         } finally {
             networkOn = true;
+        }
+    });
+
+    it('are given with no address while this computer is on no network', async () => {
+        onNetwork = false;
+        try {
+            const reply = await local('POST', paths.pairingCode);
+            expect(reply.statusCode).toBe(200);
+            expect(reply.json<NewPairingCode>().urls).toEqual([]);
+        } finally {
+            onNetwork = true;
         }
     });
 

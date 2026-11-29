@@ -131,7 +131,11 @@ describe('the Network section', () => {
                     urls: ['http://192.168.1.23:4440', 'http://172.20.0.1:4440'],
                 },
             });
-            fireEvent.click(screen.getByRole('button', { name: 'Pair a device' }));
+            const pair = screen.getByRole('button', { name: 'Pair a device' });
+            // Not until the paired devices are known.
+            expect(pair.hasAttribute('disabled')).toBe(true);
+            await waitFor(() => expect(pair.hasAttribute('disabled')).toBe(false));
+            fireEvent.click(pair);
             const dialog = await screen.findByRole('dialog');
             expect((await within(dialog).findByLabelText('Pairing code')).textContent).toBe(
                 '1234 5678',
@@ -151,6 +155,25 @@ describe('the Network section', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('doesn’t greet a device that was paired before the dialog opened', async () => {
+        const { store, api } = setUp({ thisComputer: true }, 'network', { devices: [phone] });
+        act(() => store.getState().setSettings({ 'server.listen': 'network' }));
+        api.newCode.mockResolvedValue({
+            ok: true,
+            value: { code: '12345678', expiresAt: Date.now() + 300_000, urls: ['http://a:1'] },
+        });
+        const pair = screen.getByRole('button', { name: 'Pair a device' });
+        await waitFor(() => expect(pair.hasAttribute('disabled')).toBe(false));
+        fireEvent.click(pair);
+        const dialog = await screen.findByRole('dialog');
+        expect((await within(dialog).findByLabelText('Pairing code')).textContent).toBe(
+            '1234 5678',
+        );
+        expect(within(dialog).queryByText(/is paired/)).toBeNull();
+        // The code is the store's while the dialog shows it.
+        expect(store.getState().pairingCode?.code).toBe('12345678');
     });
 
     it('lists paired devices, and unpairs them', async () => {

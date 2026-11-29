@@ -47,6 +47,11 @@ export function usePiano<T>(select: (state: PianoStore) => T): T {
     return useStore(usePianoContext().store, select);
 }
 
+/** The store itself, to put what a request came to in it. */
+export function usePianoStore(): PianoStoreApi {
+    return usePianoContext().store;
+}
+
 /** The link, to send commands. */
 export function useSender(): Sender {
     return usePianoContext().sender;

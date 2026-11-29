@@ -7,7 +7,7 @@ import { Agent, createServer, request as httpRequest, type Server } from 'node:h
 import type { AddressInfo, Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { LiveHub } from '../src/live.ts';
@@ -23,6 +23,7 @@ import {
     allowedHost,
     allowedOrigin,
     buildServer,
+    fromThisComputer,
     type Audio,
     type Settings,
 } from '../src/server.ts';
@@ -35,6 +36,22 @@ describe('isLoopback', () => {
         for (const address of ['192.168.1.23', '::ffff:192.168.1.23', 'fe80::1', '::', '0.0.0.0']) {
             expect(isLoopback(address), address).toBe(false);
         }
+    });
+});
+
+describe('fromThisComputer', () => {
+    const from = (socket: unknown) => fromThisComputer({ socket } as FastifyRequest);
+
+    it('trusts loopback connections, and in-process requests with no socket at all', () => {
+        expect(from({ remoteAddress: '127.0.0.1' })).toBe(true);
+        expect(from({ remoteAddress: '::ffff:127.0.0.1' })).toBe(true);
+        expect(from(undefined)).toBe(true);
+    });
+
+    it('trusts no other address, and no connection that has closed (and so has none)', () => {
+        expect(from({ remoteAddress: '192.168.1.50' })).toBe(false);
+        expect(from({ remoteAddress: undefined })).toBe(false);
+        expect(from({})).toBe(false);
     });
 });
 
