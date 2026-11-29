@@ -38,6 +38,7 @@
         "start:audio": "node scripts/audio/start.ts",
         "render": "node scripts/render.ts",
         "analyze": "node scripts/analyze.ts",
+        "blender": "node scripts/blender.ts",
         "acceptance": "node scripts/web/acceptance.ts",
         "fuzz": "node scripts/audio/fuzz.ts",
         "audit": "node scripts/audit.ts"
