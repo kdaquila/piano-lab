@@ -95,12 +95,14 @@ describe('the link to piano-lab', () => {
         socket?.receive({ type: 'service', state: 'running' });
         socket?.receive({ type: 'settings', values: { 'sine.gain': 0.5 } });
         socket?.receive({ type: 'keys', keys: [60, 64] });
+        socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
         socket?.receive({ type: 'log', level: 'warning', message: 'no MIDI inputs found', at: 5 });
         socket?.receive({ type: 'error', message: 'sine.gain: 7 is out of range' });
         const state = store.getState();
         expect(state.service).toBe('running');
         expect(state.settings).toEqual({ 'sine.gain': 0.5 });
         expect(state.heldKeys).toEqual({ 60: true, 64: true });
+        expect(state.devices).toEqual({ audio: [], midi: ['Pads'] });
         expect(state.logIds.map((id) => state.logById[id]?.message)).toEqual([
             'no MIDI inputs found',
             'sine.gain: 7 is out of range',
@@ -129,6 +131,15 @@ describe('the link to piano-lab', () => {
             { type: 'note.on', key: 60, velocity: 1 },
             { type: 'settings.set', values: { 'sine.gain': 0.3 } },
         ]);
+    });
+
+    it('keeps a devices event over a device list read before it', async () => {
+        const socket = sockets[0];
+        socket?.open(); // starts reading the devices
+        socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
+        await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+        await new Promise((resolve) => setTimeout(resolve, 20)); // the read's answer has landed
+        expect(store.getState().devices).toEqual({ audio: [], midi: ['Pads'] });
     });
 
     it('reads the devices once per connection, and again when the audio service restarts', async () => {

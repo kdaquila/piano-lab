@@ -20,6 +20,9 @@
 /// Free of JUCE and devices, so tests drive it block by block exactly as a sound card would.
 namespace pianolab::live {
 
+/// How many MIDI inputs can be open at once. Their queues are made up front, so inputs can come
+/// and go (keyboards plugged in or out) while audio plays; one more queue is for the screen.
+inline constexpr std::size_t maxMidiInputs = 16;
 /// How many events each live input's queue holds: far more than a pianist can play between
 /// two audio blocks.
 inline constexpr std::size_t liveEventQueueCapacity = 1024;
@@ -101,6 +104,17 @@ void timeBlock(AudioLinks& links, std::size_t samples, double sampleRate, double
 void receiveMidi(AudioLinks& links, std::size_t input, std::span<const std::uint8_t> bytes,
                  double arrivedSeconds) noexcept;
 
+/// Like `receiveMidi` above, also keeping `held` (the keys this input holds down) up to date on
+/// the same thread, so they can be let go if the input goes away (`releaseKeys`).
+void receiveMidi(AudioLinks& links, std::size_t input, HeldKeys& held,
+                 std::span<const std::uint8_t> bytes, double arrivedSeconds) noexcept;
+
+/// Lets go of every key in `held` through input `input`, stamped `arrivedSeconds`, and clears
+/// `held`: for an input that has gone (e.g. a keyboard unplugged with keys down). Call on the
+/// input's producer thread, or once its producer has stopped. Never blocks or allocates.
+void releaseKeys(AudioLinks& links, std::size_t input, HeldKeys& held,
+                 double arrivedSeconds) noexcept;
+
 /// On input `input`'s producer thread: passes `event` on to the audio thread, stamped with
 /// `arrivedSeconds` (on the same clock as MIDI time stamps). A full queue drops it and counts it.
 /// Never blocks or allocates. Inputs past the end of `links.inputs` are ignored.
@@ -110,14 +124,18 @@ void receiveNote(AudioLinks& links, std::size_t input, const engine_core::NoteEv
 /// What only the audio thread touches: the keyboard, and scratch space allocated up front.
 struct AudioState {
     models::PianoKeyboard keyboard;
-    /// This block's events, by arrival: the first `eventCount` are used. Sized to
-    /// `maxEventsPerBlock` at setup and never resized, so filling it can't allocate.
+    /// This block's events, by arrival. Sized to `maxEventsPerBlock` at setup and never resized,
+    /// so filling it can't allocate.
     std::vector<LiveEvent> arrived;
-    /// The same events as engine events, at the start of the block. Sized like `arrived`.
+    /// The events the engine plays, at the start of the block: the first `eventCount`. Sized
+    /// like `arrived`.
     std::vector<engine_core::TimedEvent> blockEvents;
-    std::size_t eventCount = 0;          ///< how many of `arrived`/`blockEvents` this block uses
+    std::size_t eventCount = 0;          ///< how many of `blockEvents` this block uses
     std::uint64_t publishedProblems = 0; ///< the diagnostics total last sent
-    HeldKeys held{};                     ///< the keys held down, from the events applied
+    HeldKeys held{};                     ///< the keys held down on any input
+    /// The keys each input holds down (MIDI inputs, then the screen): a key is let go only once
+    /// no input holds it.
+    std::array<HeldKeys, maxMidiInputs + 1> heldBy{};
 };
 
 /// The audio thread's state for a piano built from `config`. Setup code: allocates.

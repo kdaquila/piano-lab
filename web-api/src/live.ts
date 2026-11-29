@@ -3,7 +3,7 @@
 // shows up everywhere. Every message is one JSON object with a `type`. See docs/web-api.md.
 
 import { Type } from 'typebox';
-import { Key, LogLevel } from './audio.ts';
+import { Devices, Key, LogLevel } from './audio.ts';
 import { ServiceState } from './http.ts';
 import { SettingValues } from './settings.ts';
 
@@ -73,6 +73,15 @@ export const SettingsEvent = Type.Object({
     values: SettingValues,
 });
 
+/**
+ * The MIDI inputs plugged in changed: every device there is now, as `GET /api/v0/devices`
+ * answers. Not sent on connecting: read the devices then.
+ */
+export const DevicesEvent = Type.Object({
+    type: Type.Literal('devices'),
+    devices: Devices,
+});
+
 /** What the audio service is doing changed, or a client just connected. */
 export const ServiceEvent = Type.Object({
     type: Type.Literal('service'),
@@ -92,6 +101,7 @@ export const Event = Type.Union([
     LevelEvent,
     LogEvent,
     SettingsEvent,
+    DevicesEvent,
     ServiceEvent,
     ErrorEvent,
 ]);

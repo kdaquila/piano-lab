@@ -24,6 +24,8 @@ struct ServiceOptions {
 /// 48 kHz if the device allows, with the device's own buffer size, and every MIDI input. Device
 /// problems are logged and never stop it: a device that isn't there is replaced by the default,
 /// with no audio device it keeps running silently, and inputs that fail to open are skipped.
+/// MIDI inputs plugged in or out while it runs are opened or closed by the same rules, without
+/// interrupting audio, and announced with a `devices` event.
 ///
 /// Reads service pipe commands from stdin and writes replies and events to stdout (see
 /// `pianolab::pipe`): a `ready` event once it's listening, then, once `settings.init` has given it

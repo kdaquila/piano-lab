@@ -50,6 +50,8 @@ export class Live {
     #retryMs = firstRetryMs;
     #retryTimer: ReturnType<typeof setTimeout> | undefined;
     #stopped = true;
+    /** Counts `devices` events, so a device list read before the latest one isn't used. */
+    #devicesEvents = 0;
 
     constructor(options: LiveOptions) {
         this.#store = options.store;
@@ -88,12 +90,16 @@ export class Live {
     /** Reads what the WebSocket doesn't send: the settings' descriptions and the devices. */
     async refresh(): Promise<void> {
         const store = this.#store.getState();
+        const devicesEvents = this.#devicesEvents;
         const [schema, devices] = await Promise.all([
             this.#get(paths.settingsSchema, SettingInfos),
             this.#get(paths.devices, Devices),
         ]);
         if (schema !== undefined) store.setSchema(schema);
-        if (devices !== undefined) store.setDevices(devices);
+        // A `devices` event that came in meanwhile is newer than what was read.
+        if (devices !== undefined && devicesEvents === this.#devicesEvents) {
+            store.setDevices(devices);
+        }
     }
 
     #connect(): void {
@@ -155,6 +161,10 @@ export class Live {
                 return;
             case 'settings':
                 store.setSettings(value.values);
+                return;
+            case 'devices':
+                this.#devicesEvents += 1;
+                store.setDevices(value.devices);
                 return;
             case 'keys':
                 store.setHeldKeys(value.keys);

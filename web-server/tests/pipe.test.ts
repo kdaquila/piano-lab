@@ -71,6 +71,17 @@ describe('readMessage', () => {
         });
         expect(
             readMessage(
+                '{"jsonrpc":"2.0","method":"devices","params":{"audio":[{"type":"ASIO","outputs":[]}],"midi":["Pads"]}}',
+            ),
+        ).toEqual({
+            kind: 'event',
+            event: {
+                event: 'devices',
+                params: { audio: [{ type: 'ASIO', outputs: [] }], midi: ['Pads'] },
+            },
+        });
+        expect(
+            readMessage(
                 '{"jsonrpc":"2.0","method":"settings","params":{"values":{"sine.gain":0.5,"midi.inputs":[]}}}',
             ),
         ).toEqual({

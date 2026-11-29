@@ -245,6 +245,10 @@ TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
     CHECK(pipe::eventLine(pipe::SettingsChanged{
               .values = {{"midi.inputs", std::vector<std::string>{"Pads"}}}}) ==
           R"({"jsonrpc":"2.0","method":"settings","params":{"values":{"midi.inputs":["Pads"]}}})");
+    CHECK(pipe::eventLine(pipe::Devices{.audio = {{.type = "ASIO", .outputs = {"Focusrite"}}},
+                                        .midi = {"Pads"}}) ==
+          R"({"jsonrpc":"2.0","method":"devices",)"
+          R"("params":{"audio":[{"type":"ASIO","outputs":["Focusrite"]}],"midi":["Pads"]}})");
 }
 
 TEST_CASE("a written event or reply is one line") {

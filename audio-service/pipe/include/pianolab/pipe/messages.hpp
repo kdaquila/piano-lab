@@ -165,7 +165,8 @@ struct AudioDeviceList {
     std::vector<std::string> outputs; ///< as the system names them
 };
 
-/// The reply to `devices.list`.
+/// The reply to `devices.list`, and the `devices` event: sent when the MIDI inputs plugged in
+/// change.
 struct Devices {
     std::vector<AudioDeviceList> audio;
     std::vector<std::string> midi; ///< MIDI inputs, as the system names them
@@ -239,10 +240,10 @@ struct SettingsChanged {
 };
 
 /// Something the audio service tells the web server without being asked.
-using Event = std::variant<Ready, LogLine, ActiveKeys, Level, SettingsChanged>;
+using Event = std::variant<Ready, LogLine, ActiveKeys, Level, SettingsChanged, Devices>;
 
 /// The line for `event`: a JSON-RPC notification whose method is the event's name ("ready",
-/// "log", "keys", "level" or "settings").
+/// "log", "keys", "level", "settings" or "devices").
 [[nodiscard]] std::string eventLine(const Event& event);
 
 } // namespace pianolab::pipe
