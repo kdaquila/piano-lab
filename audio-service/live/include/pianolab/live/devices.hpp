@@ -54,6 +54,7 @@ struct MidiChoice {
 struct MidiInputInfo {
     std::string id;   ///< the system's identifier for it, unique even when names are the same
     std::string name; ///< as the system names it
+    /// Equal when the identifier and the name are.
     friend bool operator==(const MidiInputInfo&, const MidiInputInfo&) = default;
 };
 
@@ -61,6 +62,7 @@ struct MidiInputInfo {
 struct OpenMidiInput {
     MidiInputInfo device;
     std::size_t slot = 0;
+    /// Equal when the device and the slot are.
     friend bool operator==(const OpenMidiInput&, const OpenMidiInput&) = default;
 };
 

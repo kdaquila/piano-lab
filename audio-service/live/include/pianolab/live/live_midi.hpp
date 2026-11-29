@@ -2,6 +2,7 @@
 
 #include <pianolab/engine_core/note_event.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <variant>
@@ -16,6 +17,7 @@ namespace pianolab::live {
 struct LiveEvent {
     engine_core::NoteEvent event;
     double arrivedSeconds = 0.0;
+    std::size_t input = 0; ///< which input queue it came from; set by the audio thread
 };
 
 /// A MIDI message the piano doesn't use (clock, program change, pitch bend, other controllers,

@@ -124,14 +124,18 @@ void receiveNote(AudioLinks& links, std::size_t input, const engine_core::NoteEv
 /// What only the audio thread touches: the keyboard, and scratch space allocated up front.
 struct AudioState {
     models::PianoKeyboard keyboard;
-    /// This block's events, by arrival: the first `eventCount` are used. Sized to
-    /// `maxEventsPerBlock` at setup and never resized, so filling it can't allocate.
+    /// This block's events, by arrival. Sized to `maxEventsPerBlock` at setup and never resized,
+    /// so filling it can't allocate.
     std::vector<LiveEvent> arrived;
-    /// The same events as engine events, at the start of the block. Sized like `arrived`.
+    /// The events the engine plays, at the start of the block: the first `eventCount`. Sized
+    /// like `arrived`.
     std::vector<engine_core::TimedEvent> blockEvents;
-    std::size_t eventCount = 0;          ///< how many of `arrived`/`blockEvents` this block uses
+    std::size_t eventCount = 0;          ///< how many of `blockEvents` this block uses
     std::uint64_t publishedProblems = 0; ///< the diagnostics total last sent
-    HeldKeys held{};                     ///< the keys held down, from the events applied
+    HeldKeys held{};                     ///< the keys held down on any input
+    /// The keys each input holds down (MIDI inputs, then the screen): a key is let go only once
+    /// no input holds it.
+    std::array<HeldKeys, maxMidiInputs + 1> heldBy{};
 };
 
 /// The audio thread's state for a piano built from `config`. Setup code: allocates.

@@ -173,14 +173,15 @@ TEST_CASE("notes from several inputs are applied in the order they arrived") {
     auto links = live::makeAudioLinks(2);
     auto state = live::makeAudioState(testConfig());
 
-    // Queued in the opposite order to their arrival: input 0's release arrived after input 1's
-    // press, so the note is pressed and released (a short note), not left sounding.
-    live::receiveMidi(*links, 0, noteOffBytes(60), 2.0);
+    // Queued in the opposite order to their arrival: input 0's soft press arrived after input 1's
+    // loud one, so the key ends up struck softly.
+    live::receiveMidi(*links, 0, noteOnBytes(60, 32), 2.0);
     live::receiveMidi(*links, 1, noteOnBytes(60, 127), 1.0);
     const auto output = play(state, *links, 400);
 
-    CHECK(output == reference({ec::noteOn(0, 60, 1.0F), ec::noteOff(0, 60)}, 400));
-    CHECK(output != reference({ec::noteOff(0, 60), ec::noteOn(0, 60, 1.0F)}, 400));
+    const float soft = 32.0F / 127.0F;
+    CHECK(output == reference({ec::noteOn(0, 60, 1.0F), ec::noteOn(0, 60, soft)}, 400));
+    CHECK(output != reference({ec::noteOn(0, 60, soft), ec::noteOn(0, 60, 1.0F)}, 400));
 }
 
 TEST_CASE("a device block longer than the keyboard's maxBlock is rendered without complaint") {
@@ -418,7 +419,7 @@ TEST_CASE("the keys held down are published as they change") {
           live::HeldKeys{(std::uint64_t{1} << 0U) | (std::uint64_t{1} << 39U),
                          std::uint64_t{1} << (87U - 64U)});
 
-    live::receiveMidi(*links, 1, noteOffBytes(60), 0.4);
+    live::receiveMidi(*links, 0, noteOffBytes(60), 0.4);
     live::receiveMidi(*links, 0, noteOffBytes(21), 0.5);
     static_cast<void>(play(state, *links, 1));
     CHECK(live::heldKeys(*links) == live::HeldKeys{0, std::uint64_t{1} << (87U - 64U)});
@@ -440,6 +441,25 @@ TEST_CASE("an input that goes away lets go of the keys it held, and only those")
     CHECK(unplugged == live::HeldKeys{});
     static_cast<void>(play(state, *links, 1));
     CHECK(live::heldKeys(*links) == other); // G4 still held, from the other input
+}
+
+TEST_CASE("a key held on two inputs sounds until both let go") {
+    auto links = live::makeAudioLinks(2);
+    auto state = live::makeAudioState(testConfig());
+    const auto c4 = [&] { return std::get<models::SineKey>(state.keyboard.keys.at(39)).state; };
+    live::receiveMidi(*links, 0, noteOnBytes(60, 100), 0.0);
+    live::receiveMidi(*links, 1, noteOnBytes(60, 100), 0.1);
+    static_cast<void>(play(state, *links, 1));
+
+    live::receiveMidi(*links, 0, noteOffBytes(60), 0.2);
+    static_cast<void>(play(state, *links, 1));
+    CHECK(live::heldKeys(*links) == live::HeldKeys{std::uint64_t{1} << 39U, 0});
+    CHECK_FALSE(c4().released);
+
+    live::receiveMidi(*links, 1, noteOffBytes(60), 0.3);
+    static_cast<void>(play(state, *links, 1));
+    CHECK(live::heldKeys(*links) == live::HeldKeys{});
+    CHECK(c4().released);
 }
 
 TEST_CASE("the peak is the loudest sample since it was last taken") {

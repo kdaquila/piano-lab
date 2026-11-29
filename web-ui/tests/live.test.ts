@@ -133,6 +133,15 @@ describe('the link to piano-lab', () => {
         ]);
     });
 
+    it('keeps a devices event over a device list read before it', async () => {
+        const socket = sockets[0];
+        socket?.open(); // starts reading the devices
+        socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
+        await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+        await new Promise((resolve) => setTimeout(resolve, 20)); // the read's answer has landed
+        expect(store.getState().devices).toEqual({ audio: [], midi: ['Pads'] });
+    });
+
     it('reads the devices once per connection, and again when the audio service restarts', async () => {
         const socket = sockets[0];
         socket?.open();
