@@ -33,6 +33,7 @@
         "start:ui": "node scripts/ui/start.ts",
         "start:audio": "node scripts/audio/start.ts",
         "render": "node scripts/render.ts",
+        "analyze": "node scripts/analyze.ts",
         "acceptance": "node scripts/web/acceptance.ts",
         "fuzz": "node scripts/audio/fuzz.ts",
         "audit": "node scripts/audit.ts"

@@ -21,6 +21,7 @@ CMakeUserPresets.json
 # Rendered and recorded audio (`piano-lab render` output, recordings); never committed
 *.wav
 *.wav.partial
+*.spectrogram.png
 
 # Crash dumps
 *.dmp

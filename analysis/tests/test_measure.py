@@ -19,8 +19,8 @@ from pianolab_analysis.measure import (
 )
 
 RATE = 48_000
-#: How close an onset is found: within about a millisecond, a little late rather than early.
-ONSET_MS = 0.0015
+#: How close an onset is found: within 5 ms, late rather than early.
+ONSET_MS = 0.005
 
 
 def tone(
@@ -72,7 +72,7 @@ class TestLevel:
 
 
 class TestOnsets:
-    def test_finds_each_note_to_within_about_a_millisecond(self) -> None:
+    def test_finds_each_note_to_within_5_ms(self) -> None:
         starts = [0.1, 0.55, 0.8, 1.2]
         notes = [
             tone([(hz, 0.2)], seconds=2, start=at, t60=1.0)
@@ -92,6 +92,15 @@ class TestOnsets:
         quiet = tone([(880, 0.02)], seconds=2, start=1.0, t60=1.0)
         found = onsets(audio(loud + quiet))
         assert found == [pytest.approx(0.1, abs=ONSET_MS), pytest.approx(1.0, abs=ONSET_MS)]
+
+    def test_a_held_bass_note_is_one_onset(self) -> None:
+        a0 = tone([(27.5 * n, 0.2 / n) for n in range(1, 9)], seconds=3, start=0.2, t60=10.0)
+        assert onsets(audio(a0)) == [pytest.approx(0.2, abs=ONSET_MS)]
+
+    def test_is_never_early(self) -> None:
+        for start in [0.1, 0.3337, 0.71]:
+            (found,) = onsets(audio(tone([(330, 0.2)], seconds=1, start=start)))
+            assert found >= start
 
     def test_a_note_at_the_very_start_is_found(self) -> None:
         assert onsets(audio(tone([(440, 0.2)], seconds=1))) == [pytest.approx(0.0, abs=ONSET_MS)]

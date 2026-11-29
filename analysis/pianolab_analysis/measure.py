@@ -12,6 +12,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
+from scipy.ndimage import maximum_filter1d
 from scipy.signal import find_peaks
 from scipy.signal.windows import blackmanharris, hann
 
@@ -19,6 +20,8 @@ from .audio import Audio, Samples
 
 #: The quietest level measured, in dB; anything quieter counts as silence.
 FLOOR_DB = -120.0
+#: How long a stretch each point of the level curve measures, in seconds.
+LEVEL_WINDOW = 0.05
 
 _NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
@@ -49,7 +52,7 @@ class Level:
     db: Samples
 
 
-def level(audio: Audio, window: float = 0.05, hop: float = 0.005) -> Level:
+def level(audio: Audio, window: float = LEVEL_WINDOW, hop: float = 0.005) -> Level:
     """The level over time, from the Hann-weighted mean square of each `window` seconds.
 
     The 50 ms window keeps the ripple of a held A0 (27.5 Hz) well under a decibel.
@@ -66,45 +69,65 @@ def level(audio: Audio, window: float = 0.05, hop: float = 0.005) -> Level:
 # --- Onsets --------------------------------------------------------------------------------------
 
 
-def _flux(samples: Samples, length: int, hop: int) -> Samples:
-    """Spectral flux: how much the spectrum grew from each frame to the next, in dB summed over
-    bins. Frame i ends at sample i·hop, so a sound starting at sample s first shows in the frame
-    ending just after s."""
+#: How strongly spectral flux compresses levels: a bin at -60 dB counts about 0.7, and one
+#: at -100 dB 0.01.
+_COMPRESSION = 1000.0
+#: The least a bin must grow to count towards an onset: about 3 dB for a loud bin.
+_LEAST_GROWTH = 0.3
+
+
+def _flux(samples: Samples, length: int, hop: int, *, steady: bool = True) -> Samples:
+    """Spectral flux: how much the spectrum grew from each frame to the next, summed over bins.
+    Frame i ends at sample i·hop, so a sound starting at sample s first shows in the frame ending
+    just after s."""
     padded = np.concatenate([np.zeros(length), samples])
     window = hann(length, sym=False)
     frames = _frames(padded, length, hop) * window
     magnitude = np.abs(np.fft.rfft(frames, axis=1)) / (window.sum() / 2.0)
-    db = _to_db(magnitude, power=False)
-    growth = np.maximum(np.diff(db, axis=0, prepend=db[:1]), 0.0)
+    # Compressed so that loud bins count roughly by their level in dB and quiet ones barely at
+    # all: the far, faint leakage of ringing notes and the tails of fading ones flicker from
+    # frame to frame, and must never add up to an onset.
+    compressed = np.log1p(_COMPRESSION * magnitude)
+    # With `steady`, each bin is compared with the loudest of its neighbours a frame earlier
+    # (SuperFlux, Böck and Widmer 2013), so partials that beat or wobble between bins don't count
+    # as new. Without it, the very first growth shows, for timing.
+    before = maximum_filter1d(compressed, 3, axis=1) if steady else compressed
+    growth = np.maximum(compressed[1:] - before[:-1], 0.0)
+    if steady:
+        # And a bin must grow by a few dB to count at all: when a damper stops a note, its
+        # spectrum widens a little across many bins, which isn't a new note.
+        growth = np.where(growth > _LEAST_GROWTH, growth, 0.0)
+    growth = np.concatenate([np.zeros((1, growth.shape[1])), growth])
     flux: Samples = growth.sum(axis=1)
     return flux
 
 
-def onsets(audio: Audio, min_gap: float = 0.03, threshold: float = 300.0) -> list[float]:
-    """When notes start, in seconds: within about a millisecond, and late rather than early.
+def onsets(audio: Audio, min_gap: float = 0.03, threshold: float = 1.0) -> list[float]:
+    """When notes start, in seconds: within 5 ms, and late rather than early.
 
     A note starts where the spectrum suddenly grows (spectral flux). Onsets closer than
     `min_gap` seconds count as one, so the notes of a chord give one onset. A re-strike that
-    changes neither pitch nor level isn't heard as an onset.
+    changes neither pitch nor level isn't heard as an onset, and a note quieter than about
+    -55 dB may be missed. The 85 ms frames separate A0's harmonics, so a held bass note never
+    looks like a new one.
     """
-    coarse_length = 1 << max(1, round(math.log2(0.04 * audio.rate)))  # about 40 ms
+    coarse_length = 1 << max(1, round(math.log2(0.085 * audio.rate)))  # about 85 ms
     coarse_hop = coarse_length // 8
     flux = _flux(audio.samples, coarse_length, coarse_hop)
     gap = max(1, round(min_gap * audio.rate / coarse_hop))
     peaks, _ = find_peaks(flux, height=threshold, distance=gap)
 
-    # Then, the same frames slid in small steps over the coarse step that heard it: the note
-    # starts at the end of the first frame that grows by a good part of the most any does. Long
-    # frames keep notes already ringing steady from one step to the next, so only the new note
-    # counts.
-    fine_hop = max(1, coarse_length // 128)  # under half a millisecond
+    # Then, shorter frames slid in small steps over the coarse step that heard it: the note starts
+    # at the end of the first frame that grows by a good part of the most any does.
+    fine_length = coarse_length // 2  # about 40 ms: shorter frames hear a start sooner
+    fine_hop = max(1, fine_length // 128)  # about a third of a millisecond
     found: list[float] = []
     for peak in peaks:
         end = int(peak) * coarse_hop  # the coarse frame ending here heard it first
         begin = max(0, end - 2 * coarse_hop)
-        context = max(0, begin - coarse_length)
+        context = max(0, begin - fine_length)
         piece = audio.samples[context : end + coarse_hop]
-        fine = _flux(piece, coarse_length, fine_hop)
+        fine = _flux(piece, fine_length, fine_hop, steady=False)
         first = (begin - context) // fine_hop  # frames ending before `begin` aren't candidates
         candidates = fine[first:]
         rising = int(np.argmax(candidates >= 0.25 * candidates.max()))
@@ -199,11 +222,12 @@ def pitches(found: list[Partial], range_db: float = 40.0, tolerance: float = 0.0
 @dataclass(frozen=True)
 class DecayStage:
     """A stretch over which the level falls in a straight line (in dB): from `start` to `end`
-    seconds, at `db_per_s`. `t60` is the time it would take to fall 60 dB, or None when it isn't
-    falling (a held, sustained sound)."""
+    seconds, from `start_db` (on the line), at `db_per_s`. `t60` is the time it would take to
+    fall 60 dB, or None when it isn't falling (a held, sustained sound)."""
 
     start: float
     end: float
+    start_db: float
     db_per_s: float
     t60: float | None
 
@@ -216,11 +240,12 @@ def _line(times: Samples, db: Samples) -> tuple[float, float, float]:
 
 
 def _stage(times: Samples, db: Samples) -> DecayStage:
-    slope, _, _ = _line(times, db)
+    slope, intercept, _ = _line(times, db)
     falling = slope < -0.1
     return DecayStage(
         start=float(times[0]),
         end=float(times[-1]),
+        start_db=slope * float(times[0]) + intercept,
         db_per_s=slope,
         t60=-60.0 / slope if falling else None,
     )
