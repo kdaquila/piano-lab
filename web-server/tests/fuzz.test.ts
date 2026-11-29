@@ -28,7 +28,13 @@ import { LiveHub } from '../src/live.ts';
 import { buildServer, type Audio } from '../src/server.ts';
 import { withChanges } from '../src/settings/changes.ts';
 import { parseSettings } from '../src/settings/reading.ts';
-import { builtInValues, parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
+import {
+    builtInValues,
+    combineSchemas,
+    parseSchema,
+    type SettingsSchema,
+} from '../src/settings/schema.ts';
+import { serverSchema } from '../src/settings/server-schema.ts';
 import { SettingsStore } from '../src/settings/store.ts';
 import { settingsText, starterSettings } from '../src/settings/writing.ts';
 
@@ -393,15 +399,19 @@ describe('lines from the audio service', () => {
 
 describe('settings files', () => {
     it('write back what they set: reading the written file gives the same settings, cleanly', () => {
-        const sectionNames = schema.sections.map((section) => section.name);
+        // Every part's settings, as piano-lab reads the file: the web server's, then the audio service's.
+        const everyPart = combineSchemas(serverSchema, schema);
+        const sectionNames = everyPart.sections.map((section) => section.name);
         const keys = [
-            ...schema.settings.map((info) => info.name.slice(info.name.indexOf('.') + 1)),
+            ...everyPart.settings.map((info) => info.name.slice(info.name.indexOf('.') + 1)),
             'sampleRate',
             'nonsense',
         ];
         const text = fc.oneof(
             fc.string({ maxLength: 12 }).map((t) => JSON.stringify(t)),
             fc.string({ maxLength: 12 }).map((t) => `'${t.replaceAll(/['\r\n]/g, '')}'`),
+            // The choices of a setting that has them (server.listen).
+            fc.constantFrom('"local"', '"network"'),
         );
         const value = fc.oneof(
             fc.double().map(String),
@@ -426,7 +436,7 @@ describe('settings files', () => {
             { weight: 1, arbitrary: fc.constantFrom('', '# a comment', '[[audio]]') },
         );
         // The starter file with every setting uncommented: a file that sets everything.
-        const everything = starterSettings(schema).replaceAll('\n# ', '\n');
+        const everything = starterSettings(everyPart).replaceAll('\n# ', '\n');
         const file = fc.oneof(
             { weight: 9, arbitrary: fc.array(line, { maxLength: 12 }).map((l) => l.join('\n')) },
             // ...cut off somewhere, with lines of its own added.
@@ -442,15 +452,15 @@ describe('settings files', () => {
         let read = 0;
         fc.assert(
             fc.property(file, (given) => {
-                const loaded = parseSettings(given, 'fuzz', schema);
+                const loaded = parseSettings(given, 'fuzz', everyPart);
                 if ('error' in loaded) return;
                 read += 1;
-                const written = settingsText(loaded.values, schema);
-                const again = parseSettings(written, 'fuzz (written back)', schema);
+                const written = settingsText(loaded.values, everyPart);
+                const again = parseSettings(written, 'fuzz (written back)', everyPart);
                 expect('error' in again ? again.error : again.problems).toEqual([]);
                 if ('error' in again) return;
                 expect(again.values).toEqual(loaded.values);
-                expect(settingsText(again.values, schema)).toBe(written);
+                expect(settingsText(again.values, everyPart)).toBe(written);
             }),
             { numRuns: 3000 },
         );

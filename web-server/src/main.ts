@@ -11,7 +11,13 @@ import { LiveHub } from './live.ts';
 import { consoleLog } from './log.ts';
 import { buildServer } from './server.ts';
 import { settingsFileName } from './settings/files.ts';
-import { readAudioSchema } from './settings/schema.ts';
+import {
+    combineSchemas,
+    readAudioSchema,
+    valuesIn,
+    type SettingsSchema,
+} from './settings/schema.ts';
+import { serverSchema, serverSections } from './settings/server-schema.ts';
 import { SettingsStore } from './settings/store.ts';
 import { openBrowser, webUiFolder } from './web-ui.ts';
 
@@ -24,7 +30,7 @@ function version(): string {
 
 /** How `runWebServer` runs; the defaults are piano-lab's own. */
 export interface RunOptions {
-    /** The port to listen on. */
+    /** The port to listen on, in place of settings.toml's `[server] port` (tests use another). */
     port?: number;
     /** Whether to open the web UI in the browser once listening. */
     browser?: boolean;
@@ -34,7 +40,7 @@ export interface RunOptions {
 
 /** Runs the web server until it's stopped. Returns the exit code. */
 export async function runWebServer(options: RunOptions = {}): Promise<number> {
-    const { port = defaultPort, browser = true } = options;
+    const { browser = true } = options;
     const log = consoleLog();
     const command = options.command ?? audioServiceCommand();
     if ('problem' in command) {
@@ -72,13 +78,27 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
     }
     const audioSchema = 'problem' in schema ? undefined : schema;
     const audioSections = new Set(audioSchema?.sections.map((section) => section.name) ?? []);
+    // The web server's settings come first in the file: they say how piano-lab is reached.
+    const everyPart: SettingsSchema | undefined =
+        audioSchema && combineSchemas(serverSchema, audioSchema);
     const settings = await SettingsStore.open({
         file: join(dirname(command.file), settingsFileName),
-        schema: audioSchema,
+        schema: everyPart,
         log: shared,
-        apply: (changes) => audio.request('settings.set', changes),
+        // Each part applies its own: the audio service its sections, the web server `[server]`.
+        apply: async (changes) => {
+            const forAudio = valuesIn(changes, audioSections);
+            const forServer = valuesIn(changes, serverSections);
+            return {
+                ...(Object.keys(forAudio).length > 0
+                    ? await audio.request('settings.set', forAudio)
+                    : {}),
+                ...forServer,
+            };
+        },
     });
     hub.setSettings(settings.values());
+    const port = options.port ?? Number(settings.values()['server.port'] ?? defaultPort);
 
     const audio: AudioService = new AudioService({
         command,

@@ -19,6 +19,7 @@ const number = (name: string, min: number, max: number, unit = ''): SettingInfo 
     defaultValue: min,
     integer: false,
     restartsDevices: false,
+    startupOnly: false,
 });
 
 function setUp() {

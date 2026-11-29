@@ -120,14 +120,15 @@ Already in place and confirmed: the `Host` and `Origin` checks and JSON-only bod
 
 The [0.9 plan](plan/milestone-0.md#09-network-mode-and-pairing), checked against the threats above. These are the rules 0.9 is built to:
 
-- **Off by default** (`[server] listen = "local"`); `"network"` listens on all addresses. With it off, nothing is reachable from another machine (acceptance check).
+- **Off by default** (`[server] listen = "local"`). Switched live from the settings panel on this computer: `"network"` adds a listener on all addresses, and turning it off closes that listener and every connection that came through it. With it off, nothing is reachable from another machine (acceptance check).
 - **What answers before pairing:** the web UI's static files and the pairing endpoint, nothing else (T10). The API's `GET`s too are paired-only: device names and settings aren't secret, but answering them would widen what an unpaired attacker can probe.
 - **Clients on this computer** are recognised by the connection's address (`127.0.0.1` or `::1`), never by a header, and don't pair (T7). Everything else pairs.
-- **Codes** (T11): 8 digits from the OS's secure random source, shown in the web UI on this computer when asked for (through an endpoint only clients on this computer reach), valid for 5 minutes and once. After 10 wrong guesses in total, pairing locks until a new code is asked for. Even unlocked, that's 10 tries in 100 million.
-- **Tokens** (T12): 32 random bytes, base64url. Sent as an `HttpOnly`, `SameSite=Strict` cookie (no `Secure`, since there's no HTTPS; see G4), or as `Authorization: Bearer` for scripts. Kept as SHA-256 hashes in a file in the install folder, with the device's name and when it paired; compared in constant time. Checked on every request and on the WebSocket handshake.
+- **What decides who gets in is for this computer only:** switching network mode, asking for a pairing code, and listing and unpairing devices. A paired device can do everything else, so a token stolen from unencrypted traffic (G4) can drive the piano but can't pair more devices, unpair the user's own or turn network mode off.
+- **Codes** (T11): 8 digits from the OS's secure random source, shown in the web UI on this computer when asked for (through an endpoint only clients on this computer reach), valid for 5 minutes and once. After 10 wrong guesses in total, pairing locks until a new code is asked for. Even unlocked, that's 10 tries in 100 million. The QR code beside it carries the code in the URL's fragment (`#pair=…`), which browsers never send to a server or in a `Referer`; the pairing screen clears it from the address bar once read.
+- **Tokens** (T12): 32 random bytes, base64url. Sent as an `HttpOnly`, `SameSite=Strict` cookie (no `Secure`, since there's no HTTPS; see G4), or as `Authorization: Bearer` for scripts. Kept as SHA-256 hashes in a file in the install folder, with the device's name, when it paired and when it was last seen; compared in constant time. Checked on every request and on the WebSocket handshake. A token lasts until its device is unpaired, which closes the device's open connections at once.
 - **`Host` in network mode** (T13): `localhost` names as today, or one of this computer's own IP addresses. Never a name, so DNS rebinding still fails.
 - **`Origin` in network mode** (T1, T2): the same check, allowing piano-lab's own pages at any address `Host` allows.
-- **Limits** (T14): at most 10 open WebSockets per paired device and 64 in all; pairing attempts count towards the lock.
+- **Limits** (T14): none on connections, since devices on the network are assumed not to abuse piano-lab (G5); wrong pairing guesses count towards the lock (T11).
 - **Windows Firewall** (T15): the first listen on all addresses brings up Windows' own prompt. The manual says to tick private networks only.
 - **The manual** says what's encrypted (by the Wi-Fi, not piano-lab), whom you trust, and how to harden it.
 

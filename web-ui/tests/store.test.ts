@@ -49,6 +49,7 @@ describe('the store', () => {
                 defaultValue: 0.25,
                 integer: false,
                 restartsDevices: false,
+                startupOnly: false,
             },
         ]);
         expect(store.getState().schema['sine.gain']?.max).toBe(1);

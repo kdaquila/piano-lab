@@ -88,7 +88,19 @@ Every setting's description, for drawing controls:
     "description": "Peak amplitude of one key at full velocity",
     "defaultValue": 0.25,
     "integer": false,
-    "restartsDevices": false
+    "restartsDevices": false,
+    "startupOnly": false
+  },
+  {
+    "name": "server.listen",
+    "kind": "text",
+    "unit": "",
+    "description": "Who can reach piano-lab: \"local\" is this computer only; \"network\" adds devices on the network, once paired",
+    "defaultValue": "local",
+    "integer": false,
+    "restartsDevices": false,
+    "startupOnly": false,
+    "choices": ["local", "network"]
   },
   {
     "name": "midi.inputs",
@@ -97,13 +109,16 @@ Every setting's description, for drawing controls:
     "description": "MIDI inputs to open, as the system names them; empty for all of them",
     "defaultValue": [],
     "integer": false,
-    "restartsDevices": true
+    "restartsDevices": true,
+    "startupOnly": false
   }
 ]
 ```
 - `kind` is `number`, `text` or `textList` (a list of texts).
 - `min` and `max` are given for numbers only; `integer` says whole numbers only.
 - `restartsDevices`: changing it reopens the audio or MIDI devices, with a short dropout.
+- `startupOnly`: it is read when piano-lab starts and can only be changed in `settings.toml`, while piano-lab is stopped (`server.port`). Changing it here is refused.
+- `choices`, for some texts only: the values it may take.
 
 #### `GET /api/v0/settings`
 Every setting's current value, by name: `{"audio.bufferSize": 0, "sine.gain": 0.25, "midi.inputs": [], ...}`.
@@ -113,7 +128,7 @@ Changes some settings: the body names only the ones to change.
 ```powershell
 curl.exe -X POST http://localhost:4440/api/v0/settings -H "Content-Type: application/json" -d '{\"sine.gain\": 0.4}'
 ```
-- **All or nothing:** if any name is unknown or any value out of range, nothing changes, and the reply is a 422 `refused` with the piano's own message.
+- **All or nothing:** if any name is unknown, any value out of range or not one of its `choices`, or any setting `startupOnly`, nothing changes, and the reply is a 422 `refused` with the piano's own message.
 - On success, the reply is every setting's value after the change, and every WebSocket client gets a `settings` event.
 - Changes apply live: a ringing note keeps sounding, a tuning change bends it, and a gain change is heard from the next note. Device settings reopen the devices.
 - They're saved to `settings.toml` about a second after the last change, by the web server (the audio service never touches the file). If it can't be written, that's logged once and tried again every few seconds until it works. Each save writes `settings.toml.new` first, so a crash or power cut in the middle of one loses nothing: the next start finishes it. If the file was edited by hand since piano-lab last read or wrote it, it's first copied to `settings.toml.bak`.

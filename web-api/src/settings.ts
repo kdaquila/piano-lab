@@ -1,6 +1,6 @@
-// Settings in the web API: generic, by name, described by the audio service's own schema (see
-// docs/web-api.md). The web server checks only their shape; the audio service checks names and
-// ranges.
+// Settings in the web API: generic, by name, described by the schemas of the parts that own them
+// (the web server's `[server]`, the audio service's sections; see docs/web-api.md). The web
+// server's settings layer checks names, kinds and ranges against them.
 
 import { Type } from 'typebox';
 
@@ -63,5 +63,17 @@ export const SettingInfo = Type.Object({
     integer: Type.Boolean(),
     /** Changing it reopens the audio or MIDI devices, with a short dropout. */
     restartsDevices: Type.Boolean(),
+    /**
+     * It's read when piano-lab starts and can't be changed while it runs: only in settings.toml,
+     * with piano-lab stopped (e.g. `server.port`, which would move piano-lab's address).
+     */
+    startupOnly: Type.Boolean(),
+    /** Texts only: the values it may take, when they're a fixed few (e.g. `local` or `network`). */
+    choices: Type.Optional(
+        Type.Array(Type.String({ maxLength: maxSettingTextLength }), {
+            minItems: 1,
+            maxItems: maxSettingListLength,
+        }),
+    ),
 });
 export type SettingInfo = Type.Static<typeof SettingInfo>;

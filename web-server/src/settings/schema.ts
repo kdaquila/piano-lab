@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { Type } from 'typebox';
 import { Compile } from 'typebox/compile';
-import { SettingInfo, type SettingValue } from '@piano-lab/web-api';
+import { SettingInfo, type SettingValue, type SettingValues } from '@piano-lab/web-api';
 
 /** One section of the settings file, e.g. `[sine]`. */
 export const SectionInfo = Type.Object({
@@ -39,6 +39,13 @@ const checkSchema = Compile(SettingsSchema);
 export function splitName(name: string): { section: string; key: string } {
     const dot = name.indexOf('.');
     return { section: name.slice(0, dot), key: name.slice(dot + 1) };
+}
+
+/** The settings in `values` that belong to `sections`: one part's settings. */
+export function valuesIn(values: SettingValues, sections: ReadonlySet<string>): SettingValues {
+    return Object.fromEntries(
+        Object.entries(values).filter(([name]) => sections.has(splitName(name).section)),
+    );
 }
 
 /** Every setting's built-in value, by name. */
