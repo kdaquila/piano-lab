@@ -1,11 +1,14 @@
 // piano-lab-audio: the audio service's program. Its subcommands are its roles:
 //   piano-lab-audio run           run the piano live, driven over the service pipe (stdin/stdout)
 //   piano-lab-audio render ...    render a music file to WAV, fast and offline
+//   piano-lab-audio schema        print the settings it takes, for the web server's settings layer
 
 #include <pianolab/live/pipe_io.hpp>
 #include <pianolab/live/server.hpp>
+#include <pianolab/live/service.hpp>
 #include <pianolab/logging/log.hpp>
 #include <pianolab/music_io/files.hpp>
+#include <pianolab/pipe/messages.hpp>
 #include <pianolab/render/render.hpp>
 #include <pianolab/settings/settings.hpp>
 
@@ -42,6 +45,7 @@ commands:
                   line) on stdin, answering and reporting on stdout
   render <input> [-o <output.wav>] [--sample-rate <hz>] [--settings <file>]
                   render a MIDI or MusicXML file to a WAV file, with no audio device
+  schema          print the settings it takes (its sections of settings.toml), as JSON
 
 Settings live in settings.toml, next to piano-lab-audio; 'run' writes one listing every
 setting if there isn't one, and saves changes made through the pipe. Logs go to the logs
@@ -203,11 +207,15 @@ int run(std::span<const std::string_view> arguments) {
         if (command == "render") {
             return runRender(rest);
         }
+        if (command == "schema" && rest.empty()) {
+            std::cout << pianolab::pipe::schemaText(pianolab::live::settingsSchema()) << '\n';
+            return 0;
+        }
         if (command == "run" && rest.empty()) {
             return runAudioService();
         }
-        if (command == "run") {
-            std::cerr << "error: 'run' takes no arguments\n\n" << usage;
+        if (command == "run" || command == "schema") {
+            std::cerr << std::format("error: '{}' takes no arguments\n\n", command) << usage;
             return 1;
         }
         std::cerr << std::format("error: unknown command '{}'\n\n", command) << usage;

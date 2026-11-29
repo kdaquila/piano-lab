@@ -59,6 +59,10 @@ struct ServiceState {
     std::optional<Clock::time_point> saveAt;
 };
 
+/// The audio service's sections and settings, for the web server's settings layer (printed by
+/// `piano-lab-audio schema`).
+[[nodiscard]] pipe::SettingsSchema settingsSchema();
+
 /// Answers one line from the service pipe, arriving at `now`. Returns the lines to write to
 /// stdout, in order: the reply (for requests with an id) and any events, e.g. `settings` after a
 /// change. A bad line gets a JSON-RPC error reply when it has an id or isn't a request at all; a

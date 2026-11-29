@@ -118,6 +118,25 @@ struct SettingInfo {
     bool restartsDevices = false; ///< changing it reopens the audio or MIDI devices
 };
 
+/// One section of the settings file, as the web server's settings layer reads and writes it.
+struct SectionInfo {
+    std::string name;              ///< e.g. "sine"
+    std::string about;             ///< one line on what it's for, for the file
+    bool devices = false;          ///< it sets up the audio or MIDI devices, not the piano
+    std::string notSettable;       ///< a name the section can't set; empty when there's none
+    std::string notSettableReason; ///< why `notSettable` can't be set there
+};
+
+/// The audio service's part of the settings file: its sections and settings, in the file's order.
+/// `piano-lab-audio schema` prints it, for the web server's settings layer.
+struct SettingsSchema {
+    std::vector<SectionInfo> sections;
+    std::vector<SettingInfo> settings;
+};
+
+/// `schema` as JSON text, on one line.
+[[nodiscard]] std::string schemaText(const SettingsSchema& schema);
+
 /// One kind of audio device and its outputs, for `devices.list`.
 struct AudioDeviceList {
     std::string type;                 ///< e.g. "Windows Audio" or "ASIO"

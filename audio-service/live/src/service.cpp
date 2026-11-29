@@ -150,6 +150,18 @@ Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const pipe::Com
 
 } // namespace
 
+pipe::SettingsSchema settingsSchema() {
+    pipe::SettingsSchema result{.sections = {}, .settings = schema()};
+    for (auto& section : settings::describeSections()) {
+        result.sections.push_back({.name = std::move(section.name),
+                                   .about = std::move(section.about),
+                                   .devices = section.devices,
+                                   .notSettable = std::move(section.notSettable),
+                                   .notSettableReason = std::move(section.notSettableReason)});
+    }
+    return result;
+}
+
 std::vector<std::string> handleLine(ServiceState& state, const ServiceHooks& hooks,
                                     const logging::Log& log, std::string_view line,
                                     Clock::time_point now) {

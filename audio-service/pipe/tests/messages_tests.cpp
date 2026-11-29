@@ -181,6 +181,31 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
           R"("defaultValue":"","integer":false,"restartsDevices":true}]})");
 }
 
+TEST_CASE("the schema for the settings layer has the sections and the settings") {
+    const pipe::SettingsSchema schema{
+        .sections = {{.name = "render",
+                      .about = "How the engine renders",
+                      .devices = false,
+                      .notSettable = "sampleRate",
+                      .notSettableReason = "the device decides it"}},
+        .settings = {{.name = "render.maxBlock",
+                      .kind = "number",
+                      .min = 1.0,
+                      .max = 8192.0,
+                      .unit = "samples",
+                      .description = "Longest block",
+                      .defaultValue = 512.0,
+                      .integer = true,
+                      .restartsDevices = false}},
+    };
+    CHECK(pipe::schemaText(schema) ==
+          R"({"sections":[{"name":"render","about":"How the engine renders","devices":false,)"
+          R"("notSettable":"sampleRate","notSettableReason":"the device decides it"}],)"
+          R"("settings":[{"name":"render.maxBlock","kind":"number","min":1,"max":8192,)"
+          R"("unit":"samples","description":"Longest block","defaultValue":512,"integer":true,)"
+          R"("restartsDevices":false}]})");
+}
+
 TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
     CHECK(pipe::eventLine(pipe::Ready{.version = "0.1.0"}) ==
           R"({"jsonrpc":"2.0","method":"ready","params":{"version":"0.1.0"}})");

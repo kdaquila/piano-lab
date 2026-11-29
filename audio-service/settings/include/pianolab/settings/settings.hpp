@@ -202,6 +202,20 @@ struct SettingInfo {
 /// tables.
 [[nodiscard]] std::vector<SettingInfo> describeSettings();
 
+/// One section of the settings file, described for whoever reads and writes the file.
+struct SectionInfo {
+    std::string name;     ///< e.g. "sine"; its settings are named "sine.gain", ...
+    std::string about;    ///< one line on what it's for
+    bool devices = false; ///< it sets up the audio or MIDI devices, not the piano
+    /// A name people may expect to set in this section but can't, e.g. `sampleRate` in
+    /// `[render]`; empty when there's none. The file reports it with `notSettableReason`.
+    std::string notSettable;
+    std::string notSettableReason; ///< why `notSettable` can't be set here
+};
+
+/// Every section of the settings file, in the order the file lists them.
+[[nodiscard]] std::vector<SectionInfo> describeSections();
+
 /// Every setting of `settings` by its full name.
 [[nodiscard]] Values valuesOf(const Settings& settings);
 

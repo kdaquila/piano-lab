@@ -185,6 +185,20 @@ std::vector<SettingInfo> describeSettings() {
     return infos;
 }
 
+std::vector<SectionInfo> describeSections() {
+    std::vector<SectionInfo> infos;
+    const Settings defaults;
+    detail::forEachSection(defaults, [&](const detail::Section& section, const auto& /*part*/,
+                                         const auto& /*fields*/) {
+        infos.push_back({.name = std::string(section.name),
+                         .about = std::string(section.about),
+                         .devices = section.devices,
+                         .notSettable = std::string(section.notSettable),
+                         .notSettableReason = std::string(section.notSettableReason)});
+    });
+    return infos;
+}
+
 Values valuesOf(const Settings& settings) {
     Values values;
     detail::forEachSection(

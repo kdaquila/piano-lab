@@ -33,6 +33,11 @@ pianolab_add_tests(pianolab_live_tests
         tests/service_tests.cpp
     LINK pianolab::live pianolab::music_io pianolab::juce
 )
+# The web server's tests read the settings schema from a copy of what `piano-lab-audio schema`
+# prints; this checks the copy still matches.
+target_compile_definitions(pianolab_live_tests PRIVATE
+    PIANOLAB_SETTINGS_SCHEMA_FIXTURE="${PROJECT_SOURCE_DIR}/web-server/tests/fixtures/settings-schema.json"
+)
 
 # The audio core must never allocate on the audio thread. Like the engine's check, this replaces
 # the global allocator, so it's its own executable.

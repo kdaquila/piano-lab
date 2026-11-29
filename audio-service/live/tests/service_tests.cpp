@@ -331,6 +331,18 @@ TEST_CASE("stdin is split into lines, whatever pieces it arrives in") {
     CHECK(live::splitLines(splitter, ":3}\n") == std::vector<std::string>{R"({"c":3})"});
 }
 
+TEST_CASE("the web server's copy of the settings schema is the one the program prints") {
+    const auto bytes = pianolab::music_io::readBytes(PIANOLAB_SETTINGS_SCHEMA_FIXTURE);
+    REQUIRE(bytes);
+    std::string copy(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    while (!copy.empty() && (copy.back() == '\n' || copy.back() == '\r')) {
+        copy.pop_back();
+    }
+    INFO("if the settings changed, copy the output of 'piano-lab-audio schema' to "
+         << PIANOLAB_SETTINGS_SCHEMA_FIXTURE);
+    CHECK(copy == pipe::schemaText(live::settingsSchema()));
+}
+
 TEST_CASE("an over-long line is cut short, so it's rejected without unbounded memory") {
     live::LineSplitter splitter;
     const std::string chunk(pipe::maxLineBytes / 2, 'x');

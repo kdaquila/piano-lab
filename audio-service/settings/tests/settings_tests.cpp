@@ -308,6 +308,27 @@ TEST_CASE("every setting is described, in the file's order") {
     CHECK(find("audio.output").kind == settings::Kind::Text);
 }
 
+TEST_CASE("every section is described, in the file's order") {
+    const auto sections = settings::describeSections();
+    std::vector<std::string> names;
+    for (const auto& section : sections) {
+        names.push_back(section.name);
+    }
+    CHECK(names == std::vector<std::string>{"audio", "midi", "tuning", "sine", "render"});
+    CHECK(sections[0].devices);
+    CHECK(sections[1].devices);
+    CHECK_FALSE(sections[2].devices);
+    CHECK(sections[4].notSettable == "sampleRate");
+    CHECK(sections[4].notSettableReason.contains("audio.sampleRate"));
+    CHECK(sections[0].notSettable.empty());
+
+    // Each setting belongs to one of them.
+    for (const auto& info : settings::describeSettings()) {
+        INFO(info.name);
+        CHECK(std::ranges::contains(names, info.name.substr(0, info.name.find('.'))));
+    }
+}
+
 TEST_CASE("values are read by name") {
     settings::Settings current;
     current.piano.tuning.a4Hz = 442.0;

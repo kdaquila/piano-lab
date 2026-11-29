@@ -224,6 +224,10 @@ std::string errorLine(const RpcError& error) {
     });
 }
 
+std::string schemaText(const SettingsSchema& schema) {
+    return toLine(schema);
+}
+
 std::string eventLine(const Event& event) {
     return std::visit(
         [](const auto& params) {
