@@ -24,9 +24,9 @@ Working on Milestone 0, the walking skeleton (MIDI in → sine per note → audi
 | `audio-service/render` | Rendering a music file to WAV with no audio device. A test and research tool, built for AI agents |
 | `audio-service/music-io` | Reading MIDI and MusicXML files into the engine's music type, and writing WAV files |
 | `audio-service/logging` | The audio service's log (console and file), with spdlog behind our own small interface |
-| `audio-service/settings` | `settings.toml`: reading it, describing and changing settings by name, and saving it, all from the settings' field tables |
+| `audio-service/settings` | The audio service's settings, declared once in field tables: described for the settings layer (`piano-lab-audio schema`) and changed by name. It never reads `settings.toml` |
 | `audio-service/pipe` | The service pipe's messages (JSON-RPC 2.0, one per line), read and written with Glaze |
-| `web-server/` | **The web server:** TypeScript on Node. Serves the web UI and the web API on `http://localhost:4440`, and runs the audio service, talking to it over the service pipe |
+| `web-server/` | **The web server:** TypeScript on Node. Serves the web UI and the web API on `http://localhost:4440`, keeps the settings (its settings layer is the only reader and writer of `settings.toml`), and runs the audio service, talking to it over the service pipe |
 | `web-api/` | **The web API:** its TypeBox schemas, shared by the web server and the web UI |
 | `web-ui/` | **The web UI:** a touch-first React app (Vite, MUI, Zustand), built to `web-ui/dist/` and served by the web server |
 | `cmake/` | Build helpers: dependencies, warnings, tests, sanitizers |
@@ -60,7 +60,7 @@ Then, in the repository folder, install the web server's and the web UI's packag
 npm install
 ```
 
-The first build downloads the pinned C++ dependencies (JUCE, Catch2, spdlog, SPSCQueue, toml++) into a shared cache (`%LOCALAPPDATA%\CPM`, or set `CPM_SOURCE_CACHE`), so it takes a few minutes. Later builds are quick.
+The first build downloads the pinned C++ dependencies (JUCE, Catch2, spdlog, SPSCQueue, Glaze) into a shared cache (`%LOCALAPPDATA%\CPM`, or set `CPM_SOURCE_CACHE`), so it takes a few minutes. Later builds are quick.
 
 ### Everyday commands
 Everything runs through npm, from any terminal. The commands set up the Visual Studio build environment themselves, for the programs they start, and leave your terminal as it was.
@@ -111,9 +111,13 @@ npx piano-lab stop
 `npx piano-lab help` lists every command. The web API itself is described in [docs/web-api.md](docs/web-api.md); for example, `curl.exe http://localhost:4440/api/v0/status` shows the same status as JSON.
 
 ### Talking to the audio service directly
-For debugging, `npm run start:audio` runs the audio service alone (the program is `.\build\dev\audio-service\app\piano-lab-audio.exe run`). It takes commands on its input, one JSON line each, the same ones the web server sends. For example, this shows what's open:
+For debugging, `npm run start:audio` runs the audio service alone (the program is `.\build\dev\audio-service\app\piano-lab-audio.exe run`). It takes commands on its input, one JSON line each, the same ones the web server sends. It opens no devices until it's given its settings, so start with `settings.init` (an empty `params` means the built-in settings; the web server sends the ones in `settings.toml`):
 ```json
-{"jsonrpc":"2.0","id":1,"method":"status"}
+{"jsonrpc":"2.0","id":1,"method":"settings.init","params":{}}
+```
+Then, for example, this shows what's open:
+```json
+{"jsonrpc":"2.0","id":2,"method":"status"}
 ```
 
 ### Settings
@@ -136,7 +140,7 @@ piano-lab saves settings changed while it runs (from the app, or through the web
 ```powershell
 npm run render -- piece.musicxml -o piece.wav
 ```
-File names are relative to the folder you run it from. `.\build\dev\audio-service\app\piano-lab-audio.exe render` does the same without building first.
+File names are relative to the folder you run it from. `node web-server\bin\piano-lab.js render` does the same without building first.
 See [docs/rendering.md](docs/rendering.md) for what it supports and how AI agents use it.
 
 ## Security

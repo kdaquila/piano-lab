@@ -23,7 +23,8 @@
 | [0.6](#06-web-server-and-web-api) | Web server and web API: TypeScript web server, audio service behind the service pipe, API v0, settings saving (localhost only) | Done ([#12](https://github.com/kdaquila/piano-lab/pull/12)) |
 | [0.7](#07-web-ui) | Web UI: touch-first, desktop first, served by the web server | Done ([#15](https://github.com/kdaquila/piano-lab/pull/15)) |
 | [0.8](#08-threat-model-and-hardening) | Threat model and hardening, before the network opens | Done ([#18](https://github.com/kdaquila/piano-lab/pull/18)) |
-| [0.9](#09-network-mode-and-pairing) | Network mode and pairing: opt-in, a paired phone as a remote | In progress |
+| [0.9 prelude](#09-prelude-the-settings-layer) | The settings layer: one reader and writer of `settings.toml`, in the web server; each part owns its settings' schema | In progress |
+| [0.9](#09-network-mode-and-pairing) | Network mode and pairing: opt-in, a paired phone as a remote | Not started |
 | [0.10](#010-latency-measurement) | Latency measurement across Windows audio modes | Not started |
 
 ---
@@ -192,7 +193,7 @@
 - Manual: choosing ASIO, an output, a buffer size and a MIDI input in `settings.toml` opens exactly those, and a misspelled one is logged and the default used
 
 **Decisions:**
-- **Format: TOML, parsed with toml++ 3.5.1** (MIT, header-only, TOML 1.1). Comments make it friendly to edit by hand. toml++ runs with `TOML_EXCEPTIONS=0`, so parsing returns a result instead of throwing, and it lives in one `.cpp` behind our own `settings` interface ([dependency rules](../vision.md#dependency-rules)). Considered: JSON with comments (one parser shared with the 0.6 protocol) and toml11.
+- **Format: TOML, parsed with toml++ 3.5.1** (MIT, header-only, TOML 1.1). *Superseded by the [0.9 prelude](#09-prelude-the-settings-layer): the file is now read by the web server's settings layer, and toml++ is gone.* Comments make it friendly to edit by hand. toml++ runs with `TOML_EXCEPTIONS=0`, so parsing returns a result instead of throwing, and it lives in one `.cpp` behind our own `settings` interface ([dependency rules](../vision.md#dependency-rules)). Considered: JSON with comments (one parser shared with the 0.6 protocol) and toml11.
 - **Location: the install folder, never `%APPDATA%`.** The program keeps everything it writes next to itself, logs included. An install under Program Files isn't writable without admin rights, which matters for the logs now and for saving settings later.
 - **No environment variables.** It's a desktop app with no server deployments, so one file is enough.
 - **Read only, plus a starter file.** The program never rewrites the user's file in 0.5. Saving arrives with the control API (0.6) and will reuse the starter file's writer: the whole file is generated from the tables, with the user's values uncommented. That also sidesteps TOML libraries not keeping comments when they rewrite a file.
@@ -349,13 +350,36 @@ Decided while building 0.7 (2026-11-28):
 - **Advisories:** GitHub's Dependabot alerts, Dependabot security updates (a PR per security fix) and private vulnerability reporting are on. `npm run audit` runs `npm audit` and looks up the pinned C++ releases in the OSV database, which GitHub can't do for CMake; it's run at the start of each plan step.
 - **Getting fixes to users:** `SECURITY.md` and GitHub security advisories; users can watch releases. **piano-lab doesn't check for updates itself** for now: there are no releases to compare against yet, and it would contact the internet unasked. Revisited with the npm packages ([vision.md](../vision.md#distribution)).
 
+## 0.9 prelude: the settings layer
+
+**What:** 0.9 adds the first settings the audio service doesn't use (`[server] listen` and `port`). Rather than have two programs read one file, settings get a layer of their own, as [vision.md](../vision.md#settings-one-layer-many-owners) describes: each part owns its settings' schema, and the web server's settings layer is the only reader and writer of `settings.toml`.
+
+**Includes:**
+- **`piano-lab-audio schema`** prints the audio service's sections and settings (name, kind, range, unit, built-in value, description) as one JSON line, generated from its field tables. The web server runs it at startup; a test checks the copy the web server's tests use against what the program prints.
+- **The settings layer** (`web-server/src/settings/`): reads `settings.toml` against the schemas, reporting each problem with its line and using the built-in value; writes the starter file when there's none; checks every change before it's applied; saves a second after the last change and again on stop, keeping a hand-edited file as `settings.toml.bak`. It knows schemas, not pianos.
+- **The audio service is given its settings.** It waits for `settings.init` (its values, once) before opening any devices, and refuses other commands until then; `settings.set` changes them. `settings.get` and `settings.schema` are gone from the service pipe, and the audio service no longer reads or saves the file.
+- **`piano-lab render`** reads the settings through the layer (`--settings <file>`, or the install folder's file) and passes them to the renderer as JSON on stdin (`piano-lab-audio render ... --settings-stdin`).
+- **Removed:** the audio service's TOML reading and writing, toml++, and the `fuzz_settings` target. Its check moves to the web server's fast-check tests: whatever a file sets writes out and reads back the same.
+
+**Acceptance checks:**
+- The layer is unit-tested as 0.5's reader and 0.6's saving were: values merge over the built-ins; unknown settings, wrong kinds, out-of-range values and bad TOML are reported with their line; the starter file, uncommented, reads back as the built-in settings; saving keeps a hand-edited file as `.bak`
+- The audio service opens no devices and refuses commands before `settings.init`, and the web server ends one that refuses its settings
+- `render --settings` still changes the sound, and device problems in the file aren't reported by a render
+- `npm run check` passes, and `npm run acceptance` against the real audio service
+
+**Decisions** (2026-11-28):
+- **One layer, not one owner.** The web server hosts the layer, but the layer isn't the web server's: each part's settings are declared by that part, as data, and the layer only reads, checks and writes them. Considered: the audio service keeping the file and the web server asking it for `[server]` (the audio service would own settings it never uses, and C++ would keep parsing a file anyone can put in place); and each program reading its own sections of the one file (two readers, two sets of rules for one file, and saves that race).
+- **The schema is read at runtime** from the audio service it's about, so they can't disagree; a captured copy is only for tests, and checked.
+- **TOML parser: toml-eslint-parser 1.0.3** (MIT, one dependency), for the line of every key and value. See [vision.md](../vision.md#technology).
+- **-0.0 reads as 0.** No setting tells them apart, and writing it back as 0 keeps the file's round trip exact. (Found by the new fuzz test.)
+
 ## 0.9 Network mode and pairing
 
 **What:** opt-in network mode, so a phone, a tablet or scripts on other machines can use piano-lab after pairing, with an honest user-manual section on what that means.
 
 **Includes:**
 - `[server] listen = "local"` (the default) or `"network"`, and `[server] port`, in `settings.toml`
-- **Pairing:** with network mode on, the terminal shows a short code at startup; a device on the network enters it once (a pairing screen in the web UI; a QR code is optional). Codes are single-use and expire, and repeated wrong guesses lock pairing. A paired client gets a long random token, sent as an `HttpOnly`, `SameSite=Strict` cookie or as an `Authorization: Bearer` header (for scripts and other non-browser clients), required on every request and on the WebSocket handshake. Paired devices are remembered (hashed) in a file in the install folder, and can be unpaired.
+- **Pairing:** with network mode on, the web UI on this computer shows a short code when asked for; a device on the network enters it once (a pairing screen in the web UI; a QR code is optional). Codes are single-use and expire, and repeated wrong guesses lock pairing. A paired client gets a long random token, sent as an `HttpOnly`, `SameSite=Strict` cookie or as an `Authorization: Bearer` header (for scripts and other non-browser clients), required on every request and on the WebSocket handshake. Paired devices are remembered (hashed) in a file in the install folder, and can be unpaired.
 - **Before pairing, almost nothing answers:** the web UI's static files and the pairing endpoint only
 - The web UI works on a phone screen (layout checked in 0.7) and shows the pairing screen when needed
 - **A user-manual section on network mode:** piano-lab is a local instrument for tinkerers, so it's as safe as the network it's on. What's encrypted (by the Wi-Fi, not by piano-lab), who you're trusting (everyone with the Wi-Fi password, and every device on the network), and how to harden it: the laptop's Mobile Hotspot as a private network for just the laptop and phone, or a separate network on the router (noting that guest networks usually stop their devices reaching each other)
@@ -367,6 +391,8 @@ Decided while building 0.7 (2026-11-28):
 
 **Decisions:**
 - **Opt-in, not the default**, so nobody who doesn't need it is exposed. For tinkerers, it's one line in `settings.toml`.
+- **The pairing code is shown in the web UI, on demand** (2026-11-28): the web UI on this computer asks for a code through an endpoint only local clients can reach, and asking for a new code also clears a lockout. Considered: printing it in the terminal at startup (a headless box or an installed app may have no terminal anyone reads, and a code shown for the whole run is one more to expire).
+- **`[server]` is read by the settings layer** (the [0.9 prelude](#09-prelude-the-settings-layer)), declared in the web server's own schema.
 - **Clients on this computer don't pair**: they're trusted with the browser protections from 0.6 (revisited by the 0.8 threat model). Clients from the network always pair.
 - **Traffic isn't encrypted.** Nothing piano-lab sends is private, and on a home network WPA2/WPA3 keeps it from anyone without the Wi-Fi password; the manual says so plainly. Considered during 0.6's discussion, for later if needed: the web server's own self-signed certificate, with an optional throwaway, name-constrained CA installed on the phone (the leading option; it also makes the web UI installable as an app on the phone); Plex-style certificates, a native phone app, or a hosted UI over WebRTC (all need fees or a cloud audio service, against [vision.md](../vision.md#distribution)); and Tailscale (an optional extra for people who already use it).
 - **Windows Firewall asks** the first time network mode is used; allowing private networks only keeps piano-lab off public Wi-Fi.

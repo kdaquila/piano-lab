@@ -131,7 +131,12 @@ function readValue(info: SettingInfo, node: AST.TOMLContentNode): SettingValue |
             if (node.kind === 'integer') {
                 return info.integer && node.bigint < 0n ? { node } : Number(node.bigint);
             }
-            return node.kind === 'float' && !info.integer ? node.value : { node };
+            if (node.kind !== 'float' || info.integer) {
+                return { node };
+            }
+            // -0.0 reads as 0: no setting tells them apart, and the file is written with 0.
+            // (Found by the settings-file fuzz test.)
+            return node.value === 0 ? 0 : node.value;
         case 'text':
             return node.type === 'TOMLValue' && node.kind === 'string' ? node.value : { node };
         case 'textList': {

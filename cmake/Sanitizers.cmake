@@ -24,7 +24,7 @@ if(MSVC)
     add_compile_options(/fsanitize=address /Zi)
     if(PIANOLAB_FUZZ)
         # Coverage for libFuzzer in every target, dependencies included, so the fuzzer sees which
-        # paths an input reaches inside JUCE, glaze and toml++ too. Only fuzz targets can link
+        # paths an input reaches inside JUCE and glaze too. Only fuzz targets can link
         # with it, since libFuzzer supplies the counters' runtime: the fuzz preset builds just those.
         add_compile_options(
             /fsanitize-coverage=inline-8bit-counters

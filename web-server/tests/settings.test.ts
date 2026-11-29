@@ -274,8 +274,9 @@ describe('settingsText', () => {
     });
 
     it('writes numbers too large for a TOML integer so they read back', () => {
-        // Found by the C++ fuzz_settings: 5.6e20's shortest text has no point, so it read back as
-        // an integer too large for TOML, and the whole file failed to read.
+        // Found by the C++ fuzzer of the settings file, before this layer replaced it: 5.6e20's
+        // shortest text has no point, so it read back as an integer too large for TOML, and the
+        // whole file failed to read.
         for (const big of [5.555555555555556e20, -9.3e18, 2 ** 53, 1e300]) {
             const text = tomlNumber(big);
             expect(text).not.toMatch(/^-?\d+$/);
@@ -283,6 +284,12 @@ describe('settingsText', () => {
             expect('error' in loaded).toBe(false);
             expect(Number(text)).toBe(big);
         }
+    });
+
+    it('reads -0.0 as 0, so the file written for it reads back the same', () => {
+        const loaded = parseSettings('[sine]\ngain = -0.0\n', 'settings.toml', schema);
+        if ('error' in loaded) throw new Error(loaded.error);
+        expect(Object.is(loaded.values.get('sine.gain'), 0)).toBe(true);
     });
 
     it('reads back whatever it writes, exactly', () => {
