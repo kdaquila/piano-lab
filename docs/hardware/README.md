@@ -2,6 +2,24 @@
 
 The physical side of piano-lab at home: the cabinet it lives in, and later notes on the PC, audio interface and speakers.
 
+There are two concepts for the cabinet: the **upright** below, and a **short grand**, a newer candidate that is still being shaped. Neither has replaced the other yet.
+
+## The short grand concept (candidate)
+The front half of a baby grand, cut off short at the back: the elegance of a grand or a modern upright, with what a digital piano needs built in. A closed, solid-wood front and no visible fabric, so it reads as a piano in a living room, not as a speaker cabinet. [grand-model.html](grand-model.html) is its interactive model (it works like the upright's, described under [The 3D model](#the-3d-model)); its parts are blocky for now, to settle the proportions first.
+
+### The idea so far
+- **Shape:** the front of a grand: cheek blocks sweeping up to the rim, a straight bass side, and a treble side that bends in like a grand's bent side and rounds into a straight back. Total depth about 61 cm (24") as the goal and 91 cm (36") at most; the model starts at 61 cm.
+- **Three legs and a lyre:** tapered square legs, two under the cheek blocks and one at the back, each on a brass twin-wheel caster (so the upright's caster mounting question doesn't arise), and a traditional pedal lyre with braces.
+- **Nameboard and music desk:** a fixed vertical board just behind the keys (on a grand it would be the hinged fallboard), which hides the keyboard's back and buttons; the keyboard slides in and out under it. On the ledge behind it stands a large, sturdy music desk for music, a phone or a tablet.
+- **A closed, flat lid** that things can stand on.
+- **Speakers fire down** through fabric-covered openings in the case bottom, hidden, and independent of the room: the floor is always the same distance away, set by the legs, where a wall behind could be anywhere. A grand's soundboard radiates downwards too, so this is how a grand sounds with its lid closed.
+- **Inside:** the PC on its long edge against the back, the speakers either side of it, and the amplifier and the interface in front of it, all behind the keyboard's body. The treble side can only bend in behind the keyboard, which the checks enforce.
+
+### Open questions
+- **Treble firing down** arrives mostly by reflection off the floor, so it will be softer than the bass and mids, and a rug would soak up some of it. A quick test before any wood: speakers about 60 cm up, facing down onto the real floor, playing rendered pieces. EQ tuned for the fixed height, and maybe a small hidden path towards the player, can make up for it.
+- **Which drivers**, and whether this means four amplified channels and a crossover, perhaps in piano-lab itself. The speakers in the model are placeholder boxes.
+- **Wood:** solid wood, as traditional pianos are built, rather than the upright's sheet plywood.
+
 ## The cabinet concept
 A piece of living-room furniture that looks like an upright piano. Inside it are a PC running piano-lab, an amplifier, an audio interface and speakers, and a shelf holds a MIDI keyboard. Nothing in it should look like a studio.
 
@@ -27,7 +45,7 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - One-button power (turning everything on and off in order) is left for a later version.
 
 ## The 3D model
-[cabinet-model.html](cabinet-model.html) is an interactive three.js model of the concept. Drag to orbit, scroll to zoom, right- or middle-drag to pan. Like Blender's *Auto Depth*, orbiting turns around the surface point under the cursor, and zooming heads towards it. Its panel switches:
+[cabinet-model.html](cabinet-model.html) is an interactive three.js model of the upright concept, and [grand-model.html](grand-model.html) one of the short grand, built the same way: the same panels, navigation, path-traced still and checks, with their own dimensions. Each keeps its own settings in the browser. What follows describes the upright's; in the grand's, the shelf is the music desk, and X-ray shows through the rim, lid and nameboard. Drag to orbit, scroll to zoom, right- or middle-drag to pan. Like Blender's *Auto Depth*, orbiting turns around the surface point under the cursor, and zooming heads towards it. Its panel switches:
 - **X-ray:** makes the fabric and front panels see-through, to show the gear inside.
 - **Show wall:** shows or hides the wall behind the piano.
 - **Finish:** walnut, silver oak or polished black.
@@ -65,6 +83,6 @@ All in [textures/](textures/), all **CC0** (public domain, no attribution needed
 | `lebombo_2k.exr` | Room light and reflections | [Lebombo](https://polyhaven.com/a/lebombo), Poly Haven |
 
 ### Opening it
-The page loads its textures from the `textures` folder, which browsers block for pages opened as local files. Serve the `docs/hardware` folder with any static file server, for example `python -m http.server --directory docs/hardware`, and open `http://localhost:8000/cabinet-model.html`.
+The page loads its textures from the `textures` folder, which browsers block for pages opened as local files. Serve the `docs/hardware` folder with any static file server, for example `python -m http.server --directory docs/hardware`, and open `http://localhost:8000/cabinet-model.html` (or `grand-model.html`).
 
 It loads **three.js 0.187.0**, **three-gpu-pathtracer 0.0.28** (its WebGPU path tracer, with **three-mesh-bvh 0.9.18**, the version it was built against) and **oidn-webgpu 0.6.1** from the jsDelivr CDN, pinned to those exact versions, plus OIDN's `rt_hdr_alb_nrm` weights from the [oidn-webgpu repository](https://github.com/pissang/oidn-webgpu) at the same version (Apache 2.0). So it needs an internet connection. It's a design sketch, not part of piano-lab: nothing builds or tests it.

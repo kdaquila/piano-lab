@@ -1,0 +1,1826 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Short grand concept (three.js)</title>
+<style>
+  /* A dark theme matching lil-gui's (the Dimensions panel): the same colours, used everywhere. */
+  :root {
+    --bg: #1f1f1f; --title-bg: #111111; --text: #ebebeb; --text-dim: #a6a6a6;
+    --widget: #424242; --hover: #4f4f4f; --focus: #595959;
+    --number: #2cc9ff; --ok: #a2db3c; --bad: #ff6b6b; --changed: #f0b450;
+    --backdrop: #2a2a2a;
+  }
+  html, body { margin: 0; height: 100%; background: var(--backdrop); overflow: hidden; font-family: system-ui, sans-serif; color-scheme: dark; }
+  /* Both panels: dark, rounded, lifted off the backdrop, scrolling when taller than the window. */
+  #ui, .lil-gui.autoPlace { border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
+  .lil-gui.autoPlace { top: 10px; right: 12px; max-height: calc(100% - 52px); overflow: hidden; }
+  /* The left panel: a fixed width (so it doesn't jump as the status changes), in sections that
+     fold like lil-gui's folders. */
+  #ui { position: fixed; left: 12px; top: 10px; width: 380px; box-sizing: border-box; max-height: calc(100% - 52px); overflow-y: auto;
+    background: var(--bg); color: var(--text); font-size: 12px; scrollbar-color: var(--widget) var(--bg); }
+  #ui summary { list-style: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: var(--title-bg);
+    font-weight: 600; cursor: pointer; user-select: none; }
+  #ui summary::-webkit-details-marker { display: none; }
+  #ui summary::before { content: '\25B8'; display: inline-block; width: 10px; color: var(--text-dim); transition: transform .12s; }
+  #ui details[open] > summary::before { transform: rotate(90deg); }
+  #ui summary:hover { background: #171717; }
+  #ui summary .bad { color: var(--bad); }
+  #ui summary .ok { color: var(--text-dim); font-weight: 400; }
+  #ui details + details { border-top: 1px solid #2c2c2c; }
+  #ui .body { padding: 6px 10px 8px; display: grid; gap: 5px; }
+  /* Rows: a name, then the control, as in lil-gui. */
+  #ui label { cursor: pointer; }
+  #ui .row { display: grid; grid-template-columns: 40% 1fr; align-items: center; }
+  #ui .check { display: flex; align-items: center; }
+  #ui select, #ui button { height: 22px; border: 0; border-radius: 2px; background: var(--widget); color: var(--text); font: inherit; }
+  #ui select { width: 100%; padding: 0 4px; cursor: pointer; }
+  #ui button { padding: 0 12px; cursor: pointer; justify-self: start; }
+  #ui select:hover, #ui button:hover:not(:disabled) { background: var(--hover); }
+  #ui button:active:not(:disabled) { background: var(--focus); }
+  #ui button:disabled { opacity: .45; cursor: default; }
+  #ui select:focus-visible, #ui button:focus-visible, #ui input:focus-visible { outline: 1px solid var(--number); }
+  #ui input[type=checkbox] { appearance: none; flex: none; width: 15px; height: 15px; margin: 0 8px 0 0; border-radius: 2px; background: var(--widget);
+    display: inline-grid; place-content: center; cursor: pointer; }
+  #ui input[type=checkbox]:hover { background: var(--hover); }
+  #ui input[type=checkbox]:checked::after { content: '\2713'; color: var(--text); font-size: 12px; line-height: 1; }
+  /* The path-traced still's status: the samples and time, with Save PNG on the right. */
+  #ptbar { display: grid; gap: 5px; font-variant-numeric: tabular-nums; }
+  #ptbar[hidden] { display: none; }
+  #ptbar .status { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+  #ptshown { color: var(--text-dim); }
+  /* The report: derived dimensions and checks. */
+  .report table { border-collapse: collapse; width: 100%; }
+  .report td { padding: 2px 0; vertical-align: top; }
+  .report td.v { text-align: right; padding-left: 12px; color: var(--number); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .report .mark { color: var(--ok); padding-right: 6px; width: 1em; }
+  .report .bad td, .report .bad td.v, .report .bad .mark { color: var(--bad); font-weight: 600; }
+  .report .want { color: var(--text-dim); padding-left: 8px; white-space: nowrap; }
+  /* All three canvases fill the frame: the whole window, or a smaller box in its middle. The
+     path-traced still draws on its own WebGPU canvas, over the real-time one; the last denoised
+     frame is held on a 2D canvas over that. */
+  #view, #ptcanvas, #ptsnap { position: fixed; z-index: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 24px rgba(0,0,0,.5); }
+  #ptcanvas, #ptsnap { pointer-events: none; }
+  /* three.js gives its canvases an inline display: block, which would beat the hidden attribute. */
+  #ptcanvas[hidden], #ptsnap[hidden] { display: none !important; }
+  #ui, #hint, #toast { z-index: 1; }
+  /* While the path-traced still is on, a pane over the canvases (below the panels) takes the
+     mouse, which then zooms and pans the picture instead of moving the camera. */
+  #lens { position: fixed; inset: 0; z-index: 0; cursor: grab; }
+  #lens.dragging { cursor: grabbing; }
+  #lens[hidden] { display: none; }
+  #hint { position: fixed; left: 12px; bottom: 10px; color: var(--text-dim); font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--title-bg); color: var(--text); border: 1px solid #333;
+    padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  /* lil-gui: values that differ from the committed defaults are highlighted. */
+  .lil-gui .controller.changed .name { color: var(--changed); }
+  .lil-gui { --width: 320px; --name-width: 55%; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
+  "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+  "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/index.js",
+  "three-mesh-bvh/webgpu": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/webgpu/index.js",
+  "three-gpu-pathtracer/webgpu": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.28/src/webgpu/index.js",
+  "oidn-webgpu": "https://cdn.jsdelivr.net/npm/oidn-webgpu@0.6.1/dist/oidn.js"
+} }
+</script>
+</head>
+<body>
+<div id="ui">
+ <details id="sec-view" open>
+  <summary>View</summary>
+  <div class="body">
+   <label class="check"><input type="checkbox" id="xray">X-ray (see inside)</label>
+   <label class="check"><input type="checkbox" id="wall" checked>Show wall</label>
+   <label class="row"><span>Finish</span>
+    <select id="finish">
+     <option value="walnut" selected>Walnut</option>
+     <option value="oak">Silver oak</option>
+     <option value="black">Black (polished ebony)</option>
+    </select>
+   </label>
+   <label class="row"><span>On the music desk</span>
+    <select id="shelf">
+     <option value="nothing">Nothing</option>
+     <option value="phone" selected>Phone</option>
+     <option value="tablet">Tablet</option>
+     <option value="music">Sheet music</option>
+    </select>
+   </label>
+   <label class="row"><span>Frame</span>
+    <select id="frame">
+     <option value="100" selected>Full window</option>
+     <option value="75">75%</option>
+     <option value="50">50%</option>
+    </select>
+   </label>
+   <button id="resetview">Reset view</button>
+  </div>
+ </details>
+ <details id="sec-pt" open hidden>
+  <summary>Path-traced still</summary>
+  <div class="body">
+   <label class="check"><input type="checkbox" id="pathtrace">Render (locks the view)</label>
+   <div id="ptbar" hidden>
+    <label class="row"><span>Samples</span>
+     <select id="ptsamples">
+      <option value="16">16</option>
+      <option value="64" selected>64</option>
+      <option value="256">256</option>
+      <option value="1024">1024</option>
+     </select>
+    </label>
+    <label class="check"><input type="checkbox" id="ptdenoise" checked>Denoise</label>
+    <div class="status"><span id="ptstatus"></span><button id="ptsave">Save PNG</button></div>
+    <div id="ptshown" hidden></div>
+   </div>
+  </div>
+ </details>
+ <details id="sec-derived" class="report" open>
+  <summary>Derived (no sliders)</summary>
+  <div class="body"><table id="derived"></table></div>
+ </details>
+ <details id="sec-checks" class="report" open>
+  <summary id="checks-title">Checks (margin)</summary>
+  <div class="body"><table id="checks"></table></div>
+ </details>
+</div>
+<div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right- or middle-drag to pan · gear sizes are rough placeholders</div>
+<div id="toast"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import GUI from 'three/addons/libs/lil-gui.module.min.js';
+import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
+
+// ---------- Parameters ----------
+// Every design dimension of the model, in centimetres or degrees. Each one gets a slider.
+// Derived dimensions (computed from these) are not parameters: they show read-only in the report.
+// Cosmetic numbers (edge rounding, bevels) are fixed in the code.
+// [folder, key, label, default, min, max, step, unit]
+const SCHEMA = [
+  ['Case', 'width', 'Width', 148, 135, 170, 0.1, 'cm'],
+  ['Case', 'totalDepth', 'Total depth (keybed front to back)', 61, 50, 91.4, 0.1, 'cm'],
+  ['Case', 'rimAboveKeys', 'Rim top above the key tops', 24, 12, 40, 0.1, 'cm'],
+  ['Case', 'rimThickness', 'Rim thickness', 2.5, 1.5, 6, 0.1, 'cm'],
+  ['Case', 'keybedThickness', 'Keybed and bottom thickness', 2.5, 1.5, 5, 0.1, 'cm'],
+  ['Case', 'wallGap', 'Gap to the wall', 7.6, 0, 40, 0.1, 'cm'],
+
+  ['Bent side', 'bendStart', 'Straight part behind the nameboard', 21, 0, 30, 0.1, 'cm'],
+  ['Bent side', 'bentInset', 'How far it bends in (at the back)', 22, 0, 70, 0.1, 'cm'],
+  ['Bent side', 'bentCurve', 'Curve fullness', 45, 10, 90, 1, '%'],
+  ['Bent side', 'tailRadius', 'Back corner radius', 12, 3, 40, 0.1, 'cm'],
+
+  ['Lid', 'lidThickness', 'Thickness', 2.2, 1, 5, 0.1, 'cm'],
+  ['Lid', 'lidOverhang', 'Overhang at the sides and back', 0.8, 0, 4, 0.1, 'cm'],
+  ['Lid', 'lidOverhangFront', 'Overhang at the front', 0.8, 0, 4, 0.1, 'cm'],
+
+  ['Nameboard and desk ledge', 'nameboardHeight', 'Nameboard top above the key tops', 11, 4, 25, 0.1, 'cm'],
+  ['Nameboard and desk ledge', 'nameboardThickness', 'Nameboard thickness', 2.5, 1, 6, 0.1, 'cm'],
+  ['Nameboard and desk ledge', 'nameboardOverhang', 'Nameboard overhang over the key backs', 1, 0, 5, 0.1, 'cm'],
+  ['Nameboard and desk ledge', 'nameboardClearance', 'Nameboard clearance over the black keys', 1, 0.3, 4, 0.1, 'cm'],
+  ['Nameboard and desk ledge', 'deskLedgeDepth', 'Desk ledge depth (nameboard to lid)', 14, 6, 30, 0.1, 'cm'],
+  ['Nameboard and desk ledge', 'deskLedgeThickness', 'Desk ledge thickness', 1.8, 1, 4, 0.1, 'cm'],
+
+  ['Music desk', 'deskWidth', 'Width', 76, 40, 120, 0.1, 'cm'],
+  ['Music desk', 'deskHeight', 'Height', 30, 15, 45, 0.1, 'cm'],
+  ['Music desk', 'deskThickness', 'Thickness', 2, 1, 4, 0.1, 'cm'],
+  ['Music desk', 'deskSlant', 'Lean-back', 14, 0, 30, 0.5, '°'],
+  ['Music desk', 'deskSetback', 'Set back from the nameboard', 1.5, 0, 10, 0.1, 'cm'],
+  ['Music desk', 'deskLipHeight', 'Lip height', 2, 0.5, 5, 0.1, 'cm'],
+  ['Music desk', 'deskLipDepth', 'Lip depth', 3.5, 1, 8, 0.1, 'cm'],
+
+  ['Cheek blocks', 'cheekWidth', 'Width', 6, 2, 12, 0.1, 'cm'],
+  ['Cheek blocks', 'cheekRise', 'Front height above the keys', 3, 0, 10, 0.1, 'cm'],
+
+  ['Legs and casters', 'legTop', 'Leg size at the top', 8.5, 4, 15, 0.1, 'cm'],
+  ['Legs and casters', 'legBottom', 'Leg size at the bottom', 5.5, 3, 15, 0.1, 'cm'],
+  ['Legs and casters', 'frontLegInset', 'Front legs: centre in from the sides', 5, 3, 20, 0.1, 'cm'],
+  ['Legs and casters', 'frontLegSetback', 'Front legs: centre behind the front', 7, 3, 30, 0.1, 'cm'],
+  ['Legs and casters', 'rearLegX', 'Rear leg: centre from the middle (+ treble)', -15, -60, 40, 0.1, 'cm'],
+  ['Legs and casters', 'rearLegInset', 'Rear leg: centre in from the back', 9, 4, 30, 0.1, 'cm'],
+  ['Legs and casters', 'casterDiameter', 'Caster wheel diameter', 4.4, 1, 8, 0.1, 'cm'],
+  ['Legs and casters', 'casterWheelWidth', 'Caster wheels width (both)', 5.1, 0.4, 8, 0.1, 'cm'],
+
+  ['Lyre', 'lyreSetback', 'Pedal box front behind the keybed front', 10, 0, 30, 0.1, 'cm'],
+  ['Lyre', 'lyreBoxWidth', 'Pedal box width', 30, 20, 50, 0.1, 'cm'],
+  ['Lyre', 'lyreBoxHeight', 'Pedal box height', 7, 4, 12, 0.1, 'cm'],
+  ['Lyre', 'lyreBoxDepth', 'Pedal box depth', 14, 8, 25, 0.1, 'cm'],
+  ['Lyre', 'lyreBoxLift', 'Pedal box height off the floor', 2, 0, 6, 0.1, 'cm'],
+  ['Lyre', 'lyreTopWidth', 'Width at the top (outside)', 24, 10, 50, 0.1, 'cm'],
+  ['Lyre', 'lyreArmWidth', 'Arm width', 3.5, 1.5, 8, 0.1, 'cm'],
+  ['Lyre', 'lyreArmDepth', 'Arm depth', 3, 1.5, 8, 0.1, 'cm'],
+  ['Lyre', 'lyreBulge', 'Arms bow outwards by', 3, 0, 10, 0.1, 'cm'],
+  ['Lyre', 'braceReach', 'Braces reach back by', 25, 5, 45, 0.1, 'cm'],
+
+  ['Pedals', 'pedalSpacing', 'Spacing (centre to centre)', 9.1, 4, 12, 0.1, 'cm'],
+  ['Pedals', 'pedalHeight', 'Height above the floor', 6, 2, 12, 0.1, 'cm'],
+  ['Pedals', 'pedalSetback', 'Lever start (behind the box front)', 1.2, 0, 5, 0.1, 'cm'],
+  ['Pedals', 'pedalTilt', 'Tilt (pad up)', 3.9, 0, 15, 0.1, '°'],
+  ['Pedals', 'pedalLength', 'Length', 11.1, 8, 20, 0.1, 'cm'],
+  ['Pedals', 'pedalLeverWidth', 'Width at the hinge end', 0.8, 0.3, 4, 0.1, 'cm'],
+  ['Pedals', 'pedalWaistAt', 'Waist from the hinge end', 1, 0.3, 10, 0.1, 'cm'],
+  ['Pedals', 'pedalWaistWidth', 'Waist width', 2.2, 0.8, 4, 0.1, 'cm'],
+  ['Pedals', 'pedalWidestAt', 'Widest point from the hinge end', 8.9, 4, 18, 0.1, 'cm'],
+  ['Pedals', 'pedalPadWidth', 'Foot pad width (widest)', 4.1, 2, 6, 0.1, 'cm'],
+  ['Pedals', 'pedalThickness', 'Thickness', 1, 0.3, 2.5, 0.1, 'cm'],
+  ['Pedals', 'pedalEdgeRound', 'Top edge rounding (radius)', 0.3, 0.05, 1.2, 0.05, 'cm'],
+  ['Pedals', 'pedalBottomEdgeRound', 'Bottom edge rounding (radius)', 0.07, 0.02, 1.2, 0.01, 'cm'],
+  ['Pedals', 'pedalCrown', 'Crown (top domed across)', 0.1, 0, 0.6, 0.05, 'cm'],
+  ['Pedals', 'pedalToeDrop', 'Toe curls down by', 0.2, 0, 2, 0.05, 'cm'],
+  ['Pedals', 'pedalToeLength', 'Toe curl length', 2.4, 0.5, 6, 0.1, 'cm'],
+  ['Pedals', 'pedalSlotWidth', 'Slot width', 21, 10, 40, 0.1, 'cm'],
+  ['Pedals', 'pedalSlotHeight', 'Slot height', 2.5, 1, 6, 0.1, 'cm'],
+
+  ['Keyboard (controller)', 'keyTop', 'Key top height', 74, 65, 85, 0.1, 'cm'],
+  ['Keyboard (controller)', 'keyboardHeight', 'Height (keybed to key tops)', 8, 4, 15, 0.1, 'cm'],
+  ['Keyboard (controller)', 'controllerWidth', 'Body width', 132, 120, 145, 0.1, 'cm'],
+  ['Keyboard (controller)', 'controllerDepth', 'Body depth', 34, 20, 45, 0.1, 'cm'],
+  ['Keyboard (controller)', 'keyRangeWidth', 'Width of the 88 keys', 122, 115, 130, 0.1, 'cm'],
+  ['Keyboard (controller)', 'keySetback', 'Key fronts behind the keybed front', 2, 0, 20, 0.1, 'cm'],
+  ['Keyboard (controller)', 'whiteKeyLength', 'White key length', 15, 10, 18, 0.1, 'cm'],
+  ['Keyboard (controller)', 'whiteKeyHeight', 'White key height', 2.2, 1, 3, 0.1, 'cm'],
+  ['Keyboard (controller)', 'blackKeyLength', 'Black key length', 9.5, 6, 12, 0.1, 'cm'],
+  ['Keyboard (controller)', 'blackKeyRise', 'Black keys above the white keys', 1.2, 0.5, 2, 0.1, 'cm'],
+  ['Keyboard (controller)', 'controllerBackRise', 'Back section above the white keys', 0.3, 0, 5, 0.1, 'cm'],
+
+  ['Speakers (firing down)', 'speakerWidth', 'Width', 20, 10, 35, 0.1, 'cm'],
+  ['Speakers (firing down)', 'speakerDepth', 'Depth (front to back)', 18, 10, 35, 0.1, 'cm'],
+  ['Speakers (firing down)', 'speakerHeight', 'Height', 24, 10, 32, 0.1, 'cm'],
+  ['Speakers (firing down)', 'speakerLeftX', 'Left one: centre from the middle', -50, -70, 0, 0.1, 'cm'],
+  ['Speakers (firing down)', 'speakerRightX', 'Right one: centre from the middle', 14, 0, 70, 0.1, 'cm'],
+  ['Speakers (firing down)', 'speakerBack', 'Gap from the back', 1, 0, 30, 0.1, 'cm'],
+  ['Speakers (firing down)', 'wooferDiameter', 'Driver diameter', 13, 5, 20, 0.1, 'cm'],
+
+  ['Electronics', 'pcLeft', 'PC left edge (from the centre)', -38, -75, 40, 0.1, 'cm'],
+  ['Electronics', 'pcWidth', 'PC width', 35.6, 5, 50, 0.1, 'cm'],
+  ['Electronics', 'pcHeight', 'PC height (standing on its edge)', 25.4, 3, 45, 0.1, 'cm'],
+  ['Electronics', 'pcDepth', 'PC depth (front to back)', 7.6, 3, 35, 0.1, 'cm'],
+  ['Electronics', 'pcBackGap', 'PC gap from the back', 0.5, 0, 30, 0.1, 'cm'],
+  ['Electronics', 'ampLeft', 'Amp left edge (from the centre)', -36, -75, 70, 0.1, 'cm'],
+  ['Electronics', 'ampWidth', 'Amp width', 13, 5, 30, 0.1, 'cm'],
+  ['Electronics', 'ampHeight', 'Amp height', 4, 1, 15, 0.1, 'cm'],
+  ['Electronics', 'ampDepth', 'Amp depth', 13, 5, 30, 0.1, 'cm'],
+  ['Electronics', 'ampBack', 'Amp gap from the back', 9, 0, 40, 0.1, 'cm'],
+  ['Electronics', 'interfaceLeft', 'Interface left edge (from the centre)', -20, -75, 70, 0.1, 'cm'],
+  ['Electronics', 'interfaceWidth', 'Interface width', 18, 5, 30, 0.1, 'cm'],
+  ['Electronics', 'interfaceHeight', 'Interface height', 4.5, 1, 15, 0.1, 'cm'],
+  ['Electronics', 'interfaceDepth', 'Interface depth', 10, 5, 30, 0.1, 'cm'],
+  ['Electronics', 'interfaceBack', 'Interface gap from the back', 9, 0, 40, 0.1, 'cm'],
+
+  ['On the music desk', 'phoneWidth', 'Phone width', 7.4, 5, 10, 0.1, 'cm'],
+  ['On the music desk', 'phoneHeight', 'Phone height', 16, 10, 20, 0.1, 'cm'],
+  ['On the music desk', 'tabletWidth', 'Tablet width (landscape)', 25, 15, 35, 0.1, 'cm'],
+  ['On the music desk', 'tabletHeight', 'Tablet height (landscape)', 17.8, 10, 25, 0.1, 'cm'],
+  ['On the music desk', 'pageWidth', 'Sheet music page width', 21.5, 15, 30, 0.1, 'cm'],
+  ['On the music desk', 'pageHeight', 'Sheet music page height', 28, 20, 35, 0.1, 'cm'],
+];
+const DEFAULTS = Object.fromEntries(SCHEMA.map(s => [s[1], s[3]]));
+const RANGES = Object.fromEntries(SCHEMA.map(s => [s[1], [s[4], s[5]]]));
+// A loaded or pasted value is kept only if it is a finite number, clamped to its slider's range.
+function cleanValue(k, v) {
+  if (!(k in DEFAULTS) || typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+  const [min, max] = RANGES[k];
+  return Math.min(max, Math.max(min, v));
+}
+const STORE_KEY = 'piano-grand-params';
+
+// Values persist across reloads, but only while the committed default they were tweaked from
+// is unchanged: when a new version of this file changes a default, the new default wins.
+function loadParams() {
+  const params = { ...DEFAULTS };
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORE_KEY));
+    for (const [k, v] of Object.entries(stored?.values ?? {})) {
+      const c = cleanValue(k, v);
+      if (c !== undefined && stored.defaults?.[k] === DEFAULTS[k]) params[k] = c;
+    }
+  } catch { /* nothing stored, or unreadable: start from the defaults */ }
+  return params;
+}
+function saveParams() {
+  localStorage.setItem(STORE_KEY, JSON.stringify({ values: params, defaults: DEFAULTS }));
+}
+const params = loadParams();
+
+// Converts the slider values (cm, degrees) to the units the geometry uses (metres, radians).
+function toModelUnits(p) {
+  const out = {};
+  for (const [, key, , , , , , unit] of SCHEMA) {
+    out[key] = unit === '°' ? THREE.MathUtils.degToRad(p[key]) : p[key] / 100;
+  }
+  return out;
+}
+
+// ---------- Scene setup ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+// Filmic tone mapping: highlights roll off smoothly and dark areas keep detail.
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.75;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0xc9ccd1);
+// Environment lighting: a real living room (an HDRI photo) for lighting and reflections.
+// A simple virtual room stands in until the photo has loaded.
+const pmrem = new THREE.PMREMGenerator(renderer);
+const standInEnv = pmrem.fromScene(new RoomEnvironment(), 0.04);
+scene.environment = standInEnv.texture;
+scene.environmentIntensity = 0.5;
+new EXRLoader().load('textures/lebombo_2k.exr', t => {
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  scene.environment = t;
+  standInEnv.dispose(); pmrem.dispose();
+  ptChanged();
+}, undefined, () => loadFailed('lebombo_2k.exr'));
+
+// ---------- Textures (CC0; sources are listed in the README) ----------
+const loadingManager = new THREE.LoadingManager(() => ptChanged());
+loadingManager.onError = url => loadFailed(url.split('/').pop());
+// Textures can't load from a page opened as a local file: say so instead of failing silently.
+let loadErrorShown = false;
+function loadFailed(file) {
+  console.error(`Couldn't load textures/${file}`);
+  if (loadErrorShown) return;
+  loadErrorShown = true;
+  toast('Textures didn\'t load. Serve this folder over http (see the README).', 8000);
+}
+const texLoader = new THREE.TextureLoader(loadingManager);
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
+function tex(file, srgb = false) {
+  const t = texLoader.load('textures/' + file);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.anisotropy = maxAniso;
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// A wood scan: its three maps, repeated so one tile covers the scan's real size (wood UVs are in
+// metres). Scans whose grain runs across the image are turned a quarter turn, because the UVs
+// run the grain along v.
+function woodTex(name, sizeM, grainAcross) {
+  const maps = { map: tex(`${name}_diff_2k.jpg`, true), normalMap: tex(`${name}_nor_gl_2k.jpg`), roughnessMap: tex(`${name}_rough_2k.jpg`) };
+  for (const t of Object.values(maps)) {
+    t.repeat.set(1 / sizeM, 1 / sizeM);
+    if (grainAcross) t.rotation = Math.PI / 2;
+  }
+  return maps;
+}
+const TEX = {
+  walnut: woodTex('walnut_veneer_02', 1.0, true),
+  oak:    woodTex('silver_oak_veneer_01', 1.0, true),
+  floor:  { map: tex('laminate_floor_02_diff_1k.jpg', true), normalMap: tex('laminate_floor_02_nor_gl_1k.jpg'), roughnessMap: tex('laminate_floor_02_rough_1k.jpg') },
+  fabric: { map: tex('fabric030_color_1k.jpg', true), normalMap: tex('fabric030_normal_1k.jpg'), roughnessMap: tex('fabric030_rough_1k.jpg') },
+  brass:  { normalMap: tex('metal009_normal_1k.jpg'), roughnessMap: tex('metal009_rough_1k.jpg') },
+};
+
+// Path tracer state (set up further down); declared early so loaders can mark it out of date.
+const pt = { on: false, tracer: null, dirty: true, changedAt: 0 };
+function ptChanged() { pt.dirty = true; pt.changedAt = performance.now(); }
+
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 50);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+
+// The view can shrink to a smaller frame in the middle of the window, at the same sharpness:
+// fewer pixels to draw, which speeds up the path-traced still most of all (50% is a quarter of
+// the pixels). The real-time canvas, the tracer's canvas and the held denoised frame all follow.
+renderer.domElement.id = 'view';
+const frameSel = document.getElementById('frame');
+function placeCanvases() {
+  const f = Number(frameSel.value) / 100;
+  const w = Math.round(innerWidth * f), h = Math.round(innerHeight * f);
+  const box = { left: `${Math.round((innerWidth - w) / 2)}px`, top: `${Math.round((innerHeight - h) / 2)}px`,
+    width: `${w}px`, height: `${h}px` };
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  pt.gpu?.setSize(w, h);
+  for (const el of [renderer.domElement, pt.gpu?.domElement, document.getElementById('ptsnap')]) if (el) Object.assign(el.style, box);
+  applyLens();
+}
+// A new window or frame size starts the still over (its resolution and projection changed).
+function layoutFrame() {
+  lens.s = 1; lens.x = lens.y = 0;
+  placeCanvases();
+  if (pt.tracer) { restartSchedule(); pt.tracer.updateCamera(); }
+}
+frameSel.addEventListener('change', layoutFrame);
+
+// While the path-traced still is on, the view is locked: the camera stays put (so the still keeps
+// refining), and the mouse zooms and pans the picture on screen instead: scroll zooms towards the
+// cursor, drag pans, double-click fits it back. Zoomed in, pixels show as crisp squares, to judge
+// noise and detail.
+const hintEl = document.getElementById('hint'), hintText = hintEl.textContent;
+const lensEl = document.createElement('div');
+lensEl.id = 'lens'; lensEl.hidden = true;
+document.body.append(lensEl); // after the canvases (the still's go right after the real-time one), so above them
+const lens = { s: 1, x: 0, y: 0, drag: null };
+function applyLens() {
+  const tf = lens.s === 1 && !lens.x && !lens.y ? '' : `translate(${lens.x}px, ${lens.y}px) scale(${lens.s})`;
+  for (const el of [renderer.domElement, pt.gpu?.domElement, document.getElementById('ptsnap')]) {
+    if (!el) continue;
+    el.style.transformOrigin = '0 0';
+    el.style.transform = tf;
+    el.style.imageRendering = lens.s >= 2 ? 'pixelated' : '';
+  }
+}
+function lockView(on) {
+  lensEl.hidden = !on;
+  controls.enabled = !on;
+  hintEl.textContent = on ? 'Path-traced still: scroll to zoom the picture · drag to pan · double-click to fit · switch it off to orbit again' : hintText;
+  if (!on) { lens.s = 1; lens.x = lens.y = 0; applyLens(); }
+}
+lensEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = renderer.domElement.style, left = parseFloat(r.left), top = parseFloat(r.top);
+  const s = Math.min(32, Math.max(1, lens.s * Math.exp(-e.deltaY * 0.0015)));
+  // Keep the picture point under the cursor where it is.
+  const px = (e.clientX - left - lens.x) / lens.s, py = (e.clientY - top - lens.y) / lens.s;
+  lens.x = e.clientX - left - px * s; lens.y = e.clientY - top - py * s; lens.s = s;
+  if (s === 1) lens.x = lens.y = 0;
+  applyLens();
+}, { passive: false });
+lensEl.addEventListener('pointerdown', e => {
+  lens.drag = { x: e.clientX, y: e.clientY };
+  lensEl.classList.add('dragging');
+  lensEl.setPointerCapture(e.pointerId);
+});
+lensEl.addEventListener('pointermove', e => {
+  if (!lens.drag) return;
+  lens.x += e.clientX - lens.drag.x; lens.y += e.clientY - lens.drag.y;
+  lens.drag = { x: e.clientX, y: e.clientY };
+  applyLens();
+});
+for (const ev of ['pointerup', 'pointercancel']) lensEl.addEventListener(ev, () => { lens.drag = null; lensEl.classList.remove('dragging'); });
+lensEl.addEventListener('dblclick', () => { lens.s = 1; lens.x = lens.y = 0; applyLens(); });
+placeCanvases();
+// Middle-drag pans (as in Blender); the wheel zooms.
+controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
+
+// The view (camera position and orbit centre) is kept in the browser across reloads.
+// "Reset view" goes back to the default view and forgets the saved one.
+const VIEW_KEY = 'piano-grand-view';
+const DEFAULT_VIEW = { position: [1.7, 1.45, 2.3], target: [0, 0.6, 0] };
+function setView({ position, target }) {
+  camera.position.set(...position);
+  controls.target.set(...target);
+  controls.update();
+}
+function loadView() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VIEW_KEY));
+    const ok = a => Array.isArray(a) && a.length === 3 && a.every(Number.isFinite);
+    if (ok(v?.position) && ok(v?.target)) return v;
+  } catch { /* nothing saved, or unreadable */ }
+  return DEFAULT_VIEW;
+}
+setView(loadView());
+// Save once the view settles (damping keeps it moving briefly after the mouse stops).
+let viewSaveTimer;
+controls.addEventListener('change', () => {
+  clearTimeout(viewSaveTimer);
+  viewSaveTimer = setTimeout(() => localStorage.setItem(VIEW_KEY, JSON.stringify({
+    position: camera.position.toArray(), target: controls.target.toArray(),
+  })), 300);
+});
+document.getElementById('resetview').addEventListener('click', () => {
+  localStorage.removeItem(VIEW_KEY);
+  setView(DEFAULT_VIEW);
+  clearTimeout(viewSaveTimer); // setView fired a change: don't save the default as a view
+});
+
+// ---------- Navigation around the point under the cursor (like Blender's Auto Depth) ----------
+// Zoom heads for the surface under the cursor, and orbiting turns around it. Panning is
+// OrbitControls' own.
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+// The first visible, solid surface under the cursor, or null (empty background).
+function surfaceUnder(clientX, clientY) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  ndc.set((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const shown = o => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  const solid = m => !(Array.isArray(m) ? m[0] : m).transparent || (Array.isArray(m) ? m[0] : m).opacity > 0.5;
+  const hit = raycaster.intersectObjects(scene.children, true).find(h => h.object.isMesh && shown(h.object) && solid(h.object.material));
+  return hit ? hit.point : null;
+}
+// Moves the orbit centre to the depth of a point, straight along the line of sight, so the
+// view doesn't change but zooming works at that depth.
+const fwd = new THREE.Vector3();
+function targetToDepthOf(point) {
+  camera.getWorldDirection(fwd);
+  const depth = point.clone().sub(camera.position).dot(fwd);
+  if (depth > camera.near) controls.target.copy(camera.position).addScaledVector(fwd, depth);
+}
+controls.zoomToCursor = true;
+renderer.domElement.addEventListener('wheel', e => {
+  const p = surfaceUnder(e.clientX, e.clientY);
+  if (p) targetToDepthOf(p);
+}, { capture: true }); // before OrbitControls handles the wheel
+
+// Orbit: our own left-drag, turning the camera (and the orbit centre with it) around the
+// surface point picked when the drag starts.
+controls.enableRotate = false;
+const orbit = { on: false, x: 0, y: 0, pivot: new THREE.Vector3() };
+const UP = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(), q = new THREE.Quaternion();
+function turnAround(pivot, axis, angle) {
+  q.setFromAxisAngle(axis, angle);
+  camera.position.sub(pivot).applyQuaternion(q).add(pivot);
+  controls.target.sub(pivot).applyQuaternion(q).add(pivot);
+}
+renderer.domElement.addEventListener('pointerdown', e => {
+  // Shift/Ctrl/Cmd + left-drag is OrbitControls' pan: leave it to them.
+  if (e.button !== 0 || e.pointerType === 'touch' || e.shiftKey || e.ctrlKey || e.metaKey) return;
+  orbit.on = true; orbit.x = e.clientX; orbit.y = e.clientY;
+  orbit.pivot.copy(surfaceUnder(e.clientX, e.clientY) ?? controls.target);
+});
+addEventListener('pointermove', e => {
+  if (!orbit.on) return;
+  if (!(e.buttons & 1)) { orbit.on = false; return; } // the release was missed
+  const h = renderer.domElement.clientHeight;
+  const yaw = -2 * Math.PI * (e.clientX - orbit.x) / h, pitch = -2 * Math.PI * (e.clientY - orbit.y) / h;
+  orbit.x = e.clientX; orbit.y = e.clientY;
+  turnAround(orbit.pivot, UP, yaw);
+  // Pitch about the screen's horizontal, unless it would tip the view over the top or bottom.
+  camera.getWorldDirection(fwd);
+  right.crossVectors(fwd, UP).normalize();
+  const tipped = fwd.clone().applyAxisAngle(right, pitch);
+  if (Math.abs(tipped.y) < 0.98) turnAround(orbit.pivot, right, pitch);
+  camera.lookAt(controls.target);
+  // The render loop's controls.update() picks up the move (saving the view, restarting the path tracer).
+});
+addEventListener('pointerup', () => { orbit.on = false; });
+addEventListener('pointercancel', () => { orbit.on = false; });
+// The HDRI supplies the fill light. (No hemisphere light: the path tracer ignores those,
+// so the real-time view and the path-traced still would be lit differently.)
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(2, 4, 3);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -2, right: 2, top: 2, bottom: -2 });
+scene.add(sun);
+
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(10, 10),
+  new THREE.MeshStandardMaterial({ ...TEX.floor, roughness: 1 })
+);
+// Planks at real size: one texture tile covers 1.6 m of floor.
+floor.geometry.attributes.uv.array.forEach((v, i, a) => { a[i] = v * 10 / 1.6; });
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// ---------- Materials ----------
+const mat = {
+  // Lacquered wood: a base colour layer plus a glossy clear coat on top, like a real piano finish.
+  // The finish (below) sets the colour and texture maps.
+  wood:      new THREE.MeshPhysicalMaterial({ roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.15 }),
+  woodDark:  new THREE.MeshStandardMaterial({ roughness: 0.6 }),
+  // Glossy key plastic: slightly soft base with a smooth clear coat on top.
+  whiteKey:  new THREE.MeshPhysicalMaterial({ color: 0xf2efe6, roughness: 0.35, clearcoat: 1.0, clearcoatRoughness: 0.06 }),
+  blackKey:  new THREE.MeshPhysicalMaterial({ color: 0x0d0d0e, roughness: 0.4, clearcoat: 1.0, clearcoatRoughness: 0.08 }),
+  // Polished, lacquered brass: fully metallic, lightly brushed (anisotropic), thin clear coat.
+  brass:     new THREE.MeshPhysicalMaterial({
+    // A cool, yellow brass: the room photo's warm light would turn a warmer brass orange.
+    color: 0xd8cd8a, metalness: 1.0, roughness: 0.2, ...TEX.brass, normalScale: new THREE.Vector2(0.3, 0.3),
+    anisotropy: 0.4, clearcoat: 0.5, clearcoatRoughness: 0.05,
+  }),
+  // The same brass, polished smooth with no brushing, for the casters: their parts are small
+  // and round, where a brushed bump map breaks up into facets and bands.
+  brassSmooth: new THREE.MeshPhysicalMaterial({
+    color: 0xd8cd8a, metalness: 1.0, roughness: 0.2, clearcoat: 0.5, clearcoatRoughness: 0.05,
+  }),
+  rubber:    new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.8 }),
+  // Gear
+  speaker:   new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.6 }),
+  cone:      new THREE.MeshStandardMaterial({ color: 0x2c2c2e, roughness: 0.9 }),
+  tweeter:   new THREE.MeshStandardMaterial({ color: 0x8a8a8f, roughness: 0.3, metalness: 0.6 }),
+  controller:new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.5 }),
+  pc:        new THREE.MeshStandardMaterial({ color: 0x2a2a2d, roughness: 0.5 }),
+  amp:       new THREE.MeshStandardMaterial({ color: 0x9a9ca0, roughness: 0.35, metalness: 0.7 }),
+  scarlett:  new THREE.MeshStandardMaterial({ color: 0xb3121b, roughness: 0.4, metalness: 0.3 }),
+  phone:     new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 }),
+  screen:    new THREE.MeshStandardMaterial({ color: 0x0d1a2a, emissive: 0x16324f, emissiveIntensity: 0.8, roughness: 0.2 }),
+  wall:      new THREE.MeshStandardMaterial({ color: 0xe4e1da, roughness: 1 }),
+};
+// Front "skin" panels get their own materials so X-ray can fade just them.
+const skin = {
+  fabric: new THREE.MeshStandardMaterial({ ...TEX.fabric, roughness: 1, transparent: true }),
+  wood:   mat.wood.clone(),
+};
+skin.wood.transparent = true;
+
+// Textures are mapped by real size, not stretched per face (the image's grain runs along v).
+// Boxes: each face is projected along its main axis, so grain runs up the sides and front and
+// across the top. A per-part offset keeps neighbouring boards from showing the same patch of grain.
+// Wood is mapped in metres: each wood texture's repeat sets its real size.
+const UV_TILE = new Map([[mat.wood, 1], [skin.wood, 1], [mat.woodDark, 1], [skin.fabric, 0.25], [mat.brass, 0.25]]);
+function boxUV(geo, tile, seed) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  const ou = (seed * 0.6180339) % 1, ov = (seed * 0.3710297) % 1;
+  for (let i = 0; i < pos.count; i++) {
+    const ax = Math.abs(nor.getX(i)), ay = Math.abs(nor.getY(i)), az = Math.abs(nor.getZ(i));
+    let u, v;
+    if (ay >= ax && ay >= az) { u = pos.getZ(i); v = pos.getX(i); }   // top and bottom: grain left to right
+    else if (ax >= az)        { u = pos.getZ(i); v = pos.getY(i); }   // sides: grain vertical
+    else                      { u = pos.getX(i); v = pos.getY(i); }   // front and back: grain vertical
+    uv[2 * i] = u / tile + ou; uv[2 * i + 1] = v / tile + ov;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+// Extruded parts (side panels, cheek blocks, pedals): the flat faces use the shape's own
+// coordinates, and the edge faces run the grain along the profile, like veneer bent around a
+// curve, so it doesn't jump where a curve turns. Distance along the profile is approximated by
+// y - x, which keeps growing all the way round these profiles' visible edges.
+function profileUV(geo, tile, seed) {
+  const pos = geo.attributes.position, nor = geo.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  const ou = (seed * 0.6180339) % 1, ov = (seed * 0.3710297) % 1;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const cap = Math.abs(nor.getZ(i)) > 0.7;
+    const u = cap ? x : z, v = cap ? y : y - x;
+    uv[2 * i] = u / tile + ou; uv[2 * i + 1] = v / tile + ov;
+  }
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+}
+
+// Helper: a box given its min/max extents (metres), so the layout reads like a drawing.
+// Edges get a light 1 mm arris, as on sanded plywood, so they still catch a highlight;
+// thin parts get a proportionally smaller radius.
+const ARRIS = 0.001;
+function roundedBox(w, h, d, maxR = ARRIS) {
+  const r = Math.min(maxR, Math.min(w, h, d) * 0.45);
+  return new RoundedBoxGeometry(w, h, d, 2, r);
+}
+function box(name, material, [x0, y0, z0], [x1, y1, z1], parent) {
+  const m = new THREE.Mesh(roundedBox(x1 - x0, y1 - y0, z1 - z0), material);
+  m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  m.name = name;
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+// Helper: a disc facing +z (speaker cones, tweeters).
+function disc(material, r, depth, [x, y, z], parent) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth, 32), material);
+  m.rotation.x = Math.PI / 2;
+  m.position.set(x, y, z);
+  parent.add(m);
+  return m;
+}
+
+// --- A generic piano-plugin control screen (piano-lab style), drawn on a canvas ---
+// Header with name + preset, a grid of knobs with value arcs, a level meter and a mini keyboard.
+function pluginScreenTexture(W, H, cols, rows) {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const u = Math.min(W, H) / 100; // layout unit
+  const bg = g.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#20242c'); bg.addColorStop(1, '#121418');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  // Header
+  const headH = 12 * u;
+  g.fillStyle = '#2a2f39'; g.fillRect(0, 0, W, headH);
+  g.fillStyle = '#e6e8ec'; g.font = `600 ${5.2 * u}px system-ui, sans-serif`; g.textBaseline = 'middle';
+  g.fillText('piano-lab', 4 * u, headH / 2);
+  g.fillStyle = '#1a1d23'; const pw = Math.min(W * 0.5, 60 * u);
+  g.fillRect(W - pw - 4 * u, headH * 0.22, pw, headH * 0.56);
+  g.fillStyle = '#e0a040'; g.font = `${3.8 * u}px system-ui, sans-serif`;
+  g.fillText('Grand · Living room', W - pw - 2 * u, headH / 2);
+  // Mini keyboard along the bottom
+  const kbH = 14 * u, kbY = H - kbH - 3 * u, kbX = 4 * u, kbW = W - 8 * u, whites = 21;
+  const kw = kbW / whites;
+  for (let i = 0; i < whites; i++) {
+    g.fillStyle = i === 9 ? '#e0a040' : '#ecebe6';
+    g.fillRect(kbX + i * kw + 0.5, kbY, kw - 1, kbH);
+  }
+  g.fillStyle = '#111';
+  // Black keys sit between white keys, except after E and B (white index 2 and 6 within each octave from C).
+  for (let i = 0; i < whites - 1; i++) {
+    if (i % 7 === 2 || i % 7 === 6) continue;
+    g.fillRect(kbX + (i + 1) * kw - kw * 0.3, kbY, kw * 0.6, kbH * 0.6);
+  }
+  // Level meter (right edge)
+  const mX = W - 7 * u, mTop = headH + 5 * u, mH = kbY - mTop - 5 * u;
+  g.fillStyle = '#0b0c0f'; g.fillRect(mX, mTop, 3 * u, mH);
+  const lvl = g.createLinearGradient(0, mTop + mH, 0, mTop);
+  lvl.addColorStop(0, '#3fbf6f'); lvl.addColorStop(0.75, '#e0c040'); lvl.addColorStop(1, '#e05040');
+  g.fillStyle = lvl; g.fillRect(mX, mTop + mH * 0.38, 3 * u, mH * 0.62);
+  // Knob grid
+  const labels = ['Hammer', 'Strike', 'Damping', 'Unison', 'Soundbd', 'Sustain', 'Room', 'Volume', 'Tuning', 'Lid', 'Width', 'Tone'];
+  const vals = [0.62, 0.45, 0.7, 0.3, 0.55, 0.8, 0.4, 0.72, 0.5, 0.35, 0.6, 0.48];
+  const gx0 = 4 * u, gx1 = W - 11 * u, gy0 = headH + 4 * u, gy1 = kbY - 3 * u;
+  const cw = (gx1 - gx0) / cols, ch = (gy1 - gy0) / rows;
+  const r = Math.min(cw, ch) * 0.3;
+  let k = 0;
+  for (let ry = 0; ry < rows; ry++) for (let cx = 0; cx < cols; cx++, k++) {
+    const x = gx0 + cw * (cx + 0.5), y = gy0 + ch * ry + ch * 0.42;
+    const a0 = Math.PI * 0.75, a1 = Math.PI * 2.25, av = a0 + (a1 - a0) * vals[k % vals.length];
+    g.lineCap = 'round';
+    g.strokeStyle = '#3a404c'; g.lineWidth = r * 0.22; g.beginPath(); g.arc(x, y, r, a0, a1); g.stroke();
+    g.strokeStyle = '#e0a040'; g.beginPath(); g.arc(x, y, r, a0, av); g.stroke();
+    g.fillStyle = '#2c313b'; g.beginPath(); g.arc(x, y, r * 0.72, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#e6e8ec'; g.lineWidth = r * 0.1;
+    g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(av) * r * 0.6, y + Math.sin(av) * r * 0.6); g.stroke();
+    g.fillStyle = '#9aa1ad'; g.font = `${Math.max(2.6 * u, r * 0.42)}px system-ui, sans-serif`; g.textAlign = 'center';
+    g.fillText(labels[k % labels.length], x, y + r * 1.55);
+    g.textAlign = 'left';
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+// Screen material: the UI glows (emissive) under a glossy glass surface.
+function screenMaterial(tex) {
+  return new THREE.MeshPhysicalMaterial({
+    color: 0x000000, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 0.9,
+    roughness: 0.05, clearcoat: 1.0, clearcoatRoughness: 0.02,
+  });
+}
+// Sheet music pages: staves plus some note heads, so it reads as music from a distance.
+function musicPageTexture(seed) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 680;
+  const g = c.getContext('2d');
+  g.fillStyle = '#f7f4ea'; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#2b2b2b'; g.fillStyle = '#1e1e1e'; g.lineWidth = 1.4;
+  let r = seed; const rand = () => (r = (r * 16807) % 2147483647) / 2147483647; // deterministic
+  for (let s = 0; s < 9; s++) {
+    const top = 70 + s * 66;
+    for (let l = 0; l < 5; l++) { g.beginPath(); g.moveTo(40, top + l * 7); g.lineTo(472, top + l * 7); g.stroke(); }
+    for (let x = 70; x < 460; x += 22 + rand() * 14) {
+      const y = top - 7 + Math.floor(rand() * 9) * 3.5;
+      g.beginPath(); g.ellipse(x, y, 4.2, 3, -0.4, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.moveTo(x + 4, y); g.lineTo(x + 4, y - 20); g.stroke();
+    }
+    for (const bx of [180, 320, 472]) { g.beginPath(); g.moveTo(bx, top); g.lineTo(bx, top + 28); g.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+}
+// Textures and their materials are drawn once; only geometry is rebuilt when a slider moves.
+const phoneScreenMat = screenMaterial(pluginScreenTexture(400, 880, 2, 4));
+const tabletScreenMat = screenMaterial(pluginScreenTexture(1200, 840, 4, 2));
+const pageMats = [12345, 67890].map(seed => new THREE.MeshStandardMaterial({ map: musicPageTexture(seed), roughness: 0.9 }));
+
+// ---------- Wall (single-sided: invisible when orbiting behind it) ----------
+const wall = new THREE.Mesh(new THREE.PlaneGeometry(6, 3), mat.wall);
+wall.position.y = 1.5;
+wall.receiveShadow = true;
+scene.add(wall);
+
+// ---------- The piano, built from the parameters ----------
+// Axes: x = width (bass on the left), y = up, z = towards the player.
+// Positions are in metres; the front of the keybed and the cheek blocks sits at z = FRONT.
+const FRONT = 0.3;
+const SLOT_GAP = 0.008; // the pedal slot starts this far below the pedals' underside
+
+// The pedal's half-width at distance s from the hinge end (top view).
+function pedalHalfWidth(P, s) {
+  const L = P.pedalLength;
+  const waistAt = Math.min(P.pedalWaistAt, L - 0.02);
+  const widestAt = THREE.MathUtils.clamp(P.pedalWidestAt, waistAt + 0.005, L - 0.01);
+  const smooth = (a, b, t) => a + (b - a) * t * t * (3 - 2 * t); // flat at both ends
+  if (s <= waistAt) return smooth(P.pedalLeverWidth / 2, P.pedalWaistWidth / 2, s / waistAt);
+  if (s <= widestAt) return smooth(P.pedalWaistWidth / 2, P.pedalPadWidth / 2, (s - waistAt) / (widestAt - waistAt));
+  // Toe: a superellipse, a little fuller than a semicircle.
+  const t = Math.min(1, (s - widestAt) / (L - widestAt)), n = 2.4;
+  return P.pedalPadWidth / 2 * Math.pow(1 - Math.pow(t, n), 1 / n);
+}
+// Pedal geometry in pedal coordinates: x across, y = -forward, z = up (bottom at z = 0).
+// Built like the casting: a rounded rim profile swept all the way round the top-view outline
+// (sides, toe and hinge end), then a top that steps inward in rings and domes gently to the
+// middle. Nothing collapses to a point, so the toe has no pinch.
+function pedalGeometry(P) {
+  const L = P.pedalLength, T = P.pedalThickness;
+  const minHalf = Math.min(P.pedalLeverWidth, P.pedalWaistWidth) / 2;
+  // Top and bottom rim radii: together they can't exceed the thickness (leaving a sliver of
+  // straight side), and neither can be wider than the narrowest part allows.
+  const R = THREE.MathUtils.clamp(P.pedalEdgeRound, 0.0003, Math.min(T * 0.98 - 0.0002, minHalf * 0.8));
+  const Rb = THREE.MathUtils.clamp(P.pedalBottomEdgeRound, 0.0002, Math.min(T * 0.98 - R, minHalf * 0.8));
+  const toeStart = L - P.pedalToeLength;
+  const drop = s => (s > toeStart && P.pedalToeLength > 0) ? P.pedalToeDrop * ((s - toeStart) / P.pedalToeLength) ** 2 : 0;
+  const BRASS_TILE = 0.25; // brushed texture size (metres)
+
+  // 1. The outline, resampled evenly by length (a closed loop, clockwise seen from above).
+  const dense = [];
+  const K = 1500;
+  for (let i = 0; i <= K; i++) { const t = i / K, sv = L * (1 - (1 - t) ** 2); dense.push([pedalHalfWidth(P, sv), -sv]); }
+  for (let i = K - 1; i >= 0; i--) { const t = i / K, sv = L * (1 - (1 - t) ** 2); dense.push([-pedalHalfWidth(P, sv), -sv]); }
+  const hw0 = pedalHalfWidth(P, 0);
+  for (let i = 1; i < 20; i++) dense.push([-hw0 + 2 * hw0 * i / 20, 0]); // across the hinge end
+  const cum = [0];
+  for (let i = 1; i <= dense.length; i++) {
+    const a = dense[i - 1], b = dense[i % dense.length];
+    cum.push(cum[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1]));
+  }
+  const perim = cum[cum.length - 1], M = 260;
+  const outline = [];
+  for (let k = 0, i = 0; k < M; k++) {
+    const target = perim * k / M;
+    while (cum[i + 1] < target) i++;
+    const a = dense[i], b = dense[(i + 1) % dense.length], f = (target - cum[i]) / (cum[i + 1] - cum[i] || 1);
+    outline.push([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, target]);
+  }
+
+  // 2. For each outline point: the outward normal and how far the top can step inward (the
+  //    distance to the pedal's middle line, which runs from the hinge to the toe's centre).
+  const spineEnd = Math.max(P.pedalWidestAt, L - P.pedalPadWidth / 2);
+  const ring = outline.map(([x, y, p], i) => {
+    const prev = outline[(i - 1 + M) % M], next = outline[(i + 1) % M];
+    let tx = next[0] - prev[0], ty = next[1] - prev[1];
+    const tl = Math.hypot(tx, ty) || 1; tx /= tl; ty /= tl;
+    const nx = -ty, ny = tx; // outward: the loop runs clockwise seen from above
+    const sy = THREE.MathUtils.clamp(-y, 0, spineEnd);
+    const reach = Math.max(R * 1.05, Math.hypot(x, y + sy)); // the top's rings end on the middle line
+    return { x, y, p, nx, ny, reach, spineY: -sy };
+  });
+
+  // 3. The profile, from the underside round the rim to the top's innermost ring:
+  //    each column gives [inward offset, height] and, for the top rings, how far they run towards
+  //    the middle line.
+  const ARC = 8, RINGS = 12;
+  const cols = [];
+  cols.push(r => [Rb, 0]);                                   // underside, just inside the rim
+  for (let k = 1; k <= ARC; k++) { const a = Math.PI / 2 * (1 - k / ARC); // bottom rim: underside to side
+    cols.push(r => [Rb - Rb * Math.cos(a), Rb - Rb * Math.sin(a)]); }
+  // The crown is a convex dome: steepest at the rim, flat in the middle. The top rim's round
+  // stops short of level (by angle tilt), where its slope matches the dome's, so the two meet
+  // without a kink.
+  // The full crown is on the widest part; narrower parts dome in proportion to their width.
+  // It is set by where a ring ends on the middle line, so rings that meet there (all round the
+  // toe) arrive at the same height.
+  const crown = r => P.pedalCrown * Math.min(1, pedalHalfWidth(P, -r.spineY) / (P.pedalPadWidth / 2));
+  const tilt = r => Math.atan(2 * crown(r) / Math.max(1e-4, r.reach - R));
+  for (let k = 0; k <= ARC; k++) { const f = k / ARC;                     // top rim: side to top
+    cols.push(r => { const a = (Math.PI / 2 - tilt(r)) * f; return [R - R * Math.cos(a), T - R + R * Math.sin(a)]; }); }
+  for (let k = 1; k <= RINGS; k++) { const f = k / RINGS;                 // top rings, doming inward
+    cols.push(r => {
+      const a = Math.PI / 2 - tilt(r), d0 = R - R * Math.cos(a), z0 = T - R + R * Math.sin(a);
+      const dome = 1 - (1 - f) ** 2;
+      return [d0, z0 + (T + crown(r) - z0) * dome, f]; // f: how far towards the middle line
+    }); }
+  const C = cols.length;
+
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i <= M; i++) {                             // the last row repeats the first
+    const r = ring[i % M];
+    for (let j = 0; j < C; j++) {
+      const [d, z, f] = cols[j](r);
+      let x = r.x - r.nx * d, y = r.y - r.ny * d;
+      // Top rings head straight for the nearest point on the middle line, so both halves of
+      // the top end on exactly the same line.
+      if (f !== undefined) { x += (0 - x) * f; y += (r.spineY - y) * f; }
+      const zz = z - drop(-y);
+      pos.push(x, y, zz);
+      // Brush lines run along the pedal on top and carry on down over the toe and the sides.
+      uv.push(x / BRASS_TILE, (zz - y) / BRASS_TILE);
+    }
+  }
+  for (let i = 0; i < M; i++) for (let j = 0; j < C - 1; j++) {
+    const a = i * C + j, b = a + 1, c = a + C, d = c + 1;
+    idx.push(a, b, c, b, d, c);
+  }
+  // 4. Close the underside with a flat fill. (The top needs none: its innermost ring lies on
+  //    the middle line, where the two halves meet level.)
+  for (const [j, up] of [[0, false]]) {
+    const loop = ring.map((_, i) => i * C + j);
+    const v2 = loop.map(k => new THREE.Vector2(pos[3 * k], pos[3 * k + 1]));
+    for (const [a, b, c] of THREE.ShapeUtils.triangulateShape(v2, [])) {
+      const A = loop[a], B = loop[b], Cc = loop[c];
+      const cross = (v2[b].x - v2[a].x) * (v2[c].y - v2[a].y) - (v2[b].y - v2[a].y) * (v2[c].x - v2[a].x);
+      idx.push(...((cross > 0) === up ? [A, B, Cc] : [A, Cc, B]));
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  geo.userData.ownUV = true; // mapped here, not by the box or profile mapping
+  return geo;
+}
+
+// Builds the whole piano from parameters in model units. Returns its root group, the parts the
+// toggles need, and the derived positions the report measures.
+function build(P) {
+  const piano = new THREE.Group(); piano.name = 'piano';
+
+  const W2 = P.width / 2;
+  const T = P.rimThickness;
+  const BACK = FRONT - P.totalDepth;         // back of the case (outside of the rim)
+  const KEY_Y = P.keyTop;                    // top of the white keys
+  const SHELF_TOP = KEY_Y - P.keyboardHeight; // top of the keybed, where the keyboard stands
+  const KB_BOTTOM = SHELF_TOP - P.keybedThickness; // underside of the keybed and the case bottom
+  const RIM_TOP = KEY_Y + P.rimAboveKeys;    // top of the rim, where the lid sits
+  const CHEEK = P.cheekWidth;
+  const KEY_FRONT = FRONT - P.keySetback;
+  const KEY_BACK = KEY_FRONT - P.whiteKeyLength;
+  // The nameboard: a fixed board standing just behind the keys, over the keyboard's back, which
+  // slides in and out under it. Its top is the desk ledge, where the music desk stands.
+  const NB_FRONT = KEY_BACK + P.nameboardOverhang;
+  const NB_BACK = NB_FRONT - P.nameboardThickness;
+  const NB_BOTTOM = KEY_Y + P.blackKeyRise + P.nameboardClearance;
+  const DESK_Y = KEY_Y + P.nameboardHeight;  // top of the desk ledge (= top of the nameboard)
+  const LID_FRONT = NB_BACK - P.deskLedgeDepth; // front face of the lid's front board
+  const LF_BACK = LID_FRONT - P.nameboardThickness;
+
+  wall.position.z = BACK - P.wallGap;
+
+  // ---------- The case in plan ----------
+  // The rim's outline seen from above: the bass side runs straight back (as a grand's spine),
+  // the back is cut off straight, and the treble side bends in like a grand's bent side, in an
+  // S-curve that rounds into the back. The rim starts at the nameboard; in front of it are the
+  // cheek blocks and the keybed.
+  const XR = W2 - P.bentInset;               // where the bent side ends, at the back corner
+  const TAIL_R = Math.min(P.tailRadius, P.totalDepth * 0.6, Math.max(0.03, XR + W2 - 0.05));
+  const Z_BEND = NB_FRONT - P.bendStart;     // where the treble side starts to bend
+  const L = { W2, BACK, Z_BEND, XR, TAIL_R };
+  const outer = caseOutline(P, L, 0, NB_FRONT);
+  const inner = caseOutline(P, L, T, NB_FRONT);
+
+  const cabinet = new THREE.Group(); cabinet.name = 'case'; piano.add(cabinet);
+
+  // The rim: one band around the outline, open at the front, from the case bottom to the lid.
+  slab('rim', skin.wood, outer.concat([...inner].reverse()), KB_BOTTOM, RIM_TOP, cabinet);
+
+  // The lid: flat and closed for good, so things can stand on it. It covers the case from the
+  // desk ledge back, overhanging a little.
+  const lidOutline = clipZ(caseOutline(P, L, -P.lidOverhang, NB_FRONT), LID_FRONT + P.lidOverhangFront, true);
+  slab('lid', skin.wood, lidOutline, RIM_TOP, RIM_TOP + P.lidThickness, cabinet);
+
+  // The lid's front board: from the desk ledge up to the lid, across the inside of the rim.
+  if (RIM_TOP - DESK_Y > 0.002) {
+    slab('lid-front', skin.wood, clipZ(clipZ(inner, LID_FRONT, true), LF_BACK, false), DESK_Y - P.deskLedgeThickness, RIM_TOP, cabinet);
+  }
+  // The desk ledge: from the nameboard back to the lid's front board.
+  slab('desk-ledge', mat.wood, clipZ(clipZ(inner, NB_BACK, true), LF_BACK, false), DESK_Y - P.deskLedgeThickness, DESK_Y, cabinet);
+  // The nameboard, between the rim's sides.
+  const nbRange = xRangeAt(inner, NB_FRONT - 0.001);
+  box('nameboard', skin.wood, [nbRange[0], NB_BOTTOM, NB_BACK], [nbRange[1], DESK_Y, NB_FRONT], cabinet);
+
+  // The case bottom (the keybed runs on under it): the speakers fire down through round
+  // openings in it, each covered by acoustically transparent fabric.
+  const SPK = [P.speakerLeftX, P.speakerRightX].map((x, i) => {
+    const back = BACK + T + P.speakerBack;
+    return { name: `speaker-${i ? 'right' : 'left'}`, x0: x - P.speakerWidth / 2, x1: x + P.speakerWidth / 2,
+             z0: back, z1: back + P.speakerDepth, y0: SHELF_TOP, y1: SHELF_TOP + P.speakerHeight };
+  });
+  const HOLE_R = P.wooferDiameter / 2 + 0.005;
+  const holes = SPK.map(s => {
+    const cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2;
+    return Array.from({ length: 48 }, (_, k) => { const a = -2 * Math.PI * k / 48; return [cx + HOLE_R * Math.cos(a), cz + HOLE_R * Math.sin(a)]; });
+  });
+  slab('case-bottom', mat.wood, inner, KB_BOTTOM, SHELF_TOP, cabinet, holes);
+  for (const s of SPK) {
+    const f = new THREE.Mesh(new THREE.CylinderGeometry(HOLE_R, HOLE_R, 0.003, 48), skin.fabric);
+    f.position.set((s.x0 + s.x1) / 2, KB_BOTTOM + 0.004, (s.z0 + s.z1) / 2);
+    f.name = 'speaker-fabric'; f.receiveShadow = true;
+    cabinet.add(f);
+  }
+  // The keybed in front of the rim, between the cheek blocks.
+  box('keybed', mat.wood, [-W2 + CHEEK, KB_BOTTOM, NB_FRONT], [W2 - CHEEK, SHELF_TOP, FRONT], cabinet);
+
+  // Cheek blocks: low at the front, sweeping up in a curve to the top of the rim, as on a grand.
+  const ARM_LOW = KEY_Y + P.cheekRise, ARM_DY = RIM_TOP - ARM_LOW, DROP = FRONT - NB_FRONT;
+  const armShape = new THREE.Shape();      // shape coords: (u = z, v = y)
+  armShape.moveTo(NB_FRONT, KB_BOTTOM);
+  armShape.lineTo(FRONT, KB_BOTTOM);
+  armShape.lineTo(FRONT, ARM_LOW);
+  armShape.bezierCurveTo(FRONT - 0.35 * DROP, ARM_LOW, NB_FRONT + 0.15 * DROP, RIM_TOP - 0.45 * ARM_DY, NB_FRONT, RIM_TOP);
+  armShape.closePath();
+  for (const [s, n] of [[-1, 'left'], [1, 'right']]) {
+    const x0 = s < 0 ? -W2 : W2 - CHEEK, x1 = s < 0 ? -W2 + CHEEK : W2;
+    const BEV = ARRIS;
+    const arm = new THREE.Mesh(new THREE.ExtrudeGeometry(armShape, {
+      depth: x1 - x0 - 2 * BEV, curveSegments: 24,
+      bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelOffset: -BEV, bevelSegments: 2,
+    }), mat.wood);
+    arm.geometry.translate(0, 0, BEV);
+    arm.userData.profileUV = true;
+    arm.rotation.y = -Math.PI / 2;         // shape u -> world z, extrusion -> world -x
+    arm.position.x = x1;
+    arm.name = `cheek-${n}`;
+    arm.castShadow = arm.receiveShadow = true;
+    cabinet.add(arm);
+  }
+
+  // ---------- Music desk ----------
+  // A large, sturdy desk standing on the ledge behind the nameboard, leaning back, with a lip
+  // along its foot for music, a phone or a tablet.
+  const DESK_Z = NB_BACK - P.deskSetback;  // the desk board's front face, at its foot
+  const desk = new THREE.Group(); desk.name = 'music-desk';
+  desk.position.set(0, DESK_Y, DESK_Z);
+  desk.rotation.x = -P.deskSlant;
+  cabinet.add(desk);
+  box('desk-board', mat.wood, [-P.deskWidth / 2, 0, -P.deskThickness], [P.deskWidth / 2, P.deskHeight, 0], desk);
+  box('desk-lip', mat.wood, [-P.deskWidth / 2, 0, 0], [P.deskWidth / 2, P.deskLipHeight, P.deskLipDepth], desk);
+
+  // On the desk: phone, tablet or sheet music, standing on the lip and leaning on the desk.
+  function device(name, w, h, bezel, screenMat) {
+    const d = new THREE.Group(); d.name = name;
+    d.position.set(0, P.deskLipHeight, 0.002);
+    desk.add(d);
+    box(`${name}-body`, mat.phone, [-w / 2, 0, 0], [w / 2, h, 0.008], d);
+    box(`${name}-screen`, screenMat, [-w / 2 + bezel, bezel, 0.008], [w / 2 - bezel, h - bezel, 0.0085], d);
+    return d;
+  }
+  const phone  = device('phone', P.phoneWidth, P.phoneHeight, 0.003, phoneScreenMat);
+  const tablet = device('tablet', P.tabletWidth, P.tabletHeight, 0.008, tabletScreenMat);
+  const music = new THREE.Group(); music.name = 'sheet-music';
+  music.position.set(0, P.deskLipHeight, 0.002);
+  desk.add(music);
+  [-1, 1].forEach((s, i) => {
+    const hinge = new THREE.Group();
+    hinge.rotation.y = s * -0.12;
+    music.add(hinge);
+    const page = new THREE.Mesh(new THREE.BoxGeometry(P.pageWidth, P.pageHeight, 0.003), [
+      mat.whiteKey, mat.whiteKey, mat.whiteKey, mat.whiteKey, pageMats[i], mat.whiteKey,
+    ]);
+    page.position.set(s * P.pageWidth / 2, P.pageHeight / 2, 0.003);
+    page.castShadow = true;
+    hinge.add(page);
+  });
+
+  // ---------- Legs and casters ----------
+  // Three tapered square legs, as on a grand: two under the cheek blocks and one at the back,
+  // each on a brass twin-wheel caster.
+  const D = P.casterDiameter, WW = P.casterWheelWidth;
+  const FORK_T = 0.0015, FORK_GAP = 0.0005, TOP_GAP = 0.0015, BRIDGE_T = 0.0025, SWIVEL_H = 0.0008, PLATE_T = 0.002;
+  const CASTER_H = D + TOP_GAP + BRIDGE_T + SWIVEL_H + PLATE_T;
+  const legs = [
+    { name: 'leg-front-left', x: -W2 + P.frontLegInset, z: FRONT - P.frontLegSetback },
+    { name: 'leg-front-right', x: W2 - P.frontLegInset, z: FRONT - P.frontLegSetback },
+    { name: 'leg-back', x: P.rearLegX, z: BACK + P.rearLegInset },
+  ];
+  const legH = KB_BOTTOM - CASTER_H;
+  const legGeo = new THREE.CylinderGeometry(P.legTop / Math.SQRT2, P.legBottom / Math.SQRT2, legH, 4, 1).rotateY(Math.PI / 4);
+  for (const l of legs) {
+    const m = new THREE.Mesh(legGeo, mat.wood);
+    m.position.set(l.x, CASTER_H + legH / 2, l.z);
+    m.name = l.name; m.castShadow = m.receiveShadow = true;
+    cabinet.add(m);
+  }
+  // Casters (as on the upright model): two wheels side by side, a horn-shaped fork whose axle
+  // trails behind the swivel, domed axle caps, a swivel race and a plate under the leg.
+  const AXLE_Z = -0.3 * D, AXLE_Y = D / 2;
+  const forkX = WW / 2 + FORK_GAP;
+  const plateY = CASTER_H - PLATE_T, swivelY = plateY - SWIVEL_H, topY = swivelY - BRIDGE_T;
+  const GROOVE = WW * 0.08, wheelW = (WW - GROOVE) / 2;
+  const e = Math.min(wheelW / 2, D / 2) * 0.45;
+  const tyre = [new THREE.Vector2(0, -wheelW / 2)];
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.sin(a), -wheelW / 2 + e - e * Math.cos(a))); }
+  for (let k = 0; k <= 6; k++) { const a = Math.PI / 2 * k / 6; tyre.push(new THREE.Vector2(D / 2 - e + e * Math.cos(a), wheelW / 2 - e + e * Math.sin(a))); }
+  tyre.push(new THREE.Vector2(0, wheelW / 2));
+  const wheelGeo = new THREE.LatheGeometry(tyre, 48).rotateZ(Math.PI / 2);
+  const rb = 0.3 * D, zf = 0.42 * D, zb = AXLE_Z - 0.75 * rb;
+  const horn = new THREE.Shape();
+  horn.moveTo(zb, topY);
+  horn.lineTo(zf, topY);
+  horn.quadraticCurveTo(zf, AXLE_Y + rb * 0.4, AXLE_Z + rb, AXLE_Y);
+  horn.absarc(AXLE_Z, AXLE_Y, rb, 0, -Math.PI, true);
+  horn.quadraticCurveTo(zb, AXLE_Y + rb * 0.6, zb, topY);
+  const HB = 0.0004;
+  const hornGeo = new THREE.ExtrudeGeometry(horn, {
+    depth: FORK_T - 2 * HB, curveSegments: 24, bevelEnabled: true, bevelThickness: HB, bevelSize: HB, bevelOffset: -HB, bevelSegments: 2,
+  });
+  hornGeo.translate(0, 0, HB);
+  hornGeo.rotateY(-Math.PI / 2);
+  const capGeo = new THREE.SphereGeometry(D * 0.14, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2).rotateZ(-Math.PI / 2);
+  const raceR = Math.min(0.42 * D, P.legBottom / 2);
+  const raceGeo = new THREE.CylinderGeometry(raceR * 0.85, raceR, SWIVEL_H, 32);
+  const axleGeo = new THREE.CylinderGeometry(D * 0.06, D * 0.06, 2 * (forkX + FORK_T), 20).rotateZ(Math.PI / 2);
+  const washerGeo = new THREE.CylinderGeometry(D * 0.13, D * 0.13, FORK_GAP, 28).rotateZ(Math.PI / 2);
+  const spacerGeo = new THREE.CylinderGeometry(D * 0.1, D * 0.1, GROOVE, 24).rotateZ(Math.PI / 2);
+  const part = (geo, parent, x, y, z, flipX = false) => {
+    const m = new THREE.Mesh(geo, mat.brassSmooth); m.position.set(x, y, z);
+    if (flipX) m.scale.x = -1;
+    m.castShadow = m.receiveShadow = true; parent.add(m); return m;
+  };
+  for (const l of legs) {
+    const c = new THREE.Group(); c.name = 'caster'; c.position.set(l.x, 0, l.z); cabinet.add(c);
+    for (const s of [-1, 1]) {
+      part(wheelGeo, c, s * (GROOVE / 2 + wheelW / 2), AXLE_Y, AXLE_Z);
+      part(hornGeo, c, s > 0 ? forkX + FORK_T : -forkX, 0, 0);
+      part(capGeo, c, s * (forkX + FORK_T), AXLE_Y, AXLE_Z, s < 0);
+      part(washerGeo, c, s * (forkX - FORK_GAP / 2), AXLE_Y, AXLE_Z);
+    }
+    part(axleGeo, c, 0, AXLE_Y, AXLE_Z);
+    part(spacerGeo, c, 0, AXLE_Y, AXLE_Z);
+    box('caster-bridge', mat.brassSmooth, [-forkX - FORK_T, topY, zb], [forkX + FORK_T, swivelY, zf], c);
+    part(raceGeo, c, 0, swivelY + SWIVEL_H / 2, 0);
+    box('caster-plate', mat.brassSmooth, [-P.legBottom / 2, plateY, -P.legBottom / 2], [P.legBottom / 2, plateY + PLATE_T, P.legBottom / 2], c);
+  }
+
+  // ---------- Lyre and pedals ----------
+  // A traditional grand-piano lyre: a pedal box near the floor, two arms bowing outwards up to
+  // the keybed, and two braces running back up to the case bottom.
+  const lyre = new THREE.Group(); lyre.name = 'lyre'; piano.add(lyre);
+  const BOX_FRONT = FRONT - P.lyreSetback, BOX_BACK = BOX_FRONT - P.lyreBoxDepth;
+  const BOX_Y0 = P.lyreBoxLift, BOX_Y1 = BOX_Y0 + P.lyreBoxHeight;
+  box('pedal-box', mat.wood, [-P.lyreBoxWidth / 2, BOX_Y0, BOX_BACK], [P.lyreBoxWidth / 2, BOX_Y1, BOX_FRONT], lyre);
+  const TOP_BLOCK = 0.03;                  // the block under the keybed the arms meet
+  box('lyre-top', mat.wood, [-P.lyreTopWidth / 2 - 0.01, KB_BOTTOM - TOP_BLOCK, BOX_BACK + P.lyreBoxDepth / 2 - P.lyreArmDepth / 2 - 0.01],
+      [P.lyreTopWidth / 2 + 0.01, KB_BOTTOM, BOX_BACK + P.lyreBoxDepth / 2 + P.lyreArmDepth / 2 + 0.01], lyre);
+  const ARM_W = P.lyreArmWidth, armY0 = BOX_Y1, armY1 = KB_BOTTOM - TOP_BLOCK;
+  const xBottom = P.lyreBoxWidth / 2 - ARM_W / 2 - 0.015, xTop = P.lyreTopWidth / 2 - ARM_W / 2;
+  for (const s of [-1, 1]) {
+    // Front view: a curved band, its centre line bowing outwards between the box and the top.
+    const N = 32, outerEdge = [], innerEdge = [];
+    for (let k = 0; k <= N; k++) {
+      const t = k / N, y = armY0 + (armY1 - armY0) * t;
+      const xc = s * (xBottom + (xTop - xBottom) * t + P.lyreBulge * Math.sin(Math.PI * t));
+      outerEdge.push(new THREE.Vector2(xc + s * ARM_W / 2, y));
+      innerEdge.push(new THREE.Vector2(xc - s * ARM_W / 2, y));
+    }
+    const shape = new THREE.Shape(outerEdge.concat(innerEdge.reverse()));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: P.lyreArmDepth, bevelEnabled: false });
+    geo.translate(0, 0, BOX_BACK + P.lyreBoxDepth / 2 - P.lyreArmDepth / 2);
+    const m = new THREE.Mesh(geo, mat.wood); m.name = `lyre-arm-${s < 0 ? 'left' : 'right'}`;
+    m.castShadow = m.receiveShadow = true;
+    lyre.add(m);
+  }
+  for (const s of [-1, 1]) {
+    const x = s * (P.lyreBoxWidth / 2 - 0.04);
+    rod('lyre-brace', mat.wood, 0.008, [x, BOX_Y1 - 0.01, BOX_BACK + 0.01], [x, KB_BOTTOM, BOX_BACK - P.braceReach], lyre);
+  }
+  // The pedals come out of a dark slot in the box's front.
+  const pedals = new THREE.Group(); pedals.name = 'pedals'; piano.add(pedals);
+  const pedalGeo = pedalGeometry(P);
+  ['soft', 'middle', 'sustain'].forEach((n, i) => {
+    const pedal = new THREE.Group(); pedal.name = `pedal-${n}`;
+    pedal.position.set((i - 1) * P.pedalSpacing, P.pedalHeight, BOX_FRONT - P.pedalSetback);
+    pedal.rotation.x = -P.pedalTilt;
+    pedals.add(pedal);
+    const m = new THREE.Mesh(pedalGeo, mat.brass);
+    m.rotation.x = -Math.PI / 2;
+    m.castShadow = true;
+    pedal.add(m);
+  });
+  const SLOT_Y0 = P.pedalHeight - SLOT_GAP;
+  box('pedal-slot', mat.rubber, [-P.pedalSlotWidth / 2, SLOT_Y0, BOX_FRONT - 0.002],
+      [P.pedalSlotWidth / 2, SLOT_Y0 + P.pedalSlotHeight, BOX_FRONT + 0.001], pedals);
+
+  // ---------- Gear (rough placeholder sizes, check real specs before building) ----------
+  const gear = new THREE.Group(); gear.name = 'gear'; piano.add(gear);
+  // Speakers: on the case bottom behind the keyboard, each over its opening, firing down.
+  for (const s of SPK) {
+    box(s.name, mat.speaker, [s.x0, s.y0 + 0.001, s.z0], [s.x1, s.y1, s.z1], gear);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(P.wooferDiameter / 2, P.wooferDiameter / 2, 0.01, 32), mat.cone);
+    cone.position.set((s.x0 + s.x1) / 2, SHELF_TOP - 0.004, (s.z0 + s.z1) / 2);
+    gear.add(cone);
+  }
+
+  // Keyboard controller on the keybed: body + 88 keys. Its back slides under the nameboard.
+  const KEYS_W = P.keyRangeWidth;
+  const WHITE_LEN = P.whiteKeyLength, WHITE_H = P.whiteKeyHeight;
+  const BLACK_LEN = P.blackKeyLength, BLACK_H = P.blackKeyRise;
+  const CTRL_W = P.controllerWidth;
+  const CTRL_TOP = KEY_Y + P.controllerBackRise;
+  const LIP_TOP = KEY_Y - WHITE_H - 0.004;
+  const ctrlBackZ = KEY_FRONT + 0.005 - P.controllerDepth;
+  const controller = new THREE.Group(); controller.name = 'controller'; gear.add(controller);
+  box('controller-base', mat.controller, [-CTRL_W/2, SHELF_TOP, ctrlBackZ], [CTRL_W/2, LIP_TOP, KEY_FRONT + 0.005], controller);
+  box('controller-back', mat.controller, [-CTRL_W/2, LIP_TOP, ctrlBackZ], [CTRL_W/2, CTRL_TOP, KEY_FRONT - WHITE_LEN], controller);
+  box('controller-cheek-l', mat.controller, [-CTRL_W/2, LIP_TOP, KEY_FRONT - WHITE_LEN], [-KEYS_W/2, CTRL_TOP, KEY_FRONT + 0.005], controller);
+  box('controller-cheek-r', mat.controller, [KEYS_W/2, LIP_TOP, KEY_FRONT - WHITE_LEN], [CTRL_W/2, CTRL_TOP, KEY_FRONT + 0.005], controller);
+  const keys = new Map();
+  const ww = KEYS_W / 52;
+  const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12);
+  const whiteGeo = roundedBox(ww * 0.94, WHITE_H, WHITE_LEN, 0.0015);
+  const blackGeo = roundedBox(ww * 0.55, WHITE_H, BLACK_LEN, 0.002);
+  let whiteIndex = 0;
+  for (let midi = 21; midi <= 108; midi++) {
+    let mesh;
+    if (!isBlack(midi)) {
+      mesh = new THREE.Mesh(whiteGeo, mat.whiteKey);
+      mesh.position.set(-KEYS_W/2 + ww * (whiteIndex + 0.5), KEY_Y - WHITE_H/2, KEY_FRONT - WHITE_LEN/2);
+      whiteIndex++;
+    } else {
+      mesh = new THREE.Mesh(blackGeo, mat.blackKey);
+      mesh.position.set(-KEYS_W/2 + ww * whiteIndex, KEY_Y - WHITE_H/2 + BLACK_H, KEY_FRONT - WHITE_LEN + BLACK_LEN/2);
+    }
+    mesh.name = `key-${midi}`;
+    mesh.userData.midi = midi;
+    mesh.castShadow = mesh.receiveShadow = true;
+    controller.add(mesh);
+    keys.set(midi, mesh);
+  }
+
+  // PC on its long edge against the back; the amp and the interface lie in front of it.
+  const back = BACK + T;
+  const items = [
+    { name: 'pc', label: 'PC', material: mat.pc, x0: P.pcLeft, w: P.pcWidth, h: P.pcHeight, d: P.pcDepth, gap: P.pcBackGap },
+    { name: 'fosi-amp', label: 'Amp', material: mat.amp, x0: P.ampLeft, w: P.ampWidth, h: P.ampHeight, d: P.ampDepth, gap: P.ampBack },
+    { name: 'scarlett', label: 'Interface', material: mat.scarlett, x0: P.interfaceLeft, w: P.interfaceWidth, h: P.interfaceHeight, d: P.interfaceDepth, gap: P.interfaceBack },
+  ].map(g => ({ name: g.name, label: g.label, x0: g.x0, x1: g.x0 + g.w, z0: back + g.gap, z1: back + g.gap + g.d,
+                y0: SHELF_TOP, y1: SHELF_TOP + g.h, material: g.material }));
+  for (const g of items) box(g.name, g.material, [g.x0, g.y0, g.z0], [g.x1, g.y1, g.z1], gear);
+  const gearRects = [...SPK.map((s, i) => ({ ...s, label: i ? 'Right speaker' : 'Left speaker' })), ...items];
+
+  return {
+    piano, keys, gear, pedals, phone, tablet, music,
+    m: {
+      W2, T, BACK, KEY_Y, SHELF_TOP, KB_BOTTOM, RIM_TOP, KEY_FRONT, KEY_BACK, NB_FRONT, NB_BACK, NB_BOTTOM,
+      DESK_Y, DESK_Z, LID_FRONT, LF_BACK, CTRL_W, CTRL_TOP, ctrlBackZ, CHEEK, outer, inner, legs, CASTER_H,
+      gearRects, L, BOX_FRONT, BOX_Y0, BOX_Y1, Z_BEND, TAIL_R, XR,
+    },
+  };
+}
+
+// The case outline in plan (top view), as points [x, z], from the front of the bass side back
+// along the spine, across the back, round the back corner and along the bent side to its front.
+// off > 0 offsets it inwards (the rim's inside), off < 0 outwards (the lid's overhang).
+function caseOutline(P, { W2, BACK, Z_BEND, XR, TAIL_R }, off, frontZ) {
+  const pts = [[-W2 + off, frontZ], [-W2 + off, BACK + off]];
+  const cx = XR - TAIL_R, cz = BACK + TAIL_R, r = Math.max(0.001, TAIL_R - off);
+  for (let k = 0; k <= 16; k++) { const a = -Math.PI / 2 + Math.PI / 2 * k / 16; pts.push([cx + r * Math.cos(a), cz + r * Math.sin(a)]); }
+  // The bent side: an S-curve from the back corner forward to the straight part, leaving and
+  // arriving straight along the case.
+  const len = Z_BEND - cz;
+  if (len > 0.005) {
+    const p0 = [XR, cz], p1 = [XR, cz + P.bentCurve * len], p2 = [W2, Z_BEND - P.bentCurve * len], p3 = [W2, Z_BEND];
+    for (let k = 1; k <= 40; k++) {
+      const t = k / 40, u = 1 - t;
+      const bx = u ** 3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t ** 3 * p3[0];
+      const bz = u ** 3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t ** 3 * p3[1];
+      const dx = 3 * u * u * (p1[0] - p0[0]) + 6 * u * t * (p2[0] - p1[0]) + 3 * t * t * (p3[0] - p2[0]);
+      const dz = 3 * u * u * (p1[1] - p0[1]) + 6 * u * t * (p2[1] - p1[1]) + 3 * t * t * (p3[1] - p2[1]);
+      const l = Math.hypot(dx, dz) || 1;
+      pts.push([bx - dz / l * off, bz + dx / l * off]); // inwards is to the left of the direction of travel
+    }
+  }
+  pts.push([W2 - off, frontZ]);
+  return pts;
+}
+// Keeps the part of a polygon on one side of a line z = zc: below it (z <= zc) or above it.
+function clipZ(poly, zc, keepBelow) {
+  const inside = p => keepBelow ? p[1] <= zc : p[1] >= zc;
+  const out = [];
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    if (inside(a)) out.push(a);
+    if (inside(a) !== inside(b)) { const t = (zc - a[1]) / (b[1] - a[1]); out.push([a[0] + (b[0] - a[0]) * t, zc]); }
+  }
+  return out;
+}
+// The polygon's extent across (x) along the line z.
+function xRangeAt(poly, z) {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    if ((a[1] - z) * (b[1] - z) > 0 || a[1] === b[1]) continue;
+    const x = a[0] + (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]);
+    lo = Math.min(lo, x); hi = Math.max(hi, x);
+  }
+  return [lo, hi];
+}
+// How far a point is inside a polygon (negative: outside).
+function insideBy(poly, [x, z]) {
+  let inside = false, d = Infinity;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i], [xj, zj] = poly[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+    const ex = xj - xi, ez = zj - zi, t = THREE.MathUtils.clamp(((x - xi) * ex + (z - zi) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+    d = Math.min(d, Math.hypot(x - xi - t * ex, z - zi - t * ez));
+  }
+  return inside ? d : -d;
+}
+// How far a rectangle (in plan) is inside a polygon: the worst point along its edges.
+function rectInsideBy(poly, { x0, x1, z0, z1 }) {
+  let m = Infinity;
+  for (let k = 0; k <= 20; k++) {
+    const t = k / 20, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t;
+    m = Math.min(m, insideBy(poly, [x, z0]), insideBy(poly, [x, z1]), insideBy(poly, [x0, z]), insideBy(poly, [x1, z]));
+  }
+  return m;
+}
+// The polygon's area centroid.
+function centroid(poly) {
+  let a = 0, cx = 0, cz = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const [x0, z0] = poly[i], [x1, z1] = poly[(i + 1) % poly.length], c = x0 * z1 - x1 * z0;
+    a += c; cx += (x0 + x1) * c; cz += (z0 + z1) * c;
+  }
+  return [cx / (3 * a), cz / (3 * a)];
+}
+// Helper: a flat part cut from a plan outline [x, z] (with optional holes), from height y0 to y1,
+// with a light arris on its edges.
+function slab(name, material, pts, y0, y1, parent, holes = []) {
+  const v = ([x, z]) => new THREE.Vector2(x, -z);
+  const s = new THREE.Shape(pts.map(v));
+  for (const h of holes) s.holes.push(new THREE.Path(h.map(v)));
+  const BEV = Math.min(ARRIS, (y1 - y0) * 0.3);
+  const geo = new THREE.ExtrudeGeometry(s, {
+    depth: y1 - y0 - 2 * BEV, curveSegments: 1, bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelOffset: -BEV, bevelSegments: 1,
+  });
+  geo.translate(0, 0, BEV);
+  geo.rotateX(-Math.PI / 2);               // shape y -> world -z, extrusion -> world y
+  geo.translate(0, y0, 0);
+  const m = new THREE.Mesh(geo, material);
+  m.name = name; m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+// Helper: a round rod from point a to point b.
+function rod(name, material, r, a, b, parent) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, A.distanceTo(B), 16), material);
+  m.position.copy(A).add(B).multiplyScalar(0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+  m.name = name; m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// ---------- Report: derived dimensions and design checks ----------
+// Derived values follow from the parameters, so they have no sliders. Checks turn the design
+// rules into numbers: each shows a margin (positive = fine) and turns red when it fails.
+function measure(P, m) {
+  const cm = v => v * 100;
+  const g = m.gearRects;
+  // Gaps between gear items in plan: the larger of the x and z gaps (either keeps them apart).
+  const gaps = [];
+  for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) {
+    const a = g[i], b = g[j];
+    gaps.push(Math.max(Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1), Math.max(a.z0, b.z0) - Math.min(a.z1, b.z1)));
+  }
+  // Under the desk ledge the ceiling is lower than under the lid.
+  const ceiling = it => it.z1 > m.LF_BACK ? m.DESK_Y - P.deskLedgeThickness : m.RIM_TOP;
+  // The music desk's back face, where it passes the height of the lid: it mustn't reach the
+  // lid's front board below that.
+  const s = P.deskSlant, t = P.deskThickness;
+  const hAtRim = THREE.MathUtils.clamp((m.RIM_TOP - m.DESK_Y + t * Math.sin(s)) / Math.cos(s), 0, P.deskHeight);
+  const deskBackAtRim = m.DESK_Z - hAtRim * Math.sin(s) - t * Math.cos(s);
+  // Three legs: the case's centre (in plan) should sit well inside the triangle they make.
+  const [c0, c1, c2] = m.legs.map(l => [l.x, l.z]);
+  const footprint = m.outer.concat([[m.W2, FRONT], [-m.W2, FRONT]]); // the rim plus the cheeks and keybed
+  const centre = centroid(footprint);
+  const triMargin = insideBy([c0, c1, c2], centre);
+  const leverOuter = P.pedalSpacing + pedalHalfWidth(P, P.pedalSetback);
+
+  const derived = [
+    ['Overall height (to the top of the lid)', cm(m.RIM_TOP + P.lidThickness)],
+    ['Footprint from the wall', cm(P.totalDepth + P.wallGap)],
+    ['Knee room under the keybed', cm(m.KB_BOTTOM)],
+    ['Space between the cheek blocks', cm(2 * (m.W2 - m.CHEEK))],
+    ['Case depth behind the keyboard (inside)', cm(m.ctrlBackZ - (m.BACK + m.T))],
+    ['Inside height (case bottom to lid)', cm(m.RIM_TOP - m.SHELF_TOP)],
+    ['Lid depth (front to back)', cm(m.LID_FRONT + P.lidOverhangFront - (m.BACK - P.lidOverhang))],
+    ['Width of the straight back', cm(m.XR - m.TAIL_R + m.W2)],
+    ['Bent side length (curved part)', cm(m.Z_BEND - (m.BACK + m.TAIL_R))],
+    ['Desk ledge height above the key tops', cm(m.DESK_Y - m.KEY_Y)],
+    ['Lid above the desk ledge', cm(m.RIM_TOP - m.DESK_Y)],
+    ['Leg length (caster to keybed)', cm(m.KB_BOTTOM - m.CASTER_H)],
+  ];
+  // [label, margin (cm), minimum wanted (cm)]
+  const checks = [
+    ['Keyboard fits between the cheek blocks (each side)', cm(m.W2 - m.CHEEK - m.CTRL_W / 2), 1],
+    ['Nameboard clears the black keys', cm(m.NB_BOTTOM - (m.KEY_Y + P.blackKeyRise)), 0.5],
+    ['Keyboard back slides under the nameboard', cm(m.NB_BOTTOM - m.CTRL_TOP), 0.5],
+    // The keyboard's body runs on behind the nameboard, inside the rim.
+    ['Keyboard fits inside the rim', cm(rectInsideBy(caseOutline(P, m.L, m.T, FRONT), { x0: -m.CTRL_W / 2, x1: m.CTRL_W / 2, z0: m.ctrlBackZ, z1: m.NB_FRONT })), 0.5],
+    ['Keyboard back clears the gear', cm(m.ctrlBackZ - Math.max(...g.map(it => it.z1))), 1],
+    ['Gear fits inside the rim', cm(Math.min(...g.map(it => rectInsideBy(m.inner, it)))), 0.5],
+    ['Gear doesn\'t overlap', cm(Math.min(...gaps)), 0.5],
+    ['Gear fits under the lid and desk ledge', cm(Math.min(...g.map(it => ceiling(it) - it.y1))), 1],
+    ['Music desk clears the lid\'s front board', cm(deskBackAtRim - m.LID_FRONT), 1],
+    ['Tablet fits the music desk (height)', cm(P.deskHeight - P.deskLipHeight - P.tabletHeight), 0],
+    ['The bent side has room to curve', cm(m.Z_BEND - (m.BACK + m.TAIL_R)), 10],
+    ['Stands steady: centre inside the three legs', cm(triMargin), 10],
+    ['Legs stand under the case', cm(Math.min(...m.legs.map(l => insideBy(footprint, [l.x, l.z]) - P.legTop / 2))), 0],
+    ['Knee room under the keybed', cm(m.KB_BOTTOM), 60],
+    ['Pedals come out of the pedal box', cm(Math.min(P.pedalHeight - SLOT_GAP - m.BOX_Y0, m.BOX_Y1 - (P.pedalHeight - SLOT_GAP + P.pedalSlotHeight))), 0.5],
+    ['Pedal slot fits the box', cm((P.lyreBoxWidth - P.pedalSlotWidth) / 2), 1],
+    ['Pedal levers fit the slot (width)', cm(P.pedalSlotWidth / 2 - leverOuter), 0],
+    ['Pedal levers fit the slot (height)', cm(P.pedalSlotHeight - SLOT_GAP - P.pedalThickness - P.pedalCrown), 0],
+  ];
+  return { derived, checks };
+}
+
+// The report: the derived dimensions and the checks, each in its own section of the left panel.
+// The checks' heading counts the failures, so they show even with the section folded.
+const fmt = v => `${v.toFixed(1)} cm`;
+function renderReport({ derived, checks }) {
+  const rows = (list, f) => list.map(f).join('');
+  const ok = ([, v, min]) => v >= min - 1e-9;
+  document.getElementById('derived').innerHTML = rows(derived, ([l, v]) => `<tr><td>${l}</td><td class="v">${fmt(v)}</td></tr>`);
+  document.getElementById('checks').innerHTML = rows(checks, c => {
+    const [l, v, min] = c;
+    return `<tr class="${ok(c) ? '' : 'bad'}"><td class="mark">${ok(c) ? '✓' : '✗'}</td><td>${l}</td><td class="v">${fmt(v)}</td><td class="want">≥ ${min} cm</td></tr>`;
+  });
+  const failing = checks.filter(c => !ok(c)).length;
+  document.getElementById('checks-title').innerHTML =
+    `Checks (margin) ${failing ? `<span class="bad">· ${failing} failing</span>` : '<span class="ok">· all pass</span>'}`;
+}
+// Which sections are open is kept in the browser across reloads.
+const SECTIONS_KEY = 'piano-grand-sections';
+const sections = [...document.querySelectorAll('#ui details')];
+try {
+  const open = JSON.parse(localStorage.getItem(SECTIONS_KEY)) ?? {};
+  for (const d of sections) if (typeof open[d.id] === 'boolean') d.open = open[d.id];
+} catch { /* nothing saved: all open */ }
+for (const d of sections) d.addEventListener('toggle', () =>
+  localStorage.setItem(SECTIONS_KEY, JSON.stringify(Object.fromEntries(sections.map(e => [e.id, e.open])))));
+
+// ---------- Build, and rebuild when a slider moves ----------
+let current = null;
+function rebuild() {
+  if (current) {
+    scene.remove(current.piano);
+    current.piano.traverse(o => o.geometry?.dispose());
+  }
+  const P = toModelUnits(params);
+  current = build(P);
+  // Map each geometry once: the three pedals share one.
+  let seed = 1;
+  const mapped = new Set();
+  current.piano.traverse(o => {
+    const tile = o.isMesh && UV_TILE.get(o.material);
+    if (!tile || mapped.has(o.geometry) || o.geometry.userData.ownUV) return;
+    mapped.add(o.geometry);
+    (o.userData.profileUV ? profileUV : boxUV)(o.geometry, tile, seed++);
+  });
+  scene.add(current.piano);
+  applyShelf(shelfSel.value);
+  ptChanged();
+  const report = measure(P, current.m);
+  renderReport(report);
+  window.piano = { ...window.piano, ...current, params, report };
+}
+// Slider drags fire many changes; rebuild at most once per frame.
+let dirty = false;
+function requestRebuild() { dirty = true; }
+
+// ---------- Toggles ----------
+const shelfSel = document.getElementById('shelf');
+function applyShelf(v) {
+  if (!current) return;
+  current.phone.visible = v === 'phone'; current.tablet.visible = v === 'tablet'; current.music.visible = v === 'music';
+}
+shelfSel.addEventListener('change', () => { applyShelf(shelfSel.value); ptChanged(); });
+
+const xray = document.getElementById('xray');
+xray.addEventListener('change', () => {
+  for (const m of Object.values(skin)) { m.opacity = xray.checked ? 0.12 : 1; m.depthWrite = !xray.checked; }
+  ptChanged();
+});
+// Finish: sets the cabinet wood, inner wood and grille fabric together.
+// Colours multiply the textures (white shows the texture as photographed). The fabric photo is dark,
+// so its tint is given in linear RGB and may go above 1.
+// The wood scans are raw, unfinished veneer, so the wood colour darkens them the way oil and
+// lacquer darken real wood.
+const FINISHES = {
+  // Satin American walnut veneer under a softer clear coat.
+  walnut: { grain: TEX.walnut, wood: 0x7a675e, woodRough: 0.8, coat: 0.6, coatRough: 0.15, woodDark: 0x4e413b, fabric: [1.5, 0.98, 0.61] },
+  // Pale silver oak under a matt clear coat, with a light grey-beige fabric.
+  oak:    { grain: TEX.oak, wood: 0xf2ece6, woodRough: 0.85, coat: 0.4, coatRough: 0.3, woodDark: 0xb5aba2, fabric: [2.4, 2.2, 1.9] },
+  // Polished ebony: no visible grain, a full mirror-like clear coat over a slightly soft black base.
+  black:  { grain: false, wood: 0x0b0b0c, woodRough: 0.35, coat: 1.0, coatRough: 0.04, woodDark: 0x060606, fabric: [0.12, 0.12, 0.125] },
+};
+// grain: the wood's texture set, or false for a plain lacquer with no grain.
+function setWoodMaps(m, grain) {
+  m.map = grain ? grain.map : null;
+  m.normalMap = grain ? grain.normalMap : null;
+  m.roughnessMap = grain ? grain.roughnessMap : null;
+  m.needsUpdate = true;
+}
+function applyFinish(name) {
+  const f = FINISHES[name];
+  for (const m of [mat.wood, skin.wood]) {
+    setWoodMaps(m, f.grain);
+    m.color.setHex(f.wood); m.roughness = f.woodRough;
+    m.clearcoat = f.coat; m.clearcoatRoughness = f.coatRough;
+  }
+  setWoodMaps(mat.woodDark, f.grain);
+  mat.woodDark.color.setHex(f.woodDark);
+  skin.fabric.color.setRGB(...f.fabric);
+  ptChanged();
+}
+const finishSel = document.getElementById('finish');
+finishSel.addEventListener('change', () => applyFinish(finishSel.value));
+applyFinish(finishSel.value);
+
+const wallBox = document.getElementById('wall');
+wallBox.addEventListener('change', () => { wall.visible = wallBox.checked; ptChanged(); });
+
+// The panel's settings are kept in the browser across reloads, including the frame size and the still's sample count
+// and denoising. (Not the path-traced still itself: switching it on loads and compiles a lot, which
+// shouldn't start by surprise on a reload.)
+const PANEL_KEY = 'piano-grand-panel';
+const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel, frame: frameSel,
+  ptSamples: document.getElementById('ptsamples'), ptDenoise: document.getElementById('ptdenoise') };
+try {
+  const saved = JSON.parse(localStorage.getItem(PANEL_KEY)) ?? {};
+  for (const [k, el] of Object.entries(panelControls)) {
+    const v = saved[k];
+    if (el.type === 'checkbox' ? typeof v !== 'boolean' : ![...el.options].some(o => o.value === v)) continue;
+    if (el.type === 'checkbox') el.checked = v; else el.value = v;
+    el.dispatchEvent(new Event('change'));
+  }
+} catch { /* nothing saved, or unreadable: keep the page's defaults */ }
+for (const el of Object.values(panelControls)) el.addEventListener('change', () => {
+  const values = Object.fromEntries(Object.entries(panelControls).map(([k, e]) => [k, e.type === 'checkbox' ? e.checked : e.value]));
+  localStorage.setItem(PANEL_KEY, JSON.stringify(values));
+});
+
+// ---------- Path-traced still ----------
+// Off: the normal real-time view. On: three-gpu-pathtracer's WebGPU path tracer renders the same
+// scene on its own canvas, sample by sample (soft shadows, true reflections, light bouncing
+// between surfaces), up to the chosen sample count. Orbiting or changing anything starts it over.
+// With denoising on, it works like Blender's viewport denoising: Open Image Denoise, guided by
+// albedo and normal passes the tracer gathers, cleans the image at 4, 8, 16 ... samples, up to
+// the chosen count. The tracer's canvas stays hidden: the real-time view shows until the first
+// denoised frame is ready, and each one after is swapped in whole (a plain 2D copy on top), so
+// the picture only ever gets sharper, never grainy or half-denoised.
+// The WebGPU modules and the denoiser's weights load only when the still is first switched on.
+const PT_SETTLE_MS = 250;
+// OIDN weights for HDR colour with albedo and normal (Apache 2.0, from the oidn-webgpu repository).
+const OIDN_WEIGHTS = 'https://cdn.jsdelivr.net/gh/pissang/oidn-webgpu@v0.6.1/weights/rt_hdr_alb_nrm.tza';
+const ptBox = document.getElementById('pathtrace');
+const ptBar = document.getElementById('ptbar');
+const ptStatus = document.getElementById('ptstatus');
+const ptShown = document.getElementById('ptshown');
+const ptSave = document.getElementById('ptsave');
+const ptSamples = document.getElementById('ptsamples');
+const ptDenoise = document.getElementById('ptdenoise');
+// The tracer's latest progress event: stage, fraction done, and samples per pixel (the minimum).
+const ptStage = { stage: '', progress: null, samples: 0 };
+// The denoising schedule: the sample count the tracer is working towards, the count of the
+// denoised frame on show (0: none), and a raise queued by the last round's completion.
+const sched = { target: 0, shown: 0, next: 0 };
+const ptSnap = document.createElement('canvas');
+ptSnap.id = 'ptsnap';
+ptSnap.hidden = true;
+
+const ptMax = () => Number(ptSamples.value);
+const denoising = () => ptDenoise.checked;
+// Denoised frames are swapped in whole: the tracer's own canvas, where the noisy samples and the
+// denoiser's tile-by-tile progress appear, stays hidden. Unless the denoiser failed to start.
+const holding = () => denoising() && !pt.denoiseFailed;
+// Starts the schedule over (after a reset of the render): the first round is 4 samples when
+// denoising, otherwise the render goes straight to the chosen count.
+function restartSchedule() {
+  sched.target = holding() ? Math.min(4, ptMax()) : ptMax();
+  sched.shown = 0; sched.next = 0; sched.startedAt = performance.now(); sched.doneAt = 0; sched.shownAt = 0;
+  ptSnap.hidden = true;
+  ptStage.stage = ''; ptStage.samples = 0;
+  if (pt.tracer) pt.tracer.maxSamples = sched.target;
+}
+// A round finished: its frame is on the canvas now, denoised if denoising is on.
+function onRoundComplete() {
+  if (holding()) {
+    // Hold this frame while the next batch renders (the canvas is drawn, so it can be copied now).
+    const src = pt.gpu.domElement;
+    if (ptSnap.width !== src.width || ptSnap.height !== src.height) { ptSnap.width = src.width; ptSnap.height = src.height; }
+    ptSnap.getContext('2d').drawImage(src, 0, 0);
+    ptSnap.hidden = false;
+    sched.shown = sched.target; sched.shownAt = performance.now();
+  }
+  if (sched.target < ptMax()) { sched.next = Math.min(sched.target * 2, ptMax()); ptStage.stage = ''; }
+  else { ptStage.stage = 'complete'; sched.doneAt = performance.now(); }
+}
+
+async function startPathTracer() {
+  if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('No WebGPU adapter');
+  const [{ WebGPURenderer, ACESFilmicToneMapping }, { WebGPUPathTracer, OIDNDenoiser }, { initUNetFromURL }] =
+    await Promise.all([import('three/webgpu'), import('three-gpu-pathtracer/webgpu'), import('oidn-webgpu')]);
+  const r = new WebGPURenderer({ antialias: false });
+  await r.init();
+  r.setPixelRatio(window.devicePixelRatio);
+  r.setSize(innerWidth, innerHeight);
+  r.toneMapping = ACESFilmicToneMapping;
+  r.toneMappingExposure = renderer.toneMappingExposure;
+  r.domElement.id = 'ptcanvas';
+  r.domElement.hidden = true;
+  // Above the real-time canvas, below the panels; the held denoised frame goes on top of it.
+  renderer.domElement.after(r.domElement, ptSnap);
+  const t = new WebGPUPathTracer(r);
+  t.maxBounces = 6;
+  t.filterGlossyFactor = 0.5;
+  t.renderDelay = 0;
+  t.fadeDuration = 0;
+  t.asyncCompile = true; // compile without freezing the page; the real-time view shows meanwhile
+  t.addEventListener('progress', e => {
+    if (ptStage.stage === 'complete') return;
+    ptStage.stage = e.stage; ptStage.progress = e.progress;
+    if (e.samples) ptStage.samples = e.samples.min;
+  });
+  t.addEventListener('complete', onRoundComplete);
+  pt.denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: OIDN_WEIGHTS });
+  pt.denoiser.addEventListener('error', e => {
+    console.error(e.error);
+    pt.denoiseFailed = true;
+    restartSchedule(); pt.tracer?.reset();
+    toast('The denoiser failed to start, so the still stays noisy.', 6000);
+  });
+  if (denoising()) t.setDenoiser(pt.denoiser);
+  pt.gpu = r; pt.tracer = t;
+  placeCanvases();
+  restartSchedule();
+  window.piano.pt = pt;
+}
+// The switch stays hidden unless the browser has a WebGPU adapter, since the still can't run without one.
+(async () => {
+  try { if (navigator.gpu && await navigator.gpu.requestAdapter()) document.getElementById('sec-pt').hidden = false; }
+  catch (err) { console.warn('WebGPU check failed', err); }
+})();
+ptBox.addEventListener('change', async () => {
+  pt.on = ptBox.checked;
+  ptBar.hidden = !pt.on;
+  lockView(pt.on);
+  if (!pt.on && pt.gpu) pt.gpu.domElement.hidden = ptSnap.hidden = true;
+  ptChanged();
+  if (!pt.on || pt.tracer || pt.starting) return;
+  pt.starting = true;
+  try {
+    await startPathTracer();
+  } catch (err) {
+    console.error(err);
+    toast('The path-traced still failed to start.', 6000);
+    ptBox.checked = pt.on = false; ptBar.hidden = true; lockView(false);
+  }
+  pt.starting = false;
+  ptChanged();
+});
+// A new sample count or denoising setting starts the render over.
+ptSamples.addEventListener('change', () => { if (pt.tracer) { restartSchedule(); pt.tracer.reset(); } });
+ptDenoise.addEventListener('change', () => {
+  if (!pt.tracer) return;
+  pt.tracer.setDenoiser(denoising() ? pt.denoiser : null); // restarts the render
+  restartSchedule();
+});
+// Each frame while the still is on: hands changes to the tracer, renders, and shows its progress.
+function drawPathTraced(moved) {
+  const t = pt.tracer;
+  // Rebuilding the tracer's scene (BVH, textures) is slow, so while a slider is still moving
+  // the real-time view shows instead, and the rebuild waits until changes settle.
+  const settling = pt.dirty && performance.now() - pt.changedAt < PT_SETTLE_MS;
+  const ready = t && !settling;
+  if (ready) {
+    if (pt.dirty) {
+      pt.dirty = false;
+      restartSchedule();
+      ptStage.stage = 'building';
+      t.setScene(scene, camera);
+    } else if (moved) {
+      restartSchedule();
+      t.updateCamera();
+    } else if (sched.next) {
+      // The last round finished: carry on to the next one (the samples so far are kept).
+      sched.target = sched.next; sched.next = 0;
+      ptStage.stage = '';
+      t.maxSamples = sched.target;
+    }
+    t.renderSample();
+  }
+  // Until the kernels have compiled, the tracer has nothing to show: the real-time view stands in.
+  // When denoising, the last denoised frame shows instead of the tracer's canvas, and the
+  // real-time view stands in until the first one is ready.
+  const showing = ready && !t.compiling;
+  if (!showing) ptSnap.hidden = true;
+  const live = showing && !holding();
+  if (pt.gpu) pt.gpu.domElement.hidden = !live;
+  if (!live && ptSnap.hidden) renderer.render(scene, camera);
+  const max = ptMax(), s = ptStage.stage;
+  const cur = Math.min(max, Math.floor(ptStage.samples));
+  // First line: the samples, always, and the time since this render started (compiling included).
+  // Second line, when denoising: which picture is on screen, and when it arrived.
+  const clock = at => { const sec = Math.floor((at - sched.startedAt) / 1000); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+  const elapsed = t && sched.startedAt ? ` · ${clock(sched.doneAt || performance.now())}` : '';
+  ptStatus.textContent = (
+    !t ? 'Starting…' :
+    settling ? 'Updating…' :
+    t.compiling ? 'Compiling…' :
+    s === 'building' ? 'Building…' :
+    s === 'complete' ? `Done: ${max} samples` :
+    `${cur} / ${max} samples`) + elapsed;
+  ptShown.hidden = !(t && denoising() && showing);
+  ptShown.textContent =
+    pt.denoiseFailed ? 'The denoiser failed: showing the raw samples' :
+    (sched.shown ? `Showing the frame denoised at ${sched.shown} samples (${clock(sched.shownAt)})` : 'Showing the real-time view until the first denoised frame') +
+    (s === 'denoising' ? ` · denoising ${sched.target}…` : '');
+  ptSave.disabled = !(live || !ptSnap.hidden);
+}
+ptSave.addEventListener('click', () => {
+  // The denoised frame on show if there is one; otherwise draw once more and read the canvas in
+  // the same task, before the browser clears it.
+  const useSnap = holding();
+  if (!useSnap) pt.tracer.renderSample();
+  const samples = useSnap ? sched.shown : Math.floor(ptStage.samples);
+  (useSnap ? ptSnap : pt.gpu.domElement).toBlob(blob => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `piano-grand-${samples}spp${useSnap ? '-denoised' : ''}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }, 'image/png');
+});
+
+// ---------- Slider panel ----------
+const toastEl = document.getElementById('toast');
+let toastTimer;
+function toast(text, ms = 1800) {
+  toastEl.textContent = text; toastEl.style.opacity = 1;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.style.opacity = 0; }, ms);
+}
+const round = v => Math.round(v * 1e4) / 1e4;
+const isChanged = k => Math.abs(params[k] - DEFAULTS[k]) > 1e-9;
+function changedValues() {
+  return Object.fromEntries(SCHEMA.map(s => s[1]).filter(isChanged).map(k => [k, round(params[k])]));
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch { window.prompt('Copy these values:', text); return false; }
+}
+
+const gui = new GUI({ title: 'Dimensions' });
+const controllers = new Map();
+function markChanged() {
+  for (const [k, c] of controllers) c.domElement.classList.toggle('changed', isChanged(k));
+}
+function onParamsChanged() { markChanged(); saveParams(); requestRebuild(); }
+
+const actions = {
+  async copyChanged() {
+    const v = changedValues(), n = Object.keys(v).length;
+    if (await copyText(JSON.stringify(v, null, 2))) toast(n ? `Copied ${n} changed value${n > 1 ? 's' : ''}` : 'Nothing changed: copied {}');
+  },
+  async copyAll() {
+    const all = Object.fromEntries(Object.entries(params).map(([k, v]) => [k, round(v)]));
+    if (await copyText(JSON.stringify(all, null, 2))) toast('Copied all values');
+  },
+  async paste() {
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { text = window.prompt('Paste values (JSON):'); }
+    if (!text) return;
+    let values;
+    try { values = JSON.parse(text); } catch { toast('That isn\'t valid JSON'); return; }
+    if (!values || typeof values !== 'object' || Array.isArray(values)) { toast('Expected an object of values'); return; }
+    let n = 0;
+    for (const [k, v] of Object.entries(values)) {
+      const c = cleanValue(k, v);
+      if (c !== undefined) { params[k] = c; n++; }
+    }
+    // Pasted values start from the defaults: anything not in the paste goes back to its default.
+    for (const k of Object.keys(DEFAULTS)) if (!(k in values)) params[k] = DEFAULTS[k];
+    for (const c of controllers.values()) c.updateDisplay();
+    onParamsChanged();
+    toast(`Loaded ${n} value${n === 1 ? '' : 's'}; the rest are defaults`);
+  },
+  reset() {
+    Object.assign(params, DEFAULTS);
+    for (const c of controllers.values()) c.updateDisplay();
+    onParamsChanged();
+    toast('Back to the defaults');
+  },
+};
+const valuesFolder = gui.addFolder('Values');
+valuesFolder.add(actions, 'copyChanged').name('Copy changed values');
+valuesFolder.add(actions, 'copyAll').name('Copy all values');
+valuesFolder.add(actions, 'paste').name('Paste values');
+valuesFolder.add(actions, 'reset').name('Reset to defaults');
+
+const folders = new Map();
+for (const [folder, key, label, , min, max, step, unit] of SCHEMA) {
+  if (!folders.has(folder)) folders.set(folder, gui.addFolder(folder).close());
+  const c = folders.get(folder).add(params, key, min, max, step).name(`${label} (${unit})`);
+  c.onChange(onParamsChanged);
+  // Double-click a slider's name to put that one value back to its default.
+  c.domElement.querySelector('.name').addEventListener('dblclick', () => {
+    params[key] = DEFAULTS[key]; c.updateDisplay(); onParamsChanged();
+  });
+  controllers.set(key, c);
+}
+folders.get('Case').open();
+markChanged();
+
+window.piano = { scene, camera, controls, renderer, sun, mat, applyFinish, gui, DEFAULTS, rebuild };
+rebuild();
+
+// ---------- Loop ----------
+addEventListener('resize', layoutFrame);
+renderer.setAnimationLoop(() => {
+  if (dirty) { dirty = false; rebuild(); }
+  const moved = controls.update();
+  if (pt.on) drawPathTraced(moved);
+  else renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
