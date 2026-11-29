@@ -53,6 +53,12 @@ You need:
   winget install --id LLVM.LLVM --exact
   ```
   LLVM's installer may not add itself to PATH. If `clang-format --version` fails, add `C:\Program Files\LLVM\bin` to your user PATH.
+- **uv**, which runs the Python checks (it fetches the right Python itself):
+
+  ```powershell
+  winget install --id astral-sh.uv --exact
+  ```
+- Optional: **Blender** 5.3 or newer, to open the cabinet models (`npm run blender`). The quality check doesn't need it.
 - Optional: an editor with **clangd**. The repo ships editor-neutral settings: `.clangd` (where the build flags are) and `.editorconfig` (line endings, whitespace). In **VS Code**, open the folder and accept the recommended extensions (clangd, CMake Tools, EditorConfig). Format-on-save is up to you: turn it on in your own settings if you like it, since `npm run check` is what enforces formatting. Visual Studio stays available as a debugger.
 
 Then, in the repository folder, install the web server's and the web UI's packages and the developer tools that come from npm (TypeScript, Vite, Vitest, Playwright, oxlint, oxfmt, and npm-run-all2 for running every part's tasks). Packages' install scripts never run (`.npmrc`):
@@ -69,7 +75,7 @@ Everything runs through npm, from any terminal. The commands set up the Visual S
 |---|---|
 | `npm run build` | Builds the debug preset (configuring first when needed) |
 | `npm test` | Builds, then runs the tests |
-| `npm run format` | Reformats the C++ with clang-format, and the TypeScript with oxfmt |
+| `npm run format` | Reformats the C++ with clang-format, the TypeScript with oxfmt, and the Blender model scripts with ruff |
 | `npm run lint` | Runs clang-tidy on every C++ file, and oxlint on the TypeScript |
 | `npm run check` | The quality gate (below) |
 | `npm start` | Builds, then runs piano-lab: the web server and the audio service, and opens the web UI (see [Playing the piano](#playing-the-piano)) |
@@ -85,7 +91,7 @@ Each one runs every part of the project. To run one part only, add its name: `np
 `build:audio` and `test:audio` take a preset after `--`: `dev` (debug, the default), `release` (optimised) `asan` (the sound engine and its tests under AddressSanitizer, built without JUCE), or, for `build:audio` only, `fuzz` (the fuzz targets). For example `npm run test:audio -- release`. Output goes to `build/<preset>/`.
 
 ### The quality check
-One command runs everything: a type check of the task scripts; for the C++, formatting (checked, never changed), the build and tests, clang-tidy, the AddressSanitizer build and tests, and a 10-second run of each fuzz target; for the web server, the web API and the web UI, formatting, the build, the tests and oxlint. The web UI's end-to-end tests need a sound device, so they run with `npm run acceptance`. It's the same gate for people and AI agents. It requires LLVM 23, so formatting is identical on every machine.
+One command runs everything: a type check of the task scripts; for the C++, formatting (checked, never changed), the build and tests, clang-tidy, the AddressSanitizer build and tests, and a 10-second run of each fuzz target; for the web server, the web API and the web UI, formatting, the build, the tests and oxlint; for the Blender model scripts, formatting, ruff and a strict mypy type check against stubs of Blender's API (Blender itself isn't needed). The web UI's end-to-end tests need a sound device, so they run with `npm run acceptance`. It's the same gate for people and AI agents. It requires LLVM 23, so formatting is identical on every machine.
 ```powershell
 npm run check
 ```

@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { repoRoot, run, runTask, TaskError, userCwd } from './lib/run.ts';
+import { repoRoot, run, runTask, TaskError, userCwd } from '../lib/run.ts';
 
 const MODELS = ['grand'];
 const HEADLESS = new Set(['--report', '--render', '--inspect', '--save']);

@@ -1,0 +1,36 @@
+# The Blender model scripts' checks: type-checking against stubs of Blender's Python API
+# (fake-bpy-module), linting and formatting. Blender itself runs the scripts with its own bundled
+# Python (3.13 in Blender 5.3), so nothing here is installed into Blender: this environment exists
+# only for the checks, run by `npm run check` through uv.
+[project]
+name = "piano-lab-blender-models"
+version = "0.1.0"
+requires-python = "==3.13.*"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    # Stubs from Blender's daily build (there is no 5.3-specific package yet); the headless
+    # runs remain the final word on what 5.3 accepts.
+    "fake-bpy-module==20261031",
+    "mypy==2.4.1",
+    "ruff==0.17.6",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PL"]
+# Geometry code: many arguments, branches and statements, and magic numbers (the model's own
+# dimensions) are the point. RUF012: Blender's classes declare bl_options as plain class sets.
+ignore = ["PLR2004", "PLR0913", "PLR0915", "PLR0912", "PLR0914", "PLR0917", "PLC0415", "RUF012"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+files = ["kit.py", "grand.py", "main.py"]

@@ -66,5 +66,8 @@ desktop.ini
 
 # Python bytecode (the Blender model scripts), and Blender files: a .blend is a proposal, never the design
 __pycache__/
+.venv/
+.mypy_cache/
+.ruff_cache/
 *.blend
 *.blend1
