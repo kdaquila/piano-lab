@@ -4,22 +4,76 @@
 <meta charset="utf-8" />
 <title>Piano cabinet concept (three.js)</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #c9ccd1; overflow: hidden; font-family: system-ui, sans-serif; }
-  #ui { position: fixed; left: 12px; top: 10px; background: rgba(255,255,255,.75); padding: 8px 12px; border-radius: 6px; font-size: 13px; color: #222; }
-  #ui label { display: block; margin: 2px 0; cursor: pointer; }
-  #report { position: fixed; left: 12px; top: 176px; max-height: calc(100% - 218px); overflow: auto; background: rgba(255,255,255,.75); padding: 6px 12px 8px; border-radius: 6px; font-size: 12px; color: #222; }
-  #report h4 { margin: 6px 0 2px; font-size: 12px; }
-  #report table { border-collapse: collapse; }
-  #report td { padding: 1px 0; }
-  #report td.v { text-align: right; padding-left: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #report .bad td { color: #b3121b; font-weight: 600; }
-  #report .want { opacity: .6; padding-left: 8px; white-space: nowrap; }
-  #ptbar { margin-top: 4px; font-variant-numeric: tabular-nums; }
-  #ptbar button { font-size: 12px; margin-left: 6px; }
-  #hint { position: fixed; left: 12px; bottom: 10px; color: #333; font-size: 12px; opacity: .7; }
-  #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  /* A dark theme matching lil-gui's (the Dimensions panel): the same colours, used everywhere. */
+  :root {
+    --bg: #1f1f1f; --title-bg: #111111; --text: #ebebeb; --text-dim: #a6a6a6;
+    --widget: #424242; --hover: #4f4f4f; --focus: #595959;
+    --number: #2cc9ff; --ok: #a2db3c; --bad: #ff6b6b; --changed: #f0b450;
+    --backdrop: #2a2a2a;
+  }
+  html, body { margin: 0; height: 100%; background: var(--backdrop); overflow: hidden; font-family: system-ui, sans-serif; color-scheme: dark; }
+  /* Both panels: dark, rounded, lifted off the backdrop, scrolling when taller than the window. */
+  #ui, .lil-gui.autoPlace { border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
+  .lil-gui.autoPlace { top: 10px; right: 12px; max-height: calc(100% - 52px); overflow: hidden; }
+  /* The left panel: a fixed width (so it doesn't jump as the status changes), in sections that
+     fold like lil-gui's folders. */
+  #ui { position: fixed; left: 12px; top: 10px; width: 380px; box-sizing: border-box; max-height: calc(100% - 52px); overflow-y: auto;
+    background: var(--bg); color: var(--text); font-size: 12px; scrollbar-color: var(--widget) var(--bg); }
+  #ui summary { list-style: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: var(--title-bg);
+    font-weight: 600; cursor: pointer; user-select: none; }
+  #ui summary::-webkit-details-marker { display: none; }
+  #ui summary::before { content: '\25B8'; display: inline-block; width: 10px; color: var(--text-dim); transition: transform .12s; }
+  #ui details[open] > summary::before { transform: rotate(90deg); }
+  #ui summary:hover { background: #171717; }
+  #ui summary .bad { color: var(--bad); }
+  #ui summary .ok { color: var(--text-dim); font-weight: 400; }
+  #ui details + details { border-top: 1px solid #2c2c2c; }
+  #ui .body { padding: 6px 10px 8px; display: grid; gap: 5px; }
+  /* Rows: a name, then the control, as in lil-gui. */
+  #ui label { cursor: pointer; }
+  #ui .row { display: grid; grid-template-columns: 40% 1fr; align-items: center; }
+  #ui .check { display: flex; align-items: center; }
+  #ui select, #ui button { height: 22px; border: 0; border-radius: 2px; background: var(--widget); color: var(--text); font: inherit; }
+  #ui select { width: 100%; padding: 0 4px; cursor: pointer; }
+  #ui button { padding: 0 12px; cursor: pointer; justify-self: start; }
+  #ui select:hover, #ui button:hover:not(:disabled) { background: var(--hover); }
+  #ui button:active:not(:disabled) { background: var(--focus); }
+  #ui button:disabled { opacity: .45; cursor: default; }
+  #ui select:focus-visible, #ui button:focus-visible, #ui input:focus-visible { outline: 1px solid var(--number); }
+  #ui input[type=checkbox] { appearance: none; flex: none; width: 15px; height: 15px; margin: 0 8px 0 0; border-radius: 2px; background: var(--widget);
+    display: inline-grid; place-content: center; cursor: pointer; }
+  #ui input[type=checkbox]:hover { background: var(--hover); }
+  #ui input[type=checkbox]:checked::after { content: '\2713'; color: var(--text); font-size: 12px; line-height: 1; }
+  /* The path-traced still's status: the samples and time, with Save PNG on the right. */
+  #ptbar { display: grid; gap: 5px; font-variant-numeric: tabular-nums; }
+  #ptbar[hidden] { display: none; }
+  #ptbar .status { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+  #ptshown { color: var(--text-dim); }
+  /* The report: derived dimensions and checks. */
+  .report table { border-collapse: collapse; width: 100%; }
+  .report td { padding: 2px 0; vertical-align: top; }
+  .report td.v { text-align: right; padding-left: 12px; color: var(--number); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .report .mark { color: var(--ok); padding-right: 6px; width: 1em; }
+  .report .bad td, .report .bad td.v, .report .bad .mark { color: var(--bad); font-weight: 600; }
+  .report .want { color: var(--text-dim); padding-left: 8px; white-space: nowrap; }
+  /* All three canvases fill the frame: the whole window, or a smaller box in its middle. The
+     path-traced still draws on its own WebGPU canvas, over the real-time one; the last denoised
+     frame is held on a 2D canvas over that. */
+  #view, #ptcanvas, #ptsnap { position: fixed; z-index: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 24px rgba(0,0,0,.5); }
+  #ptcanvas, #ptsnap { pointer-events: none; }
+  /* three.js gives its canvases an inline display: block, which would beat the hidden attribute. */
+  #ptcanvas[hidden], #ptsnap[hidden] { display: none !important; }
+  #ui, #hint, #toast { z-index: 1; }
+  /* While the path-traced still is on, a pane over the canvases (below the panels) takes the
+     mouse, which then zooms and pans the picture instead of moving the camera. */
+  #lens { position: fixed; inset: 0; z-index: 0; cursor: grab; }
+  #lens.dragging { cursor: grabbing; }
+  #lens[hidden] { display: none; }
+  #hint { position: fixed; left: 12px; bottom: 10px; color: var(--text-dim); font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--title-bg); color: var(--text); border: 1px solid #333;
+    padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   /* lil-gui: values that differ from the committed defaults are highlighted. */
-  .lil-gui .controller.changed .name { color: #f0b450; }
+  .lil-gui .controller.changed .name { color: var(--changed); }
   .lil-gui { --width: 320px; --name-width: 55%; }
 </style>
 <script type="importmap">
@@ -27,35 +81,75 @@
   "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
   "three/examples/jsm/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/",
-  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.10.0/src/index.js",
-  "three-gpu-pathtracer": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.28/src/index.js"
+  "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.webgpu.js",
+  "three/tsl": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.tsl.js",
+  "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/index.js",
+  "three-mesh-bvh/webgpu": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/src/webgpu/index.js",
+  "three-gpu-pathtracer/webgpu": "https://cdn.jsdelivr.net/npm/three-gpu-pathtracer@0.0.28/src/webgpu/index.js",
+  "oidn-webgpu": "https://cdn.jsdelivr.net/npm/oidn-webgpu@0.6.1/dist/oidn.js"
 } }
 </script>
 </head>
 <body>
 <div id="ui">
-  <label><input type="checkbox" id="xray"> X-ray (see inside)</label>
-  <label><input type="checkbox" id="wall" checked> Show wall</label>
-  <label>Finish:
+ <details id="sec-view" open>
+  <summary>View</summary>
+  <div class="body">
+   <label class="check"><input type="checkbox" id="xray">X-ray (see inside)</label>
+   <label class="check"><input type="checkbox" id="wall" checked>Show wall</label>
+   <label class="row"><span>Finish</span>
     <select id="finish">
-      <option value="walnut" selected>Walnut</option>
-      <option value="oak">Silver oak</option>
-      <option value="black">Black (polished ebony)</option>
+     <option value="walnut" selected>Walnut</option>
+     <option value="oak">Silver oak</option>
+     <option value="black">Black (polished ebony)</option>
     </select>
-  </label>
-  <label>On the shelf:
+   </label>
+   <label class="row"><span>On the shelf</span>
     <select id="shelf">
-      <option value="nothing">Nothing</option>
-      <option value="phone" selected>Phone</option>
-      <option value="tablet">Tablet</option>
-      <option value="music">Sheet music</option>
+     <option value="nothing">Nothing</option>
+     <option value="phone" selected>Phone</option>
+     <option value="tablet">Tablet</option>
+     <option value="music">Sheet music</option>
     </select>
-  </label>
-  <label><input type="checkbox" id="pathtrace"> Path-traced still</label>
-  <button id="resetview">Reset view</button>
-  <div id="ptbar" hidden><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
+   </label>
+   <label class="row"><span>Frame</span>
+    <select id="frame">
+     <option value="100" selected>Full window</option>
+     <option value="75">75%</option>
+     <option value="50">50%</option>
+    </select>
+   </label>
+   <button id="resetview">Reset view</button>
+  </div>
+ </details>
+ <details id="sec-pt" open hidden>
+  <summary>Path-traced still</summary>
+  <div class="body">
+   <label class="check"><input type="checkbox" id="pathtrace">Render (locks the view)</label>
+   <div id="ptbar" hidden>
+    <label class="row"><span>Samples</span>
+     <select id="ptsamples">
+      <option value="16">16</option>
+      <option value="64" selected>64</option>
+      <option value="256">256</option>
+      <option value="1024">1024</option>
+     </select>
+    </label>
+    <label class="check"><input type="checkbox" id="ptdenoise" checked>Denoise</label>
+    <div class="status"><span id="ptstatus"></span><button id="ptsave">Save PNG</button></div>
+    <div id="ptshown" hidden></div>
+   </div>
+  </div>
+ </details>
+ <details id="sec-derived" class="report" open>
+  <summary>Derived (no sliders)</summary>
+  <div class="body"><table id="derived"></table></div>
+ </details>
+ <details id="sec-checks" class="report" open>
+  <summary id="checks-title">Checks (margin)</summary>
+  <div class="body"><table id="checks"></table></div>
+ </details>
 </div>
-<div id="report"></div>
 <div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right- or middle-drag to pan · gear sizes are rough placeholders</div>
 <div id="toast"></div>
 <script type="module">
@@ -65,7 +159,6 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
-import { WebGLPathTracer } from 'three-gpu-pathtracer';
 
 // ---------- Parameters ----------
 // Every design dimension of the model, in centimetres or degrees. Each one gets a slider.
@@ -76,7 +169,7 @@ const SCHEMA = [
   ['Cabinet', 'width', 'Width', 143.1, 120, 200, 0.1, 'cm'],
   ['Cabinet', 'height', 'Height (to under the lid)', 100, 80, 150, 0.1, 'cm'],
   ['Cabinet', 'sideThickness', 'Side panel thickness', 1.8, 1.5, 10, 0.1, 'cm'],
-  ['Cabinet', 'floorClearance', 'Floor clearance', 3.4, 0, 10, 0.1, 'cm'],
+  ['Cabinet', 'floorClearance', 'Floor clearance', 5.1, 0, 10, 0.1, 'cm'],
   ['Cabinet', 'plinthThickness', 'Plinth thickness', 1.8, 1, 10, 0.1, 'cm'],
   ['Cabinet', 'wallGap', 'Gap to the wall', 6, 0, 20, 0.1, 'cm'],
 
@@ -112,11 +205,11 @@ const SCHEMA = [
   ['Legs and casters', 'legInset', 'Leg inset (each side of the cheek)', 0, 0, 2, 0.1, 'cm'],
   ['Legs and casters', 'toeHeight', 'Toe block height', 7.6, 2, 15, 0.1, 'cm'],
   ['Legs and casters', 'toeOverhang', 'Toe block overhang (each side)', 0, 0, 3, 0.1, 'cm'],
-  ['Legs and casters', 'casterDiameter', 'Caster wheel diameter', 2.5, 1, 8, 0.1, 'cm'],
-  ['Legs and casters', 'casterWheelWidth', 'Caster wheels width (both)', 1.3, 0.4, 4, 0.1, 'cm'],
-  ['Legs and casters', 'casterPlateWidth', 'Caster plate width (across)', 1.6, 1, 6, 0.1, 'cm'],
-  ['Legs and casters', 'casterPlateLength', 'Caster plate length (front to back)', 3, 1, 8, 0.1, 'cm'],
-  ['Legs and casters', 'casterInsetSide', 'Caster inset from the sides', 1, 0, 15, 0.1, 'cm'],
+  ['Legs and casters', 'casterDiameter', 'Caster wheel diameter', 4.4, 1, 8, 0.1, 'cm'],
+  ['Legs and casters', 'casterWheelWidth', 'Caster wheels width (both)', 5.1, 0.4, 8, 0.1, 'cm'],
+  ['Legs and casters', 'casterPlateWidth', 'Caster plate width (across)', 5.6, 1, 10, 0.1, 'cm'],
+  ['Legs and casters', 'casterPlateLength', 'Caster plate length (front to back)', 6, 1, 10, 0.1, 'cm'],
+  ['Legs and casters', 'casterInsetSide', 'Caster inset from the sides', 2.8, 0, 15, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetFront', 'Front caster inset (behind cheek front)', 3.8, 1, 15, 0.1, 'cm'],
   ['Legs and casters', 'casterInsetBack', 'Back caster inset (from the back)', 6.7, 1, 15, 0.1, 'cm'],
 
@@ -301,6 +394,80 @@ function ptChanged() { pt.dirty = true; pt.changedAt = performance.now(); }
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 50);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
+
+// The view can shrink to a smaller frame in the middle of the window, at the same sharpness:
+// fewer pixels to draw, which speeds up the path-traced still most of all (50% is a quarter of
+// the pixels). The real-time canvas, the tracer's canvas and the held denoised frame all follow.
+renderer.domElement.id = 'view';
+const frameSel = document.getElementById('frame');
+function placeCanvases() {
+  const f = Number(frameSel.value) / 100;
+  const w = Math.round(innerWidth * f), h = Math.round(innerHeight * f);
+  const box = { left: `${Math.round((innerWidth - w) / 2)}px`, top: `${Math.round((innerHeight - h) / 2)}px`,
+    width: `${w}px`, height: `${h}px` };
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  renderer.setSize(w, h);
+  pt.gpu?.setSize(w, h);
+  for (const el of [renderer.domElement, pt.gpu?.domElement, document.getElementById('ptsnap')]) if (el) Object.assign(el.style, box);
+  applyLens();
+}
+// A new window or frame size starts the still over (its resolution and projection changed).
+function layoutFrame() {
+  lens.s = 1; lens.x = lens.y = 0;
+  placeCanvases();
+  if (pt.tracer) { restartSchedule(); pt.tracer.updateCamera(); }
+}
+frameSel.addEventListener('change', layoutFrame);
+
+// While the path-traced still is on, the view is locked: the camera stays put (so the still keeps
+// refining), and the mouse zooms and pans the picture on screen instead: scroll zooms towards the
+// cursor, drag pans, double-click fits it back. Zoomed in, pixels show as crisp squares, to judge
+// noise and detail.
+const hintEl = document.getElementById('hint'), hintText = hintEl.textContent;
+const lensEl = document.createElement('div');
+lensEl.id = 'lens'; lensEl.hidden = true;
+document.body.append(lensEl); // after the canvases (the still's go right after the real-time one), so above them
+const lens = { s: 1, x: 0, y: 0, drag: null };
+function applyLens() {
+  const tf = lens.s === 1 && !lens.x && !lens.y ? '' : `translate(${lens.x}px, ${lens.y}px) scale(${lens.s})`;
+  for (const el of [renderer.domElement, pt.gpu?.domElement, document.getElementById('ptsnap')]) {
+    if (!el) continue;
+    el.style.transformOrigin = '0 0';
+    el.style.transform = tf;
+    el.style.imageRendering = lens.s >= 2 ? 'pixelated' : '';
+  }
+}
+function lockView(on) {
+  lensEl.hidden = !on;
+  controls.enabled = !on;
+  hintEl.textContent = on ? 'Path-traced still: scroll to zoom the picture · drag to pan · double-click to fit · switch it off to orbit again' : hintText;
+  if (!on) { lens.s = 1; lens.x = lens.y = 0; applyLens(); }
+}
+lensEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = renderer.domElement.style, left = parseFloat(r.left), top = parseFloat(r.top);
+  const s = Math.min(32, Math.max(1, lens.s * Math.exp(-e.deltaY * 0.0015)));
+  // Keep the picture point under the cursor where it is.
+  const px = (e.clientX - left - lens.x) / lens.s, py = (e.clientY - top - lens.y) / lens.s;
+  lens.x = e.clientX - left - px * s; lens.y = e.clientY - top - py * s; lens.s = s;
+  if (s === 1) lens.x = lens.y = 0;
+  applyLens();
+}, { passive: false });
+lensEl.addEventListener('pointerdown', e => {
+  lens.drag = { x: e.clientX, y: e.clientY };
+  lensEl.classList.add('dragging');
+  lensEl.setPointerCapture(e.pointerId);
+});
+lensEl.addEventListener('pointermove', e => {
+  if (!lens.drag) return;
+  lens.x += e.clientX - lens.drag.x; lens.y += e.clientY - lens.drag.y;
+  lens.drag = { x: e.clientX, y: e.clientY };
+  applyLens();
+});
+for (const ev of ['pointerup', 'pointercancel']) lensEl.addEventListener(ev, () => { lens.drag = null; lensEl.classList.remove('dragging'); });
+lensEl.addEventListener('dblclick', () => { lens.s = 1; lens.x = lens.y = 0; applyLens(); });
+placeCanvases();
 // Middle-drag pans (as in Blender); the wheel zooms.
 controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
 
@@ -1175,16 +1342,30 @@ function measure(P, m) {
   return { derived, checks };
 }
 
-const reportEl = document.getElementById('report');
+// The report: the derived dimensions and the checks, each in its own section of the left panel.
+// The checks' heading counts the failures, so they show even with the section folded.
 const fmt = v => `${v.toFixed(1)} cm`;
 function renderReport({ derived, checks }) {
   const rows = (list, f) => list.map(f).join('');
-  reportEl.innerHTML =
-    `<h4>Derived (no sliders)</h4><table>${rows(derived, ([l, v]) => `<tr><td>${l}</td><td class="v">${fmt(v)}</td></tr>`)}</table>` +
-    `<h4>Checks (margin)</h4><table>${rows(checks, ([l, v, min]) =>
-      `<tr class="${v >= min - 1e-9 ? '' : 'bad'}"><td>${v >= min - 1e-9 ? '✓' : '✗'} ${l}</td><td class="v">${fmt(v)}</td>` +
-      `<td class="want">≥ ${min} cm</td></tr>`)}</table>`;
+  const ok = ([, v, min]) => v >= min - 1e-9;
+  document.getElementById('derived').innerHTML = rows(derived, ([l, v]) => `<tr><td>${l}</td><td class="v">${fmt(v)}</td></tr>`);
+  document.getElementById('checks').innerHTML = rows(checks, c => {
+    const [l, v, min] = c;
+    return `<tr class="${ok(c) ? '' : 'bad'}"><td class="mark">${ok(c) ? '✓' : '✗'}</td><td>${l}</td><td class="v">${fmt(v)}</td><td class="want">≥ ${min} cm</td></tr>`;
+  });
+  const failing = checks.filter(c => !ok(c)).length;
+  document.getElementById('checks-title').innerHTML =
+    `Checks (margin) ${failing ? `<span class="bad">· ${failing} failing</span>` : '<span class="ok">· all pass</span>'}`;
 }
+// Which sections are open is kept in the browser across reloads.
+const SECTIONS_KEY = 'piano-cabinet-sections';
+const sections = [...document.querySelectorAll('#ui details')];
+try {
+  const open = JSON.parse(localStorage.getItem(SECTIONS_KEY)) ?? {};
+  for (const d of sections) if (typeof open[d.id] === 'boolean') d.open = open[d.id];
+} catch { /* nothing saved: all open */ }
+for (const d of sections) d.addEventListener('toggle', () =>
+  localStorage.setItem(SECTIONS_KEY, JSON.stringify(Object.fromEntries(sections.map(e => [e.id, e.open])))));
 
 // ---------- Build, and rebuild when a slider moves ----------
 let current = null;
@@ -1267,10 +1448,12 @@ applyFinish(finishSel.value);
 const wallBox = document.getElementById('wall');
 wallBox.addEventListener('change', () => { wall.visible = wallBox.checked; ptChanged(); });
 
-// The panel's settings are kept in the browser across reloads. (Not the path-traced still:
-// switching it on compiles a large shader, which shouldn't start by surprise on a reload.)
+// The panel's settings are kept in the browser across reloads, including the frame size and the still's sample count
+// and denoising. (Not the path-traced still itself: switching it on loads and compiles a lot, which
+// shouldn't start by surprise on a reload.)
 const PANEL_KEY = 'piano-cabinet-panel';
-const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel };
+const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel, frame: frameSel,
+  ptSamples: document.getElementById('ptsamples'), ptDenoise: document.getElementById('ptdenoise') };
 try {
   const saved = JSON.parse(localStorage.getItem(PANEL_KEY)) ?? {};
   for (const [k, el] of Object.entries(panelControls)) {
@@ -1286,36 +1469,193 @@ for (const el of Object.values(panelControls)) el.addEventListener('change', () 
 });
 
 // ---------- Path-traced still ----------
-// Off: the normal real-time view. On: three-gpu-pathtracer refines the same scene sample by sample
-// (soft shadows, true reflections, light bouncing between surfaces). Orbiting restarts it.
-const PT_MAX_SAMPLES = 2000;
+// Off: the normal real-time view. On: three-gpu-pathtracer's WebGPU path tracer renders the same
+// scene on its own canvas, sample by sample (soft shadows, true reflections, light bouncing
+// between surfaces), up to the chosen sample count. Orbiting or changing anything starts it over.
+// With denoising on, it works like Blender's viewport denoising: Open Image Denoise, guided by
+// albedo and normal passes the tracer gathers, cleans the image at 4, 8, 16 ... samples, up to
+// the chosen count. The tracer's canvas stays hidden: the real-time view shows until the first
+// denoised frame is ready, and each one after is swapped in whole (a plain 2D copy on top), so
+// the picture only ever gets sharper, never grainy or half-denoised.
+// The WebGPU modules and the denoiser's weights load only when the still is first switched on.
 const PT_SETTLE_MS = 250;
+// OIDN weights for HDR colour with albedo and normal (Apache 2.0, from the oidn-webgpu repository).
+const OIDN_WEIGHTS = 'https://cdn.jsdelivr.net/gh/pissang/oidn-webgpu@v0.6.1/weights/rt_hdr_alb_nrm.tza';
 const ptBox = document.getElementById('pathtrace');
 const ptBar = document.getElementById('ptbar');
 const ptStatus = document.getElementById('ptstatus');
+const ptShown = document.getElementById('ptshown');
 const ptSave = document.getElementById('ptsave');
-ptBox.addEventListener('change', () => {
+const ptSamples = document.getElementById('ptsamples');
+const ptDenoise = document.getElementById('ptdenoise');
+// The tracer's latest progress event: stage, fraction done, and samples per pixel (the minimum).
+const ptStage = { stage: '', progress: null, samples: 0 };
+// The denoising schedule: the sample count the tracer is working towards, the count of the
+// denoised frame on show (0: none), and a raise queued by the last round's completion.
+const sched = { target: 0, shown: 0, next: 0 };
+const ptSnap = document.createElement('canvas');
+ptSnap.id = 'ptsnap';
+ptSnap.hidden = true;
+
+const ptMax = () => Number(ptSamples.value);
+const denoising = () => ptDenoise.checked;
+// Denoised frames are swapped in whole: the tracer's own canvas, where the noisy samples and the
+// denoiser's tile-by-tile progress appear, stays hidden. Unless the denoiser failed to start.
+const holding = () => denoising() && !pt.denoiseFailed;
+// Starts the schedule over (after a reset of the render): the first round is 4 samples when
+// denoising, otherwise the render goes straight to the chosen count.
+function restartSchedule() {
+  sched.target = holding() ? Math.min(4, ptMax()) : ptMax();
+  sched.shown = 0; sched.next = 0; sched.startedAt = performance.now(); sched.doneAt = 0; sched.shownAt = 0;
+  ptSnap.hidden = true;
+  ptStage.stage = ''; ptStage.samples = 0;
+  if (pt.tracer) pt.tracer.maxSamples = sched.target;
+}
+// A round finished: its frame is on the canvas now, denoised if denoising is on.
+function onRoundComplete() {
+  if (holding()) {
+    // Hold this frame while the next batch renders (the canvas is drawn, so it can be copied now).
+    const src = pt.gpu.domElement;
+    if (ptSnap.width !== src.width || ptSnap.height !== src.height) { ptSnap.width = src.width; ptSnap.height = src.height; }
+    ptSnap.getContext('2d').drawImage(src, 0, 0);
+    ptSnap.hidden = false;
+    sched.shown = sched.target; sched.shownAt = performance.now();
+  }
+  if (sched.target < ptMax()) { sched.next = Math.min(sched.target * 2, ptMax()); ptStage.stage = ''; }
+  else { ptStage.stage = 'complete'; sched.doneAt = performance.now(); }
+}
+
+async function startPathTracer() {
+  if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) throw new Error('No WebGPU adapter');
+  const [{ WebGPURenderer, ACESFilmicToneMapping }, { WebGPUPathTracer, OIDNDenoiser }, { initUNetFromURL }] =
+    await Promise.all([import('three/webgpu'), import('three-gpu-pathtracer/webgpu'), import('oidn-webgpu')]);
+  const r = new WebGPURenderer({ antialias: false });
+  await r.init();
+  r.setPixelRatio(window.devicePixelRatio);
+  r.setSize(innerWidth, innerHeight);
+  r.toneMapping = ACESFilmicToneMapping;
+  r.toneMappingExposure = renderer.toneMappingExposure;
+  r.domElement.id = 'ptcanvas';
+  r.domElement.hidden = true;
+  // Above the real-time canvas, below the panels; the held denoised frame goes on top of it.
+  renderer.domElement.after(r.domElement, ptSnap);
+  const t = new WebGPUPathTracer(r);
+  t.maxBounces = 6;
+  t.filterGlossyFactor = 0.5;
+  t.renderDelay = 0;
+  t.fadeDuration = 0;
+  t.asyncCompile = true; // compile without freezing the page; the real-time view shows meanwhile
+  t.addEventListener('progress', e => {
+    if (ptStage.stage === 'complete') return;
+    ptStage.stage = e.stage; ptStage.progress = e.progress;
+    if (e.samples) ptStage.samples = e.samples.min;
+  });
+  t.addEventListener('complete', onRoundComplete);
+  pt.denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: OIDN_WEIGHTS });
+  pt.denoiser.addEventListener('error', e => {
+    console.error(e.error);
+    pt.denoiseFailed = true;
+    restartSchedule(); pt.tracer?.reset();
+    toast('The denoiser failed to start, so the still stays noisy.', 6000);
+  });
+  if (denoising()) t.setDenoiser(pt.denoiser);
+  pt.gpu = r; pt.tracer = t;
+  placeCanvases();
+  restartSchedule();
+  window.piano.pt = pt;
+}
+// The switch stays hidden unless the browser has a WebGPU adapter, since the still can't run without one.
+(async () => {
+  try { if (navigator.gpu && await navigator.gpu.requestAdapter()) document.getElementById('sec-pt').hidden = false; }
+  catch (err) { console.warn('WebGPU check failed', err); }
+})();
+ptBox.addEventListener('change', async () => {
   pt.on = ptBox.checked;
   ptBar.hidden = !pt.on;
-  if (pt.on && !pt.tracer) {
-    pt.tracer = new WebGLPathTracer(renderer);
-    pt.tracer.tiles.set(2, 2);
-    pt.tracer.bounces = 6;
-    pt.tracer.filterGlossyFactor = 0.5;
-    pt.tracer.renderDelay = 0;
-    pt.tracer.fadeDuration = 0;
-    pt.tracer.minSamples = 1;
-    window.piano.pt = pt;
+  lockView(pt.on);
+  if (!pt.on && pt.gpu) pt.gpu.domElement.hidden = ptSnap.hidden = true;
+  ptChanged();
+  if (!pt.on || pt.tracer || pt.starting) return;
+  pt.starting = true;
+  try {
+    await startPathTracer();
+  } catch (err) {
+    console.error(err);
+    toast('The path-traced still failed to start.', 6000);
+    ptBox.checked = pt.on = false; ptBar.hidden = true; lockView(false);
   }
+  pt.starting = false;
   ptChanged();
 });
+// A new sample count or denoising setting starts the render over.
+ptSamples.addEventListener('change', () => { if (pt.tracer) { restartSchedule(); pt.tracer.reset(); } });
+ptDenoise.addEventListener('change', () => {
+  if (!pt.tracer) return;
+  pt.tracer.setDenoiser(denoising() ? pt.denoiser : null); // restarts the render
+  restartSchedule();
+});
+// Each frame while the still is on: hands changes to the tracer, renders, and shows its progress.
+function drawPathTraced(moved) {
+  const t = pt.tracer;
+  // Rebuilding the tracer's scene (BVH, textures) is slow, so while a slider is still moving
+  // the real-time view shows instead, and the rebuild waits until changes settle.
+  const settling = pt.dirty && performance.now() - pt.changedAt < PT_SETTLE_MS;
+  const ready = t && !settling;
+  if (ready) {
+    if (pt.dirty) {
+      pt.dirty = false;
+      restartSchedule();
+      ptStage.stage = 'building';
+      t.setScene(scene, camera);
+    } else if (moved) {
+      restartSchedule();
+      t.updateCamera();
+    } else if (sched.next) {
+      // The last round finished: carry on to the next one (the samples so far are kept).
+      sched.target = sched.next; sched.next = 0;
+      ptStage.stage = '';
+      t.maxSamples = sched.target;
+    }
+    t.renderSample();
+  }
+  // Until the kernels have compiled, the tracer has nothing to show: the real-time view stands in.
+  // When denoising, the last denoised frame shows instead of the tracer's canvas, and the
+  // real-time view stands in until the first one is ready.
+  const showing = ready && !t.compiling;
+  if (!showing) ptSnap.hidden = true;
+  const live = showing && !holding();
+  if (pt.gpu) pt.gpu.domElement.hidden = !live;
+  if (!live && ptSnap.hidden) renderer.render(scene, camera);
+  const max = ptMax(), s = ptStage.stage;
+  const cur = Math.min(max, Math.floor(ptStage.samples));
+  // First line: the samples, always, and the time since this render started (compiling included).
+  // Second line, when denoising: which picture is on screen, and when it arrived.
+  const clock = at => { const sec = Math.floor((at - sched.startedAt) / 1000); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+  const elapsed = t && sched.startedAt ? ` · ${clock(sched.doneAt || performance.now())}` : '';
+  ptStatus.textContent = (
+    !t ? 'Starting…' :
+    settling ? 'Updating…' :
+    t.compiling ? 'Compiling…' :
+    s === 'building' ? 'Building…' :
+    s === 'complete' ? `Done: ${max} samples` :
+    `${cur} / ${max} samples`) + elapsed;
+  ptShown.hidden = !(t && denoising() && showing);
+  ptShown.textContent =
+    pt.denoiseFailed ? 'The denoiser failed: showing the raw samples' :
+    (sched.shown ? `Showing the frame denoised at ${sched.shown} samples (${clock(sched.shownAt)})` : 'Showing the real-time view until the first denoised frame') +
+    (s === 'denoising' ? ` · denoising ${sched.target}…` : '');
+  ptSave.disabled = !(live || !ptSnap.hidden);
+}
 ptSave.addEventListener('click', () => {
-  // Draw once more and read the canvas in the same task, before the browser clears it.
-  pt.tracer.renderSample();
-  renderer.domElement.toBlob(blob => {
+  // The denoised frame on show if there is one; otherwise draw once more and read the canvas in
+  // the same task, before the browser clears it.
+  const useSnap = holding();
+  if (!useSnap) pt.tracer.renderSample();
+  const samples = useSnap ? sched.shown : Math.floor(ptStage.samples);
+  (useSnap ? ptSnap : pt.gpu.domElement).toBlob(blob => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `piano-cabinet-${Math.floor(pt.tracer.samples)}spp.png`;
+    a.download = `piano-cabinet-${samples}spp${useSnap ? '-denoised' : ''}.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }, 'image/png');
@@ -1403,29 +1743,12 @@ window.piano = { scene, camera, controls, renderer, sun, mat, applyFinish, gui, 
 rebuild();
 
 // ---------- Loop ----------
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+addEventListener('resize', layoutFrame);
 renderer.setAnimationLoop(() => {
   if (dirty) { dirty = false; rebuild(); }
   const moved = controls.update();
-  const t = pt.tracer;
-  // Rebuilding the path tracer's scene (BVH, textures) is slow, so while a slider is still moving
-  // the real-time view shows instead, and the rebuild waits until changes settle.
-  const settling = pt.dirty && performance.now() - pt.changedAt < PT_SETTLE_MS;
-  if (pt.on && !settling) {
-    if (pt.dirty) { pt.dirty = false; t.setScene(scene, camera); }
-    else if (moved) t.updateCamera();
-    t.pausePathTracing = t.samples >= PT_MAX_SAMPLES;
-    t.renderSample();
-    ptStatus.textContent = t.isCompiling ? 'Compiling…' : `${Math.floor(t.samples)} / ${PT_MAX_SAMPLES} samples`;
-    ptSave.disabled = t.isCompiling || t.samples < 1;
-  } else {
-    renderer.render(scene, camera);
-    if (pt.on) { ptStatus.textContent = 'Updating…'; ptSave.disabled = true; }
-  }
+  if (pt.on) drawPathTraced(moved);
+  else renderer.render(scene, camera);
 });
 </script>
 </body>
