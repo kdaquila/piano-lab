@@ -211,16 +211,16 @@ const SCHEMA = [
 
   ['Lid', 'lidThickness', 'Thickness', 2.2, 1, 5, 0.1, 'cm'],
   ['Lid', 'lidOverhang', 'Overhang at the sides and back', 0.8, 0, 4, 0.1, 'cm'],
-  ['Lid', 'lidDeskGap', 'Front edge: gap behind the music desk', 1, 0, 10, 0.1, 'cm'],
+  ['Lid', 'frontStripDepth', 'Fixed strip in front of the lid (depth)', 14, 6, 25, 0.1, 'cm'],
+  ['Lid', 'frontBoardHeight', 'Board under the strip front edge (height)', 6, 0, 15, 0.1, 'cm'],
+  ['Lid', 'frontBoardThickness', 'Board under the strip: thickness', 1.8, 1, 3, 0.1, 'cm'],
   ['Lid', 'lidOpenAngle', 'Opening on its prop', 32, 10, 50, 0.5, '°'],
 
-  ['Music desk', 'deskShelfHeight', 'Desk shelf top above the key tops', 17, 8, 24, 0.1, 'cm'],
-  ['Music desk', 'deskShelfThickness', 'Desk shelf thickness', 1.8, 1, 3, 0.1, 'cm'],
   ['Music desk', 'deskWidth', 'Width', 84, 40, 120, 0.1, 'cm'],
-  ['Music desk', 'deskHeight', 'Height', 22, 15, 40, 0.1, 'cm'],
+  ['Music desk', 'deskHeight', 'Height', 28, 15, 40, 0.1, 'cm'],
   ['Music desk', 'deskThickness', 'Thickness', 2, 1, 4, 0.1, 'cm'],
   ['Music desk', 'deskSlant', 'Lean-back', 14, 0, 30, 0.5, '°'],
-  ['Music desk', 'deskSetback', 'Set back behind the fallboard', 1, 0, 10, 0.1, 'cm'],
+  ['Music desk', 'deskSetback', 'Lip front behind the strip front edge', 1, 0, 10, 0.1, 'cm'],
   ['Music desk', 'deskLipHeight', 'Music shelf (lip) height', 2, 0.5, 5, 0.1, 'cm'],
   ['Music desk', 'deskLipDepth', 'Music shelf (lip) depth', 3, 1, 8, 0.1, 'cm'],
 
@@ -972,7 +972,6 @@ function build(P) {
   const FL_LEN = FB_Y + FB_T - KS_TOP;                        // the flap, board to keyslip
   const FB_TOP_OPEN = FB_Y + FB_LEN;
   const CHEEK_BACK = FB_Z - FB_T - FL_T - 0.003;              // the arms end just behind the open fallboard
-  const DS_TOP = KEY_Y + P.deskShelfHeight;                   // the desk shelf, hidden behind the open fallboard
 
   wall.position.z = BACK - P.wallGap;
 
@@ -1056,30 +1055,41 @@ function build(P) {
   const flapClosed = box('fallboard-flap', skin.wood, [-FBW, FB_T - FL_LEN, FB_LEN], [FBW, FB_T, FB_LEN + FL_T], fallboard);
   const flapOpen = box('fallboard-flap', skin.wood, [-FBW, FB_T, FB_LEN - FL_LEN], [FBW, FB_T + FL_T, FB_LEN], fallboard);
 
-  // ---------- Desk shelf and music desk ----------
-  // The desk stands on a shelf behind the fallboard, leaning back, with a music shelf (lip) along
-  // its foot for music, a phone or a tablet. It is hinged along its back edge: it folds back to
-  // lie flat on the shelf, under the lid, as a grand's music desk does.
-  const DESK_Z = CHEEK_BACK - P.deskSetback - P.deskLipDepth - P.deskThickness; // the hinge, at the board's back
-  const SHELF_BACK = DESK_Z - P.deskHeight - 0.01;
-  slab('desk-shelf', mat.wood, clipZ(clipZ(inner, CHEEK_BACK, true), SHELF_BACK, false), DS_TOP - P.deskShelfThickness, DS_TOP, cabinet);
-  // Under the shelf's front edge, a dark panel closes off the inside, hidden behind the open
-  // fallboard. With the fallboard closed it's what shows above it, where a grand shows its
-  // action; the keyboard's back slides in underneath.
+  // ---------- Fixed front strip, front board and music desk ----------
+  // The case top is fixed at the front: a strip from the case front back to the hinged lid, with
+  // a board under its front edge that comes down to just above the open fallboard. Behind the
+  // board a dark panel closes off the inside, where a grand shows its action; it shows above the
+  // fallboard when that's closed, and the keyboard's back slides in underneath it.
+  const LID_T = P.lidThickness;
+  const DESK_Y = RIM_TOP + LID_T;          // the top of the strip and the lid, where the desk stands
+  const LID_FRONT = CASE_FRONT - P.frontStripDepth;
+  const topOutline = caseOutline(P, L, -P.lidOverhang, CHEEK_BACK);
+  const stripFront = CASE_FRONT + P.lidOverhang;
+  slab('front-strip', skin.wood, clipZ(clipZ([[-W2 - P.lidOverhang, stripFront], ...topOutline.slice(1, -1), [W2 + P.lidOverhang, stripFront]], stripFront, true), LID_FRONT + 0.001, false),
+       RIM_TOP, DESK_Y, cabinet);
+  if (P.frontBoardHeight > 0.002) {
+    box('front-board', skin.wood, [-W2 + CHEEK, RIM_TOP - P.frontBoardHeight, CASE_FRONT - P.frontBoardThickness], [W2 - CHEEK, RIM_TOP, CASE_FRONT], cabinet);
+  }
   const cavity = xRangeAt(inner, CHEEK_BACK - 0.005);
-  box('key-cavity-back', mat.woodDark, [cavity[0], FB_Y, CHEEK_BACK - 0.012], [cavity[1], DS_TOP - P.deskShelfThickness, CHEEK_BACK], cabinet);
+  box('key-cavity-back', mat.woodDark, [cavity[0], FB_Y, CHEEK_BACK - 0.012], [cavity[1], RIM_TOP, CHEEK_BACK], cabinet);
+
+  // The music desk stands on the strip, leaning back, with a music shelf (lip) along its foot for
+  // music, a phone or a tablet. It is hinged along its back edge: it folds back to lie flat on the
+  // strip and the lid. Standing up it stays over the strip, so the lid opens without it.
+  const DESK_Z = CASE_FRONT - P.deskSetback - P.deskLipDepth - P.deskThickness; // the hinge, at the board's back
   const desk = new THREE.Group(); desk.name = 'music-desk';
-  desk.position.set(0, DS_TOP, DESK_Z);
+  desk.position.set(0, DESK_Y, DESK_Z);
   cabinet.add(desk);
   box('desk-board', mat.wood, [-P.deskWidth / 2, 0, 0], [P.deskWidth / 2, P.deskHeight, P.deskThickness], desk);
   box('desk-lip', mat.wood, [-P.deskWidth / 2, 0, P.deskThickness], [P.deskWidth / 2, P.deskLipHeight, P.deskThickness + P.deskLipDepth], desk);
-  // The desk's support: a bar on its back, braced against the shelf while the desk is up.
-  const SUP_H = P.deskHeight * 0.55;
-  const supTop = [SUP_H * Math.cos(P.deskSlant), -SUP_H * Math.sin(P.deskSlant)];
+  // The desk's support: two bars on its back, braced against the strip while the desk is up.
+  const SUP_H = P.deskHeight * 0.4;
+  const supTop = [SUP_H * Math.cos(P.deskSlant), DESK_Z - SUP_H * Math.sin(P.deskSlant)];
+  const supFoot = Math.max(supTop[1] - SUP_H * 0.35, LID_FRONT + 0.01);
   const deskSupport = new THREE.Group(); deskSupport.name = 'desk-support'; cabinet.add(deskSupport);
   for (const s of [-1, 1]) {
     const x = s * P.deskWidth * 0.32;
-    rod('desk-support', mat.wood, 0.006, [x, DS_TOP + supTop[0], DESK_Z + supTop[1]], [x, DS_TOP + 0.006, DESK_Z + supTop[1] - SUP_H * 0.45], deskSupport);
+    rod('desk-support', mat.wood, 0.006, [x, DESK_Y + supTop[0], supTop[1]], [x, DESK_Y + 0.006, supFoot], deskSupport);
   }
 
   // On the desk: phone, tablet or sheet music, standing on the lip and leaning on the desk.
@@ -1110,14 +1120,10 @@ function build(P) {
   });
 
   // ---------- Lid ----------
-  // One piece, hinged along the spine (the bass side) as on a grand, and opening on a prop that
-  // stands on the treble side of the rim. Closed, it's flat, so things can stand on it. Its front
-  // edge is just behind the music desk (where the desk passes the lid's top), so the desk stands
-  // up in front of it, in an open recess behind the fallboard.
-  const LID_T = P.lidThickness;
-  const hDesk = THREE.MathUtils.clamp((RIM_TOP + LID_T - DS_TOP) / Math.cos(P.deskSlant), 0, P.deskHeight);
-  const LID_FRONT = DESK_Z - hDesk * Math.sin(P.deskSlant) - P.lidDeskGap;
-  const lidOutline = clipZ(caseOutline(P, L, -P.lidOverhang, CHEEK_BACK), LID_FRONT, true);
+  // One piece behind the fixed strip, hinged along the spine (the bass side) as on a grand, and
+  // opening on a prop that stands on the treble side of the rim. Closed, it's flat, so things can
+  // stand on it, and the folded music desk lies on it.
+  const lidOutline = clipZ(topOutline, LID_FRONT - 0.001, true);
   const HX = -W2 - P.lidOverhang;          // the lid's hinge line, along the spine
   const lid = new THREE.Group(); lid.name = 'lid'; lid.position.set(HX, RIM_TOP, 0); cabinet.add(lid);
   const lidBody = new THREE.Group(); lidBody.position.set(-HX, -RIM_TOP, 0); lid.add(lidBody);
@@ -1299,7 +1305,7 @@ function build(P) {
     moving: { fallboard, flapClosed, flapOpen, desk, deskSupport, devices: [phone, tablet, music], lid, prop, openAngle: P.lidOpenAngle, slant: P.deskSlant },
     m: {
       W2, T, BACK, KEY_Y, SHELF_TOP, KB_BOTTOM, RIM_TOP, KEY_FRONT, KEY_BACK, CASE_FRONT, CHEEK_BACK, ARM_TOP,
-      KS_TOP, KS_BACK, LIP_TOP, CTRL_FRONT, FB_Y, FB_Z, FL_Z, FB_LEN, FB_TOP_OPEN, DS_TOP, DESK_Z, SHELF_BACK,
+      KS_TOP, KS_BACK, LIP_TOP, CTRL_FRONT, FB_Y, FB_Z, FL_Z, FB_LEN, FB_TOP_OPEN, DESK_Y, DESK_Z,
       LID_FRONT, CTRL_W, CTRL_TOP, ctrlBackZ, CHEEK, outer, inner, legs, CASTER_H, LEG_TOP_Y,
       gearRects, L, BOX_FRONT, BOX_Y0, BOX_Y1, Z_BEND, TAIL_R, XR,
     },
@@ -1423,8 +1429,6 @@ function measure(P, m) {
     const a = g[i], b = g[j];
     gaps.push(Math.max(Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1), Math.max(a.z0, b.z0) - Math.min(a.z1, b.z1)));
   }
-  // Under the desk shelf the ceiling is lower than under the lid.
-  const ceiling = it => (it.z1 > m.SHELF_BACK && it.z0 < m.CHEEK_BACK) ? m.DS_TOP - P.deskShelfThickness : m.RIM_TOP;
   const s = P.deskSlant;
   // Three legs: the case's centre (in plan) should sit well inside the triangle they make.
   const [c0, c1, c2] = m.legs.map(l => [l.x, l.z]);
@@ -1439,12 +1443,11 @@ function measure(P, m) {
     ['Knee room under the keybed', cm(m.KB_BOTTOM)],
     ['Space between the arms', cm(2 * (m.W2 - m.CHEEK))],
     ['Fallboard, open: top above the key tops', cm(m.FB_TOP_OPEN - m.KEY_Y)],
-    ['Music desk top above the floor (up)', cm(m.DS_TOP + P.deskHeight * Math.cos(s))],
-    ['Desk shelf depth', cm(m.CHEEK_BACK - m.SHELF_BACK)],
+    ['Music desk top above the floor (up)', cm(m.DESK_Y + P.deskHeight * Math.cos(s))],
+    ['Folded music desk: top above the floor', cm(m.DESK_Y + P.deskThickness + P.deskLipDepth)],
     ['Case depth behind the keyboard (inside)', cm(m.ctrlBackZ - (m.BACK + m.T))],
     ['Inside height (case bottom to lid)', cm(m.RIM_TOP - m.SHELF_TOP)],
     ['Lid depth (front to back)', cm(m.LID_FRONT - (m.BACK - P.lidOverhang))],
-    ['Open recess behind the fallboard (case front to lid)', cm(m.CASE_FRONT - m.LID_FRONT)],
     ['Width of the straight back', cm(m.XR - m.TAIL_R + m.W2)],
     ['Bent side length (curved part)', cm(m.Z_BEND - (m.BACK + m.TAIL_R))],
     ['Leg length (caster to leg block)', cm(m.LEG_TOP_Y - m.CASTER_H)],
@@ -1457,16 +1460,16 @@ function measure(P, m) {
     ['Fallboard clears the black keys', cm(m.FB_Y - (m.KEY_Y + P.blackKeyRise)), 0.5],
     ['Closed fallboard\'s flap clears the key fronts', cm(m.FL_Z - m.KEY_FRONT), 0.2],
     ['Keyboard back slides under the fallboard', cm(m.FB_Y - m.CTRL_TOP), 0.5],
-    ['Open fallboard stays under the lid', cm(m.RIM_TOP - m.FB_TOP_OPEN), 1],
-    ['Open fallboard hides the desk shelf', cm(m.FB_TOP_OPEN - m.DS_TOP), 0],
-    ['Folded music desk fits under the lid', cm(m.RIM_TOP - (m.DS_TOP + P.deskThickness + P.deskLipDepth)), 0.5],
+    ['Open fallboard fits under the front board', cm(m.RIM_TOP - P.frontBoardHeight - m.FB_TOP_OPEN), 0.2],
+    ['Music desk (up) stays over the strip, so the lid opens', cm(m.DESK_Z - P.deskHeight * Math.sin(s) - m.LID_FRONT), 0.5],
+    ['Folded music desk stays on the lid', cm(m.DESK_Z - P.deskHeight - (m.BACK + m.T)), 0],
     ['Tablet fits the music desk (height)', cm(P.deskHeight - P.deskLipHeight - P.tabletHeight), 0],
     // The keyboard's body runs on behind the arms, inside the rim.
     ['Keyboard fits inside the rim', cm(rectInsideBy(caseOutline(P, m.L, m.T, FRONT), { x0: -m.CTRL_W / 2, x1: m.CTRL_W / 2, z0: m.ctrlBackZ, z1: m.CHEEK_BACK })), 0.5],
     ['Keyboard back clears the gear', cm(m.ctrlBackZ - Math.max(...g.map(it => it.z1))), 1],
     ['Gear fits inside the rim', cm(Math.min(...g.map(it => rectInsideBy(m.inner, it)))), 0.5],
     ['Gear doesn\'t overlap', cm(Math.min(...gaps)), 0.5],
-    ['Gear fits under the lid and desk shelf', cm(Math.min(...g.map(it => ceiling(it) - it.y1))), 1],
+    ['Gear fits under the lid', cm(Math.min(...g.map(it => m.RIM_TOP - it.y1))), 1],
     ['The bent side has room to curve', cm(m.Z_BEND - (m.BACK + m.TAIL_R)), 10],
     ['Stands steady: centre inside the three legs', cm(triMargin), 10],
     ['Leg blocks sit under the case', cm(Math.min(...m.legs.map(l => insideBy(footprint, [l.x, l.z]) - P.legBlockSize / 2))), 0],
