@@ -10,7 +10,7 @@ Milestone 0's render command and headless tests are the base: this milestone mea
 
 | Step | What | Status |
 |---|---|---|
-| [1.1](#11-audio-analysis-for-agents) | Audio analysis for agents: Python tools that measure a render and draw its spectrogram; sound-quality metric tests use them | In progress |
+| [1.1](#11-audio-analysis-for-agents) | Audio analysis for agents: Python tools that measure a render and draw its spectrogram; sound-quality metric tests use them | Done ([#27](https://github.com/kdaquila/piano-lab/pull/27)) |
 | [1.2](#12-the-damped-modal-string) | The damped modal string: notes decay by themselves, per key, with a **detail** setting from day one | Not started |
 | [1.3](#13-what-a-voice-costs) | What a voice costs: a cost-per-voice benchmark in the gate, and the block-time budget share in the monitor and the web UI | Not started |
 
