@@ -1,5 +1,5 @@
-// The settings panel, which slides in from the side: the audio output, the MIDI inputs and the
-// tuning. Set once and left alone, so they stay out of the way of playing. Changing a device
+// The settings panel, which slides in from the side: the audio output, the MIDI inputs, the
+// tuning, and network mode with pairing. Set once and left alone, so they stay out of the way of playing. Changing a device
 // reopens it, with a short dropout.
 
 import {
@@ -19,6 +19,7 @@ import {
     Typography,
 } from '@mui/material';
 import type { ReactNode } from 'react';
+import { NetworkSettings } from './pairing/NetworkSettings.tsx';
 import { usePiano, useSender } from './piano.tsx';
 import { SettingSlider } from './SettingSlider.tsx';
 
@@ -57,6 +58,8 @@ export function SettingsPanel({ open, onClose }: Props): ReactNode {
                     <MidiSettings />
                     <Divider />
                     <SettingSlider name="tuning.a4Hz" label="Tuning (A4)" />
+                    <Divider />
+                    <NetworkSettings />
                 </Stack>
             </Box>
         </Drawer>

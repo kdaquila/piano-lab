@@ -2,20 +2,18 @@
 // and keys held anywhere light up.
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { Keyboard, touchVelocity } from '../src/keyboard/Keyboard.tsx';
-import { PianoProvider, type Sender } from '../src/piano.tsx';
+import { PianoProvider } from '../src/piano.tsx';
 import { createPianoStore } from '../src/store.ts';
+import { standInApi, standInSender } from './stand-ins.ts';
 
 function setUp() {
     const store = createPianoStore();
     const sent: unknown[] = [];
-    const sender: Sender = {
-        send: vi.fn<Sender['send']>((command) => sent.push(command) > 0),
-        setSettings: vi.fn<Sender['setSettings']>(() => true),
-    };
+    const sender = standInSender(sent);
     const view = render(
-        <PianoProvider store={store} sender={sender}>
+        <PianoProvider store={store} sender={sender} api={standInApi()}>
             <Keyboard />
         </PianoProvider>,
     );

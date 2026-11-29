@@ -70,6 +70,11 @@ export interface ServerOptions {
      * network mode is on; none otherwise (and by default).
      */
     ownAddresses?: () => ReadonlySet<string>;
+    /**
+     * This computer's IPv4 addresses for devices to reach it at, likeliest first (network.ts's
+     * `addressesForDevices`); by default, those in `ownAddresses`.
+     */
+    addressesForDevices?: () => Promise<string[]>;
 }
 
 /**
@@ -488,7 +493,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         return { thisComputer: false, device: from.device };
     });
 
-    app.post(paths.pairingCode, { schema: { body: NoBody } }, (request, reply) => {
+    app.post(paths.pairingCode, { schema: { body: NoBody } }, async (request, reply) => {
         const own = [...(options.ownAddresses?.() ?? noAddresses)];
         if (own.length === 0) {
             return reply
@@ -496,12 +501,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
                 .send(errorReply('refused', 'network mode is off: turn it on to pair a device'));
         }
         // The IPv4 addresses: the ones people can read and type.
+        const addresses =
+            (await options.addressesForDevices?.()) ??
+            own.filter((address) => !address.startsWith('['));
         const port = localPort(request);
         const code: NewPairingCode = {
             ...pairing.newCode(),
-            urls: own
-                .filter((address) => !address.startsWith('['))
-                .map((address) => `http://${address}:${port}`),
+            urls: addresses.map((address) => `http://${address}:${port}`),
         };
         return code;
     });

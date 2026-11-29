@@ -19,7 +19,7 @@ import {
 } from './settings/schema.ts';
 import { serverSchema, serverSections, type Listen } from './settings/server-schema.ts';
 import { SettingsRefused, SettingsStore } from './settings/store.ts';
-import { NetworkListener, ownAddresses } from './network.ts';
+import { NetworkListener, addressesForDevices, ownAddresses } from './network.ts';
 import { Pairing, pairedDevicesFileName } from './pairing.ts';
 import { openBrowser, webUiFolder } from './web-ui.ts';
 
@@ -30,9 +30,9 @@ function version(): string {
     return manifest.version;
 }
 
-/** Where devices on the network reach piano-lab on `port`: this computer's IPv4 addresses, for people. */
-function networkUrls(port: number): string {
-    const addresses = [...ownAddresses()].filter((address) => !address.startsWith('['));
+/** Where devices on the network reach piano-lab on `port`: this computer's IPv4 addresses, likeliest first, for people. */
+async function networkUrls(port: number): Promise<string> {
+    const addresses = await addressesForDevices();
     return addresses.length > 0
         ? addresses.map((address) => `http://${address}:${port}`).join(' or ')
         : `port ${port} (this computer has no network address right now)`;
@@ -146,7 +146,7 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         }
         log.info(
             listen === 'network'
-                ? `network mode is on: devices on the network can pair at ${networkUrls(port)}`
+                ? `network mode is on: devices on the network can pair at ${await networkUrls(port)}`
                 : 'network mode is off: only this computer can reach piano-lab',
         );
     };
@@ -175,6 +175,7 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         onStop: () => void stop(),
         webUi,
         ownAddresses: () => (network.listening ? ownAddresses() : new Set()),
+        addressesForDevices,
     });
     const network = new NetworkListener(app, port);
     try {

@@ -7,6 +7,7 @@
 // itself does when it listens on several addresses: `app.routing` for requests, and WebSocket
 // upgrades passed to the app's own server, where @fastify/websocket takes them.
 
+import { createSocket } from 'node:dgram';
 import { createServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
@@ -35,6 +36,71 @@ export function ownAddresses(): Set<string> {
         }
     }
     return found;
+}
+
+/**
+ * The first bytes of the hardware addresses virtual network adapters get (VirtualBox, Hyper-V
+ * and WSL, Docker, VMware, Parallels): addresses on them are rarely where a phone is.
+ */
+const virtualAdapters = [
+    '0a:00:27',
+    '08:00:27',
+    '00:15:5d',
+    '02:42:',
+    '00:50:56',
+    '00:0c:29',
+    '00:05:69',
+    '00:1c:42',
+];
+
+/**
+ * The address this computer's own traffic to the wider network goes out from: the one on its
+ * default route (usually the Wi-Fi or Ethernet a phone is on). Found by "connecting" a UDP socket
+ * to an address reserved for documentation, which sends nothing but makes the system choose.
+ * Undefined when there's no such route.
+ */
+export function defaultRouteAddress(): Promise<string | undefined> {
+    return new Promise((resolve) => {
+        const socket = createSocket('udp4');
+        const done = (address: string | undefined) => {
+            socket.close();
+            resolve(address);
+        };
+        socket.once('error', () => done(undefined));
+        socket.connect(9, '192.0.2.1', () => {
+            try {
+                done(socket.address().address);
+            } catch {
+                done(undefined);
+            }
+        });
+    });
+}
+
+/**
+ * This computer's IPv4 addresses on its networks, likeliest to reach a phone first: the default
+ * route's, then others, then those on virtual adapters.
+ */
+export async function addressesForDevices(): Promise<string[]> {
+    const preferred = await defaultRouteAddress();
+    const rank = (address: string, mac: string) =>
+        address === preferred
+            ? 0
+            : virtualAdapters.some((prefix) => mac.startsWith(prefix))
+              ? 2
+              : 1;
+    const found: { address: string; rank: number }[] = [];
+    for (const list of Object.values(networkInterfaces())) {
+        for (const info of list ?? []) {
+            if (!info.internal && info.family === 'IPv4') {
+                found.push({
+                    address: info.address,
+                    rank: rank(info.address, info.mac.toLowerCase()),
+                });
+            }
+        }
+    }
+    return found.toSorted((a, b) => a.rank - b.rank).map((each) => each.address);
 }
 
 /** The listener on every address, for network mode. */

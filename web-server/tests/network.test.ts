@@ -12,7 +12,13 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { LiveHub } from '../src/live.ts';
 import { Pairing } from '../src/pairing.ts';
-import { isLoopback, NetworkListener, ownAddresses } from '../src/network.ts';
+import {
+    addressesForDevices,
+    defaultRouteAddress,
+    isLoopback,
+    NetworkListener,
+    ownAddresses,
+} from '../src/network.ts';
 import {
     allowedHost,
     allowedOrigin,
@@ -29,6 +35,18 @@ describe('isLoopback', () => {
         for (const address of ['192.168.1.23', '::ffff:192.168.1.23', 'fe80::1', '::', '0.0.0.0']) {
             expect(isLoopback(address), address).toBe(false);
         }
+    });
+});
+
+describe("this computer's addresses for devices", () => {
+    it('come IPv4 only, with the default route’s first', async () => {
+        const addresses = await addressesForDevices();
+        const own = ownAddresses();
+        for (const address of addresses) expect(own.has(address), address).toBe(true);
+        expect(addresses.every((address) => !address.startsWith('['))).toBe(true);
+        const preferred = await defaultRouteAddress();
+        // With no default route (no network at all), there's nothing to put first.
+        expect(addresses[0]).toBe(preferred ?? addresses[0]);
     });
 });
 

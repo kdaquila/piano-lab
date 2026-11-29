@@ -1,4 +1,5 @@
-// The web UI's one screen: a bar with the status and the settings button; the controls played
+// The web UI's one screen (or, on a device that hasn't paired, the pairing screen): a bar with
+// the status and the settings button; the controls played
 // with (volume and release); the keyboard along the bottom, where the hands rest on a touch
 // screen; and the log's status line under it. Settings and the log open as panels.
 
@@ -16,11 +17,25 @@ import {
 import { useState, type ReactNode } from 'react';
 import { Keyboard } from './keyboard/Keyboard.tsx';
 import { LogPanel, LogStatus } from './LogPanel.tsx';
+import { PairingScreen } from './pairing/PairingScreen.tsx';
 import { usePiano } from './piano.tsx';
 import { SettingSlider } from './SettingSlider.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
 
-export function App(): ReactNode {
+interface Props {
+    /** A pairing code from the page's address (a QR code's), for the pairing screen. */
+    pairCode?: string | undefined;
+}
+
+export function App({ pairCode }: Props): ReactNode {
+    const unpaired = usePiano((state) => state.client === 'unpaired');
+    // A code works once: a device unpaired later starts again with an empty screen.
+    const [code, setCode] = useState(pairCode);
+    return unpaired ? <PairingScreen code={code} onPaired={() => setCode(undefined)} /> : <Piano />;
+}
+
+/** The piano: everything once this page may use piano-lab. */
+function Piano(): ReactNode {
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [logOpen, setLogOpen] = useState(false);
     return (
@@ -30,6 +45,7 @@ export function App(): ReactNode {
                     <Typography variant="h6" component="h1" sx={{ flex: 1 }}>
                         piano-lab
                     </Typography>
+                    <NetworkOn />
                     <Status />
                     <IconButton
                         aria-label="Open settings"
@@ -82,6 +98,12 @@ function Status(): ReactNode {
                   : (['Audio starting…', 'info'] as const);
     // An <output>: a status that screen readers announce when it changes.
     return <Chip component="output" label={label} color={color} />;
+}
+
+/** A reminder, while network mode is on, that devices on the network may be using piano-lab. */
+function NetworkOn(): ReactNode {
+    const on = usePiano((state) => state.settings['server.listen'] === 'network');
+    return on ? <Chip label="Network on" variant="outlined" sx={{ mr: 1 }} /> : null;
 }
 
 /** The output level, as a thin bar beside the volume. */

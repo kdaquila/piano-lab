@@ -3,6 +3,7 @@
 // with no nested trees, so each component picks out exactly what it shows.
 
 import type {
+    ClientInfo,
     Devices,
     LogLevel,
     ServiceState,
@@ -11,6 +12,12 @@ import type {
     SettingValues,
 } from '@piano-lab/web-api';
 import { create } from 'zustand';
+
+/**
+ * What this page is to piano-lab: not known yet, a device to pair first, this computer, or a
+ * paired device.
+ */
+export type Client = 'unknown' | 'unpaired' | ClientInfo;
 
 /** The link to piano-lab: connecting (or reconnecting), or open. */
 export type Connection = 'connecting' | 'open';
@@ -35,6 +42,7 @@ export interface LogEntry {
 export const maxLogEntries = 500;
 
 export interface PianoState {
+    client: Client;
     connection: Connection;
     /** What the audio service is doing, as piano-lab last said; undefined until it has. */
     service: ServiceState | undefined;
@@ -56,6 +64,7 @@ export interface PianoState {
 
 /** How the store changes: one function per kind of news. */
 export interface PianoActions {
+    setClient(client: Client): void;
     setConnection(connection: Connection): void;
     setService(service: ServiceState): void;
     setSettings(values: SettingValues): void;
@@ -73,6 +82,7 @@ export type PianoStore = PianoState & PianoActions;
 
 /** The state before piano-lab has said anything. */
 export const initialState: PianoState = {
+    client: 'unknown',
     connection: 'connecting',
     service: undefined,
     settings: {},
@@ -97,6 +107,7 @@ export function createPianoStore() {
                     ? { connection }
                     : { connection, heldKeys: {}, level: 0, service: undefined },
             ),
+        setClient: (client) => set({ client }),
         setService: (service) => set({ service }),
         setSettings: (values) => set({ settings: { ...values } }),
         setSchema: (infos) => set({ schema: Object.fromEntries(infos.map((i) => [i.name, i])) }),

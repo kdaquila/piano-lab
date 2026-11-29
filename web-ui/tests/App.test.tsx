@@ -5,9 +5,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { SettingInfo } from '@piano-lab/web-api';
 import { App } from '../src/App.tsx';
-import { PianoProvider, type Sender } from '../src/piano.tsx';
+import { PianoProvider } from '../src/piano.tsx';
 import { confirmWithinMs, formatValue } from '../src/SettingSlider.tsx';
 import { createPianoStore } from '../src/store.ts';
+import { standInApi, standInSender } from './stand-ins.ts';
 
 const number = (name: string, min: number, max: number, unit = ''): SettingInfo => ({
     name,
@@ -24,12 +25,9 @@ const number = (name: string, min: number, max: number, unit = ''): SettingInfo 
 
 function setUp() {
     const store = createPianoStore();
-    const sender: Sender = {
-        send: vi.fn<Sender['send']>(() => true),
-        setSettings: vi.fn<Sender['setSettings']>(() => true),
-    };
+    const sender = standInSender();
     render(
-        <PianoProvider store={store} sender={sender}>
+        <PianoProvider store={store} sender={sender} api={standInApi()}>
             <App />
         </PianoProvider>,
     );
