@@ -78,6 +78,7 @@ Everything runs through npm, from any terminal. The commands set up the Visual S
 | `npm run render -- <file>` | Builds, then renders a music file to WAV (see [Rendering](#rendering-a-music-file-to-wav)) |
 | `npm run fuzz` | Builds the audio service's fuzz targets, then runs each for 5 minutes (`npm run fuzz -- <seconds> [target]` for another length or one target); see [docs/security.md](docs/security.md#fuzz-tests) |
 | `npm run audit` | Checks the npm packages and the C++ dependencies for known security advisories (needs the network); run it at the start of each plan step |
+| `npm run blender -- grand` | Opens the short grand cabinet model in Blender 5.3+ (see [docs/hardware](docs/hardware/README.md#the-blender-models)) |
 
 Each one runs every part of the project. To run one part only, add its name: `npm run build:audio` builds just the C++ (the sound engine and the audio service), `npm run build:web` the web server and the web API (compiled to their `dist/` folders), and `npm run build:ui` the web UI.
 
