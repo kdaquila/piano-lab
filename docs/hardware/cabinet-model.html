@@ -18,6 +18,7 @@
   #ptbar button { font-size: 12px; margin-left: 6px; }
   #ptbar label { display: inline; margin-right: 8px; }
   #ptbar select { font-size: 12px; }
+  #ptshown { font-size: 12px; opacity: .75; }
   /* The path-traced still draws on its own WebGPU canvas, over the real-time one; the last
      denoised frame is held on a 2D canvas over that. */
   /* All three canvases fill the frame: the whole window, or a smaller box in its middle. */
@@ -26,6 +27,11 @@
   /* three.js gives its canvases an inline display: block, which would beat the hidden attribute. */
   #ptcanvas[hidden], #ptsnap[hidden] { display: none !important; }
   #ui, #report, #hint, #toast { z-index: 1; }
+  /* Lock view: a pane over the canvases (below the panels) takes the mouse, which then zooms and
+     pans the picture instead of moving the camera. */
+  #lens { position: fixed; inset: 0; z-index: 0; cursor: grab; }
+  #lens.dragging { cursor: grabbing; }
+  #lens[hidden] { display: none; }
   #hint { position: fixed; left: 12px; bottom: 10px; color: #333; font-size: 12px; opacity: .7; }
   #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   /* lil-gui: values that differ from the committed defaults are highlighted. */
@@ -72,6 +78,7 @@
       <option value="50">50%</option>
     </select>
   </label>
+  <label><input type="checkbox" id="lockview"> Lock view (zoom and pan the picture)</label>
   <label id="ptlabel" hidden><input type="checkbox" id="pathtrace"> Path-traced still</label>
   <button id="resetview">Reset view</button>
   <div id="ptbar" hidden>
@@ -85,6 +92,7 @@
     </label>
     <label><input type="checkbox" id="ptdenoise" checked> Denoise</label>
     <div><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
+    <div id="ptshown" hidden></div>
   </div>
 </div>
 <div id="report"></div>
@@ -348,13 +356,64 @@ function placeCanvases() {
   renderer.setSize(w, h);
   pt.gpu?.setSize(w, h);
   for (const el of [renderer.domElement, pt.gpu?.domElement, document.getElementById('ptsnap')]) if (el) Object.assign(el.style, box);
+  applyLens();
 }
 // A new window or frame size starts the still over (its resolution and projection changed).
 function layoutFrame() {
+  lens.s = 1; lens.x = lens.y = 0;
   placeCanvases();
   if (pt.tracer) { restartSchedule(); pt.tracer.updateCamera(); }
 }
 frameSel.addEventListener('change', layoutFrame);
+
+// Lock view: the camera stays put (so the path-traced still keeps refining), and the mouse zooms
+// and pans the picture on screen instead: scroll zooms towards the cursor, drag pans, double-click
+// fits it back. Zoomed in, pixels show as crisp squares, to judge noise and detail.
+const lockBox = document.getElementById('lockview');
+const hintEl = document.getElementById('hint'), hintText = hintEl.textContent;
+const lensEl = document.createElement('div');
+lensEl.id = 'lens'; lensEl.hidden = true;
+document.body.append(lensEl); // after the canvases (the still's go right after the real-time one), so above them
+const lens = { s: 1, x: 0, y: 0, drag: null };
+function applyLens() {
+  const tf = lens.s === 1 && !lens.x && !lens.y ? '' : `translate(${lens.x}px, ${lens.y}px) scale(${lens.s})`;
+  for (const el of [renderer.domElement, pt.gpu?.domElement, document.getElementById('ptsnap')]) {
+    if (!el) continue;
+    el.style.transformOrigin = '0 0';
+    el.style.transform = tf;
+    el.style.imageRendering = lens.s >= 2 ? 'pixelated' : '';
+  }
+}
+lockBox.addEventListener('change', () => {
+  const on = lockBox.checked;
+  lensEl.hidden = !on;
+  controls.enabled = !on;
+  hintEl.textContent = on ? 'View locked: scroll to zoom the picture · drag to pan · double-click to fit' : hintText;
+  if (!on) { lens.s = 1; lens.x = lens.y = 0; applyLens(); }
+});
+lensEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = renderer.domElement.style, left = parseFloat(r.left), top = parseFloat(r.top);
+  const s = Math.min(32, Math.max(1, lens.s * Math.exp(-e.deltaY * 0.0015)));
+  // Keep the picture point under the cursor where it is.
+  const px = (e.clientX - left - lens.x) / lens.s, py = (e.clientY - top - lens.y) / lens.s;
+  lens.x = e.clientX - left - px * s; lens.y = e.clientY - top - py * s; lens.s = s;
+  if (s === 1) lens.x = lens.y = 0;
+  applyLens();
+}, { passive: false });
+lensEl.addEventListener('pointerdown', e => {
+  lens.drag = { x: e.clientX, y: e.clientY };
+  lensEl.classList.add('dragging');
+  lensEl.setPointerCapture(e.pointerId);
+});
+lensEl.addEventListener('pointermove', e => {
+  if (!lens.drag) return;
+  lens.x += e.clientX - lens.drag.x; lens.y += e.clientY - lens.drag.y;
+  lens.drag = { x: e.clientX, y: e.clientY };
+  applyLens();
+});
+for (const ev of ['pointerup', 'pointercancel']) lensEl.addEventListener(ev, () => { lens.drag = null; lensEl.classList.remove('dragging'); });
+lensEl.addEventListener('dblclick', () => { lens.s = 1; lens.x = lens.y = 0; applyLens(); });
 placeCanvases();
 // Middle-drag pans (as in Blender); the wheel zooms.
 controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
@@ -1365,6 +1424,7 @@ const OIDN_WEIGHTS = 'https://cdn.jsdelivr.net/gh/pissang/oidn-webgpu@v0.6.1/wei
 const ptBox = document.getElementById('pathtrace');
 const ptBar = document.getElementById('ptbar');
 const ptStatus = document.getElementById('ptstatus');
+const ptShown = document.getElementById('ptshown');
 const ptSave = document.getElementById('ptsave');
 const ptSamples = document.getElementById('ptsamples');
 const ptDenoise = document.getElementById('ptdenoise');
@@ -1386,7 +1446,7 @@ const holding = () => denoising() && !pt.denoiseFailed;
 // denoising, otherwise the render goes straight to the chosen count.
 function restartSchedule() {
   sched.target = holding() ? Math.min(4, ptMax()) : ptMax();
-  sched.shown = 0; sched.next = 0;
+  sched.shown = 0; sched.next = 0; sched.startedAt = performance.now(); sched.doneAt = 0; sched.shownAt = 0;
   ptSnap.hidden = true;
   ptStage.stage = ''; ptStage.samples = 0;
   if (pt.tracer) pt.tracer.maxSamples = sched.target;
@@ -1399,10 +1459,10 @@ function onRoundComplete() {
     if (ptSnap.width !== src.width || ptSnap.height !== src.height) { ptSnap.width = src.width; ptSnap.height = src.height; }
     ptSnap.getContext('2d').drawImage(src, 0, 0);
     ptSnap.hidden = false;
-    sched.shown = sched.target;
+    sched.shown = sched.target; sched.shownAt = performance.now();
   }
   if (sched.target < ptMax()) { sched.next = Math.min(sched.target * 2, ptMax()); ptStage.stage = ''; }
-  else ptStage.stage = 'complete';
+  else { ptStage.stage = 'complete'; sched.doneAt = performance.now(); }
 }
 
 async function startPathTracer() {
@@ -1506,18 +1566,23 @@ function drawPathTraced(moved) {
   if (pt.gpu) pt.gpu.domElement.hidden = !live;
   if (!live && ptSnap.hidden) renderer.render(scene, camera);
   const max = ptMax(), s = ptStage.stage;
-  const cur = Math.min(sched.target || max, Math.floor(ptStage.samples));
-  const held = sched.shown ? ` · showing ${sched.shown}, denoised` : '';
-  ptStatus.textContent =
+  const cur = Math.min(max, Math.floor(ptStage.samples));
+  // First line: the samples, always, and the time since this render started (compiling included).
+  // Second line, when denoising: which picture is on screen, and when it arrived.
+  const clock = at => { const sec = Math.floor((at - sched.startedAt) / 1000); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+  const elapsed = t && sched.startedAt ? ` · ${clock(sched.doneAt || performance.now())}` : '';
+  ptStatus.textContent = (
     !t ? 'Starting…' :
     settling ? 'Updating…' :
     t.compiling ? 'Compiling…' :
     s === 'building' ? 'Building…' :
-    s === 'complete' ? `Done: ${max} samples${denoising() ? ', denoised' : ''}` :
-    pt.denoiseFailed && denoising() ? `${cur} / ${max} samples (the denoiser failed)` :
-    s === 'denoising' ? `Denoising at ${sched.target} samples${held}` :
-    holding() && !sched.shown ? `${cur} / ${sched.target} samples for the first denoised frame` :
-    `${cur} / ${max} samples${held}`;
+    s === 'complete' ? `Done: ${max} samples` :
+    `${cur} / ${max} samples`) + elapsed;
+  ptShown.hidden = !(t && denoising() && showing);
+  ptShown.textContent =
+    pt.denoiseFailed ? 'The denoiser failed: showing the raw samples' :
+    (sched.shown ? `Showing the frame denoised at ${sched.shown} samples (${clock(sched.shownAt)})` : 'Showing the real-time view until the first denoised frame') +
+    (s === 'denoising' ? ` · denoising ${sched.target}…` : '');
   ptSave.disabled = !(live || !ptSnap.hidden);
 }
 ptSave.addEventListener('click', () => {
