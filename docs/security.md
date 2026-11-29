@@ -33,7 +33,7 @@ What we *don't* protect: secrecy. Nothing piano-lab handles is private (it's mus
 | The service pipe | the audio service (C++, glaze), only lines the web server built from validated input | the web server only |
 | MIDI from devices | JUCE, then the audio service's live MIDI | whoever plugs in a device |
 | MIDI and MusicXML files (`render`) | the audio service (C++; JUCE's MIDI and XML readers) | A8: whoever gives the user a file |
-| `settings.toml` | the web server's settings layer (TypeScript, toml-eslint-parser), also for `piano-lab render`; the audio service is given only values the layer checked | A2, A8 |
+| `settings.toml` (and `settings.toml.new`, left by a save that was cut off) | the web server's settings layer (TypeScript, toml-eslint-parser), also for `piano-lab render`; the audio service is given only values the layer checked | A2, A8 |
 | npm packages and C++ sources | npm; CMake and CPM | A7 |
 
 The design keeps C++ off the network: everything from a socket is parsed in TypeScript first, and the audio service reads only what the web server already validated and re-encoded.

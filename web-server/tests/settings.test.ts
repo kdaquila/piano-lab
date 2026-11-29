@@ -4,7 +4,7 @@
 // `piano-lab-audio schema` prints it (fixtures/settings-schema.json, checked against the program
 // by the audio service's tests).
 
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
@@ -13,7 +13,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { SettingValue, SettingValues } from '@piano-lab/web-api';
 import { takeSettingsOption } from '../src/commands.ts';
 import { withChanges } from '../src/settings/changes.ts';
-import { displayPath, loadSettings, saveSettings } from '../src/settings/files.ts';
+import {
+    displayPath,
+    loadSettings,
+    pendingSuffix,
+    saveSettings,
+    writeSafely,
+} from '../src/settings/files.ts';
 import { formatNumber, tomlNumber } from '../src/settings/format.ts';
 import { parseSettings, type Loaded } from '../src/settings/reading.ts';
 import { renderSettings } from '../src/settings/render.ts';
@@ -436,6 +442,34 @@ describe('the settings file', () => {
     });
 });
 
+describe('writeSafely', () => {
+    let folder = '';
+    afterEach(async () => {
+        if (folder) {
+            await rm(folder, { recursive: true, force: true });
+        }
+    });
+
+    it('writes over a file another program keeps reading, leaving no copy behind', async () => {
+        // Windows refuses to replace a file (rename another over it) while other programs read
+        // it, as an editor, a virus scan or the search indexer do; writing it in place works.
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-safely-'));
+        const file = join(folder, 'settings.toml');
+        await writeFile(file, 'old');
+        // Another program reading it every couple of milliseconds.
+        const reader = setInterval(() => readFileSync(file, 'utf8'), 2);
+        try {
+            for (let i = 0; i < 50; i++) {
+                expect(await writeSafely(file, `new ${String(i)}`)).toBeUndefined();
+            }
+        } finally {
+            clearInterval(reader);
+        }
+        expect(await readFile(file, 'utf8')).toBe('new 49');
+        await expect(access(file + pendingSuffix)).rejects.toThrow('ENOENT');
+    });
+});
+
 describe('withChanges', () => {
     it('applies valid changes by name', () => {
         const changed = withChanges(
@@ -536,7 +570,7 @@ describe('SettingsStore', () => {
         }
     });
 
-    /** A store on a file in a new folder, applying changes as asked, saving after 20 ms. */
+    /** A store on a file in a new folder, applying changes as asked, saving (and retrying) after 20 ms. */
     async function store(
         text: string | undefined,
         apply: (changes: SettingValues) => Promise<SettingValues> = (changes) =>
@@ -548,7 +582,14 @@ describe('SettingsStore', () => {
             await writeFile(file, text);
         }
         const log = memoryLog();
-        const opened = await SettingsStore.open({ file, schema, log, apply, saveDelayMs: 20 });
+        const opened = await SettingsStore.open({
+            file,
+            schema,
+            log,
+            apply,
+            saveDelayMs: 20,
+            retryDelayMs: 20,
+        });
         return { settings: opened, file, log };
     }
 
@@ -612,6 +653,62 @@ describe('SettingsStore', () => {
         expect(await readFile(file, 'utf8')).toContain('\ngain = 0.6\n');
         await expect(readFile(`${file}.bak`)).rejects.toThrow('ENOENT');
     });
+
+    it('finishes a save that was cut off, keeping the half-written file as .bak', async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
+        const file = join(folder, 'settings.toml');
+        const whole = settingsText(valuesWith({ 'sine.gain': 0.5 }), schema);
+        // Cut off while writing the file itself: the copy is whole, the file isn't.
+        const half = whole.slice(0, whole.indexOf('[sine]'));
+        await writeFile(file, half);
+        await writeFile(file + pendingSuffix, whole);
+        const log = memoryLog();
+        const apply = (changes: SettingValues) => Promise.resolve(changes);
+        const settings = await SettingsStore.open({ file, schema, log, apply });
+        expect(settings.values()['sine.gain']).toBe(0.5);
+        expect(await readFile(file, 'utf8')).toBe(whole);
+        expect(await readFile(`${file}.bak`, 'utf8')).toBe(half);
+        await expect(access(file + pendingSuffix)).rejects.toThrow('ENOENT');
+        expect(log.lines[0]).toBe(
+            `warn: piano-lab stopped in the middle of saving ${displayPath(file)} last time; finished the save from ${displayPath(file + pendingSuffix)}; kept what it held as ${displayPath(`${file}.bak`)}`,
+        );
+    });
+
+    it('drops a copy that was cut off itself, and reads the file as it is', async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
+        const file = join(folder, 'settings.toml');
+        const current = settingsText(valuesWith({ 'sine.gain': 0.4 }), schema);
+        const next = settingsText(valuesWith({ 'sine.gain': 0.5 }), schema);
+        await writeFile(file, current);
+        // Cut off while writing the copy: the file itself was never touched.
+        await writeFile(file + pendingSuffix, next.slice(0, next.length - 20));
+        const log = memoryLog();
+        const apply = (changes: SettingValues) => Promise.resolve(changes);
+        const settings = await SettingsStore.open({ file, schema, log, apply });
+        expect(settings.values()['sine.gain']).toBe(0.4);
+        expect(await readFile(file, 'utf8')).toBe(current);
+        await expect(access(file + pendingSuffix)).rejects.toThrow('ENOENT');
+        await expect(access(`${file}.bak`)).rejects.toThrow('ENOENT');
+        expect(log.lines).toEqual([`info: settings: ${displayPath(file)}`]);
+    });
+
+    it('keeps trying a save that failed, logging it once, until it works', async () => {
+        const { settings, file, log } = await store(undefined);
+        // Something the file can't replace, for now: a folder in its place.
+        await rm(file);
+        await mkdir(file);
+        await settings.change({ 'sine.gain': 0.5 });
+        await settings.flush();
+        const failed = log.lines.filter((line) => line.startsWith('error: settings not saved'));
+        expect(failed).toHaveLength(1);
+        expect(failed[0]).toContain('; trying again');
+        await rm(file, { recursive: true });
+        await expect
+            .poll(() => log.lines.at(-1), { timeout: 10_000 })
+            .toBe(`info: settings saved to ${displayPath(file)} after all`);
+        expect(await readFile(file, 'utf8')).toContain('\ngain = 0.5\n');
+        expect(log.lines.filter((line) => line.startsWith('error'))).toHaveLength(1);
+    }, 20_000);
 
     it('changes nothing when the part refuses, and saves nothing', async () => {
         const { settings, file } = await store(undefined, () =>
@@ -678,6 +775,22 @@ describe('renderSettings', () => {
             values: { ...Object.fromEntries(builtIn), 'tuning.a4Hz': 415, 'audio.type': 'ASIO' },
             warnings: [`${displayPath(install)}:6: unknown section or setting 'x'; ignored`],
         });
+    });
+
+    it("reads a cut-off save's settings from its copy, writing nothing", async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
+        const install = join(folder, 'settings.toml');
+        const whole = settingsText(valuesWith({ 'tuning.a4Hz': 415 }), schema);
+        await writeFile(install, whole.slice(0, 40));
+        await writeFile(install + pendingSuffix, whole);
+        const settings = await renderSettings(undefined, install, schema);
+        expect(settings).toMatchObject({
+            source: displayPath(install + pendingSuffix),
+            warnings: [],
+        });
+        expect('values' in settings && settings.values['tuning.a4Hz']).toBe(415);
+        expect(await readFile(install, 'utf8')).toBe(whole.slice(0, 40));
+        expect(await readFile(install + pendingSuffix, 'utf8')).toBe(whole);
     });
 
     it('uses a file named with --settings instead', async () => {

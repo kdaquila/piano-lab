@@ -4,9 +4,17 @@
 // (the audio service; from 0.9 the web server too) get their values from here, and never touch
 // the file.
 
+import { rm } from 'node:fs/promises';
 import type { SettingInfo, SettingValue, SettingValues } from '@piano-lab/web-api';
 import { withChanges } from './changes.ts';
-import { displayPath, loadSettings, saveSettings, writeAtomically } from './files.ts';
+import {
+    displayPath,
+    loadSettings,
+    pendingSuffix,
+    readPendingSave,
+    saveSettings,
+    writeSafely,
+} from './files.ts';
 import { sameValue } from './format.ts';
 import { builtInValues, splitName, type SettingsSchema } from './schema.ts';
 import { starterSettings } from './writing.ts';
@@ -20,6 +28,9 @@ export interface SettingsLog {
 
 /** How long after the last change the file is saved, so a slider drag is one write. */
 export const saveDelayMs = 1000;
+
+/** How long after a failed save it's tried again. */
+export const retryDelayMs = 5000;
 
 /** A change refused by the schema: an unknown setting, or a value of the wrong kind or out of range. */
 export class SettingsRefused extends Error {
@@ -43,6 +54,8 @@ export interface SettingsStoreOptions {
     apply: (changes: SettingValues) => Promise<SettingValues>;
     /** A shorter `saveDelayMs`, for tests. */
     saveDelayMs?: number;
+    /** A shorter `retryDelayMs`, for tests. */
+    retryDelayMs?: number;
 }
 
 /** The settings piano-lab runs with. Create one with `SettingsStore.open`. */
@@ -54,6 +67,8 @@ export class SettingsStore {
     #lastKnown: string | undefined;
     #saveTimer: NodeJS.Timeout | undefined;
     #saving: Promise<void> = Promise.resolve();
+    /** Whether the last save failed (it was logged, and is being retried). */
+    #failing = false;
 
     private constructor(
         options: SettingsStoreOptions,
@@ -72,12 +87,16 @@ export class SettingsStore {
      * settings (and is kept as `.bak` by the first save). With no file yet, writes the starter
      * file, which lists every setting. Without a schema there's nothing to read the file with: it
      * isn't touched, and the built-in settings are used.
+     *
+     * A save that was cut off last time (by a crash, or a power cut) is finished first, from the
+     * copy it left (see `writeSafely`).
      */
     static async open(options: SettingsStoreOptions): Promise<SettingsStore> {
         const { file, schema, log } = options;
         if (schema === undefined) {
             return new SettingsStore(options, new Map(), undefined);
         }
+        await finishCutOffSave(file, schema, log);
         const loaded = await loadSettings(file, schema);
         if ('error' in loaded) {
             if (!loaded.missing) {
@@ -85,7 +104,7 @@ export class SettingsStore {
                 return new SettingsStore(options, builtInValues(schema), undefined);
             }
             const starter = starterSettings(schema);
-            const written = await writeAtomically(file, starter);
+            const written = await writeSafely(file, starter);
             if (written) {
                 log.warn(`${written.error}; using the built-in settings`);
                 return new SettingsStore(options, builtInValues(schema), undefined);
@@ -179,8 +198,25 @@ export class SettingsStore {
         }
         const saved = await saveSettings(file, this.#values, this.#schema, this.#lastKnown);
         if ('error' in saved) {
-            log.error(`settings not saved: ${saved.error}`);
+            // Logged once until a save works again; meanwhile it keeps trying, so a file held
+            // open for a while (by an editor, a virus scan or a backup) doesn't lose the change.
+            if (!this.#failing) {
+                log.error(`settings not saved: ${saved.error}; trying again`);
+            }
+            this.#failing = true;
+            if (this.#saveTimer === undefined) {
+                this.#saveTimer = setTimeout(
+                    () => void this.flush(),
+                    this.#options.retryDelayMs ?? retryDelayMs,
+                );
+                // Retrying never keeps piano-lab running once it's been told to stop.
+                this.#saveTimer.unref();
+            }
             return;
+        }
+        if (this.#failing) {
+            log.info(`settings saved to ${displayPath(file)} after all`);
+            this.#failing = false;
         }
         if (saved.backup !== undefined) {
             log.warn(
@@ -189,4 +225,38 @@ export class SettingsStore {
         }
         this.#lastKnown = saved.text;
     }
+}
+
+/**
+ * Finishes a save that was cut off: when `file` + `pendingSuffix` holds a whole save that the
+ * file doesn't, saves it again, keeping whatever the file holds as `.bak` (it may be half
+ * written, or edited by hand since). A broken copy (cut off itself, before the file was touched)
+ * is just removed.
+ */
+async function finishCutOffSave(
+    file: string,
+    schema: SettingsSchema,
+    log: SettingsLog,
+): Promise<void> {
+    const pending = file + pendingSuffix;
+    const cutOff = await readPendingSave(file, schema);
+    if (cutOff === undefined) {
+        await rm(pending, { force: true }).catch(() => {});
+        return;
+    }
+    const onDisk = await loadSettings(file, schema);
+    if ('text' in onDisk && onDisk.text === cutOff.text) {
+        await rm(pending, { force: true }).catch(() => {});
+        return;
+    }
+    const saved = await saveSettings(file, cutOff.values, schema, undefined);
+    if ('error' in saved) {
+        log.error(`couldn't finish the save that was cut off last time: ${saved.error}`);
+        return;
+    }
+    const kept =
+        saved.backup === undefined ? '' : `; kept what it held as ${displayPath(saved.backup)}`;
+    log.warn(
+        `piano-lab stopped in the middle of saving ${displayPath(file)} last time; finished the save from ${displayPath(pending)}${kept}`,
+    );
 }

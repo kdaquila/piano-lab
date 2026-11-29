@@ -372,6 +372,7 @@ Decided while building 0.7 (2026-11-28):
 - **The schema is read at runtime** from the audio service it's about, so they can't disagree; a captured copy is only for tests, and checked.
 - **TOML parser: toml-eslint-parser 1.0.3** (MIT, one dependency), for the line of every key and value. See [vision.md](../vision.md#technology).
 - **-0.0 reads as 0.** No setting tells them apart, and writing it back as 0 keeps the file's round trip exact. (Found by the new fuzz test.)
+- **Saving writes a copy first, then the file in place.** Each save writes `settings.toml.new` and waits until it's on the disk, then overwrites `settings.toml` itself and deletes the copy. A crash or power cut at any moment leaves the old settings or the new ones: at the next start, a whole `.new` that the file doesn't match finishes the save (keeping the file as `.bak`), and a broken one is dropped. A save that fails is logged once and tried again every 5 s. Considered: writing a temporary file and renaming it over `settings.toml` (what 0.6 did), but Windows refuses that rename while another program reads the file, which an editor, a virus scan or a script polling it may well be doing: under a reader polling every 2 ms, 1,998 of 2,000 renames failed, while writing in place never did.
 
 ## 0.9 Network mode and pairing
 

@@ -1,7 +1,7 @@
-// The settings file on disk: reading it, and saving over it without losing hand edits.
+// The settings file on disk: reading it, and saving over it without losing hand edits or, if
+// piano-lab or the computer stops in the middle of a save, the settings.
 
-import { randomBytes } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { open, readFile, rm } from 'node:fs/promises';
 import type { SettingValue } from '@piano-lab/web-api';
 import { parseSettings, type Loaded } from './reading.ts';
 import type { SettingsSchema } from './schema.ts';
@@ -12,6 +12,12 @@ export const settingsFileName = 'settings.toml';
 
 /** The name of the copy kept of a file piano-lab didn't write, before replacing it: `settings.toml.bak`. */
 export const backupSuffix = '.bak';
+
+/**
+ * The name of the copy of a save in progress, written before the settings file itself:
+ * `settings.toml.new`. It's deleted once the save is done, so finding it means a save was cut off.
+ */
+export const pendingSuffix = '.new';
 
 /** A path for messages, with forward slashes (as the audio service writes them). */
 export function displayPath(path: string): string {
@@ -77,23 +83,89 @@ export async function loadSettings(path: string, schema: SettingsSchema): Promis
 }
 
 /**
- * Writes `data` (text is written as UTF-8) to `path` so that the file is always whole: to a new
- * file beside it first, which then replaces it. Returns why not, if it couldn't; then the file is
- * as it was.
+ * Errors Windows gives for writing a file another program has open at that moment in a way that
+ * doesn't allow it (a virus scan, the search indexer, an editor). They pass, so it's tried again.
  */
-export async function writeAtomically(
+const fileInUse = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/** How long to wait before each new try of opening a file that's in use: 1.3 s in all. */
+const openRetriesMs = [10, 20, 40, 80, 150, 300, 700];
+
+/**
+ * Writes `data` (text as UTF-8) to `path` in place, replacing what's there, and waits until it's
+ * on the disk. Opening it is tried again for a moment while the file is in use.
+ */
+async function writeDurably(path: string, data: string | Uint8Array): Promise<void> {
+    for (const waitMs of [...openRetriesMs, undefined]) {
+        let file;
+        try {
+            file = await open(path, 'w');
+        } catch (error) {
+            const code = (error as NodeJS.ErrnoException).code;
+            if (waitMs === undefined || code === undefined || !fileInUse.has(code)) throw error;
+            await new Promise((resolve) => setTimeout(resolve, waitMs));
+            continue;
+        }
+        try {
+            await file.writeFile(data);
+            await file.sync();
+        } finally {
+            await file.close();
+        }
+        return;
+    }
+}
+
+/**
+ * Writes `text` to the settings file at `path` so that a crash or power cut at any moment leaves
+ * either the old settings or the new ones: first to `path` + `pendingSuffix`, then over the file
+ * itself, in place, and then the copy is deleted. (In place rather than renaming the copy over
+ * it, since Windows refuses to replace a file that other programs are reading far more often
+ * than it refuses to write one.) If it stops partway, `readPendingSave` finds the copy.
+ *
+ * Returns why not, if it couldn't. The copy is then left, so the save isn't lost: the next try,
+ * or the next start (`readPendingSave`), finishes it.
+ */
+export async function writeSafely(
     path: string,
-    data: string | Uint8Array,
+    text: string,
 ): Promise<{ error: string } | undefined> {
-    const temporary = `${path}.${randomBytes(4).toString('hex')}.tmp`;
+    const pending = path + pendingSuffix;
     try {
-        await writeFile(temporary, data, { flag: 'wx' });
-        await rename(temporary, path);
-        return undefined;
+        await writeDurably(pending, text);
     } catch (error) {
-        await rm(temporary, { force: true }).catch(() => {});
+        await rm(pending, { force: true }).catch(() => {});
+        return { error: `couldn't write ${displayPath(pending)}: ${String(error)}` };
+    }
+    try {
+        await writeDurably(path, text);
+    } catch (error) {
         return { error: `couldn't write ${displayPath(path)}: ${String(error)}` };
     }
+    await rm(pending, { force: true }).catch(() => {});
+    return undefined;
+}
+
+/**
+ * The settings of a save that was cut off (see `writeSafely`): what `path` + `pendingSuffix`
+ * holds, when that copy is whole, i.e. exactly what piano-lab writes for the settings it holds.
+ * Nothing when there's no copy, or only a broken one (cut off itself, before the settings file
+ * was touched).
+ */
+export async function readPendingSave(
+    path: string,
+    schema: SettingsSchema,
+): Promise<Loaded | undefined> {
+    const read = await readBytes(path + pendingSuffix);
+    const text = 'bytes' in read ? asText(read.bytes) : undefined;
+    if (text === undefined) {
+        return undefined;
+    }
+    const loaded = parseSettings(text, displayPath(path + pendingSuffix), schema);
+    if ('error' in loaded || settingsText(loaded.values, schema) !== text) {
+        return undefined;
+    }
+    return loaded;
 }
 
 /** What `saveSettings` did. */
@@ -122,7 +194,7 @@ function isOwnFile(
 }
 
 /**
- * Writes `settingsText(values)` to `path`, atomically.
+ * Writes `settingsText(values)` to `path`, safely (see `writeSafely`).
  *
  * piano-lab owns the file while it runs, but someone may still edit it. So unless the file on
  * disk is exactly `lastKnown` (the text last read from or written to it) and exactly what
@@ -145,15 +217,17 @@ export async function saveSettings(
     }
     if ('bytes' in current && !isOwnFile(asText(current.bytes), lastKnown, schema)) {
         const backup = path + backupSuffix;
-        // The bytes as they are, so a copy is exact even of a file that isn't UTF-8.
-        const copied = await writeAtomically(backup, current.bytes);
-        if (copied) {
+        // The bytes as they are, so a copy is exact even of a file that isn't UTF-8. Written in
+        // place: if this is cut off, the settings file itself hasn't been touched yet.
+        try {
+            await writeDurably(backup, current.bytes);
+        } catch (error) {
             return {
-                error: `didn't save ${displayPath(path)}: couldn't keep a copy of it first: ${copied.error}`,
+                error: `didn't save ${displayPath(path)}: couldn't keep a copy of it first: couldn't write ${displayPath(backup)}: ${String(error)}`,
             };
         }
         saved.backup = backup;
     }
-    const written = await writeAtomically(path, text);
+    const written = await writeSafely(path, text);
     return written ?? saved;
 }

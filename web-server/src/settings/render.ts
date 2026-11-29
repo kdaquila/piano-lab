@@ -3,7 +3,7 @@
 // never reads the file.
 
 import type { SettingValues } from '@piano-lab/web-api';
-import { displayPath, loadSettings } from './files.ts';
+import { displayPath, loadSettings, pendingSuffix, readPendingSave } from './files.ts';
 import type { SettingsSchema } from './schema.ts';
 
 /** What the renderer is given: `RenderSettings` in the audio service's pipe library. */
@@ -24,6 +24,9 @@ export interface RenderSettings {
  * a whole, but not in the device sections (`[audio]`, `[midi]`). An install file that can't be
  * read is a warning, and the built-in settings are used. Returns an error only when the `chosen`
  * file can't be read or isn't TOML.
+ *
+ * When the install file's last save was cut off (see `writeSafely`), its settings are read from
+ * the copy that save left; the next start of piano-lab finishes it. A render never writes.
  */
 export async function renderSettings(
     chosen: string | undefined,
@@ -35,8 +38,9 @@ export async function renderSettings(
         values: Object.fromEntries(schema.settings.map((info) => [info.name, info.defaultValue])),
         warnings,
     });
-    const file = chosen ?? installFile;
-    const loaded = await loadSettings(file, schema);
+    const cutOff = chosen === undefined ? await readPendingSave(installFile, schema) : undefined;
+    const file = cutOff === undefined ? (chosen ?? installFile) : installFile + pendingSuffix;
+    const loaded = cutOff ?? (await loadSettings(file, schema));
     if ('error' in loaded) {
         if (chosen !== undefined) {
             return { error: `--settings: ${loaded.error}` };

@@ -116,7 +116,7 @@ curl.exe -X POST http://localhost:4440/api/v0/settings -H "Content-Type: applica
 - **All or nothing:** if any name is unknown or any value out of range, nothing changes, and the reply is a 422 `refused` with the piano's own message.
 - On success, the reply is every setting's value after the change, and every WebSocket client gets a `settings` event.
 - Changes apply live: a ringing note keeps sounding, a tuning change bends it, and a gain change is heard from the next note. Device settings reopen the devices.
-- They're saved to `settings.toml` about a second after the last change, by the web server (the audio service never touches the file). If the file was edited by hand since piano-lab last read or wrote it, it's first copied to `settings.toml.bak`.
+- They're saved to `settings.toml` about a second after the last change, by the web server (the audio service never touches the file). If it can't be written, that's logged once and tried again every few seconds until it works. Each save writes `settings.toml.new` first, so a crash or power cut in the middle of one loses nothing: the next start finishes it. If the file was edited by hand since piano-lab last read or wrote it, it's first copied to `settings.toml.bak`.
 
 ### Recording
 - **`POST /api/v0/recording/start`** starts recording the output to a new WAV file in the `recordings` folder: `{"file": ".../piano-lab 2026-11-27 15-04-32.wav"}`.
