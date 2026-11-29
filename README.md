@@ -31,7 +31,7 @@ Working on Milestone 0, the walking skeleton (MIDI in → sine per note → audi
 | `web-ui/` | **The web UI:** a touch-first React app (Vite, MUI, Zustand), built to `web-ui/dist/` and served by the web server |
 | `cmake/` | Build helpers: dependencies, warnings, tests, sanitizers |
 | `scripts/` | The developer tasks behind the npm commands (build, test, check, ...), in TypeScript |
-| `docs/` | Vision, plan and [coding style](docs/coding-style.md) |
+| `docs/` | Vision, plan, [coding style](docs/coding-style.md), and the [user manual](docs/manual/README.md) |
 
 ## Building (Windows)
 
@@ -98,7 +98,10 @@ npm start
 That builds everything and runs `piano-lab start`: the web server, on `http://localhost:4440`, which runs the audio service and opens the web UI in your browser. It runs until you press Ctrl+C. What it opened, and any problems, are shown on the console; the audio service also logs to `logs\piano-lab-audio.log` next to `piano-lab-audio.exe`.
 
 ### The web UI
-The web UI opens in your default browser at `http://localhost:4440`. Play the on-screen keyboard by touch (chords work) or with the mouse; it lights up the keys you play on your MIDI keyboard too. Tap or drag the strip of all 88 keys under it to move along the keyboard. Volume and release are above it; the gear opens the settings (audio output, MIDI inputs, tuning), and the line along the bottom shows the latest problem, opening the full log. To install it as an app with its own window, use your browser's *Install* button in the address bar.
+The web UI opens in your default browser at `http://localhost:4440`. Play the on-screen keyboard by touch (chords work) or with the mouse; it lights up the keys you play on your MIDI keyboard too. Tap or drag the strip of all 88 keys under it to move along the keyboard. Volume and release are above it; the gear opens the settings (audio output, MIDI inputs, tuning, network mode), and the line along the bottom shows the latest problem, opening the full log. To install it as an app with its own window, use your browser's *Install* button in the address bar.
+
+### From a phone or tablet
+With **network mode** on (Settings → Network, on the computer piano-lab runs on), phones and tablets on the same network can use the web UI too, once paired: scan the QR code that **Pair a device** shows. Read the [network mode page of the manual](docs/manual/network-mode.md) first: it covers the Windows Firewall prompt, pairing and unpairing, and what network mode means for your network's security.
 
 ### The piano-lab command
 From another terminal in the repository folder, `npx` runs the `piano-lab` command:
@@ -131,7 +134,7 @@ bufferSize = 128
 [midi]
 inputs = ["Digital Piano"]
 ```
-By default the piano plays through your default audio output (Windows Audio, at 48 kHz) from every MIDI input. Device names are the ones Windows shows; the log lists what's available when a name doesn't match, and the default is used instead. Problems in the file are logged with their line, and never stop the piano.
+`[server]` comes first: `listen` is network mode (`"local"` or `"network"`, as the switch in the web UI sets it), and `port` is the port piano-lab listens on (4440), read only when it starts. By default the piano plays through your default audio output (Windows Audio, at 48 kHz) from every MIDI input. Device names are the ones Windows shows; the log lists what's available when a name doesn't match, and the default is used instead. Problems in the file are logged with their line, and never stop the piano.
 
 piano-lab saves settings changed while it runs (from the app, or through the web API) back to this file, a second after the last change. So edit the file while piano-lab is stopped. If the file holds anything piano-lab didn't write, such as your own comments, it's first copied to `settings.toml.bak`. A `settings.toml.new` next to it means piano-lab stopped in the middle of a save; the next start finishes it.
 

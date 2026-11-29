@@ -410,6 +410,17 @@ Decided at the start of the step (2026-11-29):
 - **No limits on connections.** 0.8 planned at most 10 WebSockets per device and 64 in all; under the [0.9 prelude](#09-prelude-the-settings-layer)'s principle that devices on the user's network don't abuse piano-lab ([security.md](../security.md), G5), they're dropped. The lock after 10 wrong pairing guesses stays: it guards against guessing a code, not flooding.
 - **Unpairing a device closes its open connections at once.**
 
+Decided while building it (2026-11-29):
+- **Two listeners, one app.** piano-lab always listens on `localhost`, and network mode adds a second HTTP server on every address (`::`) that hands its requests and WebSocket upgrades to the same Fastify app, as Fastify itself does for several addresses. Turning network mode off closes it and destroys its connections; loopback still reaches the `localhost` listener. If it can't listen at start-up, piano-lab runs with network mode off and records that, as the audio service does with a setting it can't use.
+- **Devices on the network are gated by the route matched,** not the URL as sent, so no spelling of a path gets past it; clients on this computer are recognised by the connection's address. The web server's own settings (`server.*`) can be changed only from this computer, over HTTP and the WebSocket alike.
+- **The pairing API** ([web-api.md](../web-api.md#pairing)): `POST /api/v0/pairing/code`, `GET /api/v0/pairing/devices` and `POST /api/v0/pairing/unpair` for this computer only; `POST /api/v0/pairing/pair`, the one request open to unpaired devices; and `GET /api/v0/client`, which tells the web UI whether it's on this computer or a paired device and renews a browser's cookie (browsers keep one for at most 400 days). New errors: `not-paired` (401), `wrong-code` and `pairing-locked` (403). The pairing reply carries the token too, for scripts.
+- **Addresses likeliest first.** A computer often has several (Wi-Fi, plus WSL, Hyper-V or VirtualBox adapters), so the web server puts the one on its default route first (asked of the system by a UDP socket "connected" to a documentation-only address, which sends nothing) and known virtual adapters last. Guessing from the numbers picked VirtualBox's `192.168.56.1` on the development laptop.
+- **QR codes: uqr 0.1.3** (unjs, MIT, no dependencies) works out the squares, and the web UI draws them as SVG itself, dark on white in either theme.
+- **The user manual starts in `docs/manual/`**, with [network mode](../manual/network-mode.md) its first page.
+- **The laptop's top bar says "Network on"** while network mode is on, as a reminder that other devices may be using piano-lab.
+
+**Results** (2026-11-29): `npm run check` passes, and `npm run acceptance` includes an end-to-end pairing test in Edge (network mode on, a phone-sized browser pairs by the QR code's address, changes the volume, and is unpaired from the laptop). The manual check passed on Ken's phone: it paired and controlled volume and release while he played.
+
 ## 0.10 Latency measurement
 
 **What:** measure real key-to-sound latency and write it down.

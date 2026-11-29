@@ -129,8 +129,8 @@ The [0.9 plan](plan/milestone-0.md#09-network-mode-and-pairing), checked against
 - **`Host` in network mode** (T13): `localhost` names as today, or one of this computer's own IP addresses. Never a name, so DNS rebinding still fails.
 - **`Origin` in network mode** (T1, T2): the same check, allowing piano-lab's own pages at any address `Host` allows.
 - **Limits** (T14): none on connections, since devices on the network are assumed not to abuse piano-lab (G5); wrong pairing guesses count towards the lock (T11).
-- **Windows Firewall** (T15): the first listen on all addresses brings up Windows' own prompt. The manual says to tick private networks only.
-- **The manual** says what's encrypted (by the Wi-Fi, not piano-lab), whom you trust, and how to harden it.
+- **Windows Firewall** (T15): the first listen on all addresses brings up Windows' own prompt. The [manual](manual/network-mode.md#turning-it-on) says to tick private networks only.
+- **The [manual](manual/network-mode.md#what-this-means-for-security)** says what's encrypted (by the Wi-Fi, not piano-lab), whom you trust, and how to harden it.
 
 ## Fuzz tests
 
