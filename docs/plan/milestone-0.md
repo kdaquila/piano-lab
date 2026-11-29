@@ -24,7 +24,7 @@
 | [0.7](#07-web-ui) | Web UI: touch-first, desktop first, served by the web server | Done ([#15](https://github.com/kdaquila/piano-lab/pull/15)) |
 | [0.8](#08-threat-model-and-hardening) | Threat model and hardening, before the network opens | Done ([#18](https://github.com/kdaquila/piano-lab/pull/18)) |
 | [0.9 prelude](#09-prelude-the-settings-layer) | The settings layer: one reader and writer of `settings.toml`, in the web server; each part owns its settings' schema | Done ([#19](https://github.com/kdaquila/piano-lab/pull/19)) |
-| [0.9](#09-network-mode-and-pairing) | Network mode and pairing: opt-in, a paired phone as a remote | In progress |
+| [0.9](#09-network-mode-and-pairing) | Network mode and pairing: opt-in, a paired phone as a remote | Done ([#22](https://github.com/kdaquila/piano-lab/pull/22)) |
 | [0.10](#010-latency-measurement) | Latency measurement across Windows audio modes | Not started |
 
 ---
