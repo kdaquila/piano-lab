@@ -21,6 +21,8 @@
   /* The path-traced still draws on its own WebGPU canvas, over the real-time one; the last
      denoised frame is held on a 2D canvas over that. */
   #ptcanvas, #ptsnap { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 0; }
+  /* three.js gives its canvases an inline display: block, which would beat the hidden attribute. */
+  #ptcanvas[hidden], #ptsnap[hidden] { display: none !important; }
   #ui, #report, #hint, #toast { z-index: 1; }
   #hint { position: fixed; left: 12px; bottom: 10px; color: #333; font-size: 12px; opacity: .7; }
   #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -1319,9 +1321,10 @@ for (const el of Object.values(panelControls)) el.addEventListener('change', () 
 // scene on its own canvas, sample by sample (soft shadows, true reflections, light bouncing
 // between surfaces), up to the chosen sample count. Orbiting or changing anything starts it over.
 // With denoising on, it works like Blender's viewport denoising: Open Image Denoise, guided by
-// albedo and normal passes the tracer gathers, cleans the image at 1, 2, 4, 8 ... samples, up to
-// the chosen count. Each denoised frame is held on screen (a plain 2D copy on top) while the next
-// batch renders underneath, so the picture only ever gets sharper, never grainy again.
+// albedo and normal passes the tracer gathers, cleans the image at 4, 8, 16 ... samples, up to
+// the chosen count. The tracer's canvas stays hidden: the real-time view shows until the first
+// denoised frame is ready, and each one after is swapped in whole (a plain 2D copy on top), so
+// the picture only ever gets sharper, never grainy or half-denoised.
 // The WebGPU modules and the denoiser's weights load only when the still is first switched on.
 const PT_SETTLE_MS = 250;
 // OIDN weights for HDR colour with albedo and normal (Apache 2.0, from the oidn-webgpu repository).
@@ -1343,10 +1346,13 @@ ptSnap.hidden = true;
 
 const ptMax = () => Number(ptSamples.value);
 const denoising = () => ptDenoise.checked;
-// Starts the schedule over (after a reset of the render): the first round is 1 sample when
+// Denoised frames are swapped in whole: the tracer's own canvas, where the noisy samples and the
+// denoiser's tile-by-tile progress appear, stays hidden. Unless the denoiser failed to start.
+const holding = () => denoising() && !pt.denoiseFailed;
+// Starts the schedule over (after a reset of the render): the first round is 4 samples when
 // denoising, otherwise the render goes straight to the chosen count.
 function restartSchedule() {
-  sched.target = denoising() ? 1 : ptMax();
+  sched.target = holding() ? Math.min(4, ptMax()) : ptMax();
   sched.shown = 0; sched.next = 0;
   ptSnap.hidden = true;
   ptStage.stage = ''; ptStage.samples = 0;
@@ -1354,7 +1360,7 @@ function restartSchedule() {
 }
 // A round finished: its frame is on the canvas now, denoised if denoising is on.
 function onRoundComplete() {
-  if (denoising()) {
+  if (holding()) {
     // Hold this frame while the next batch renders (the canvas is drawn, so it can be copied now).
     const src = pt.gpu.domElement;
     if (ptSnap.width !== src.width || ptSnap.height !== src.height) { ptSnap.width = src.width; ptSnap.height = src.height; }
@@ -1395,7 +1401,8 @@ async function startPathTracer() {
   pt.denoiser = new OIDNDenoiser({ initUNetFromURL, auxWeightsUrl: OIDN_WEIGHTS });
   pt.denoiser.addEventListener('error', e => {
     console.error(e.error);
-    ptStage.stage = 'denoise-failed';
+    pt.denoiseFailed = true;
+    restartSchedule(); pt.tracer?.reset();
     toast('The denoiser failed to start, so the still stays noisy.', 6000);
   });
   if (denoising()) t.setDenoiser(pt.denoiser);
@@ -1457,9 +1464,13 @@ function drawPathTraced(moved) {
     t.renderSample();
   }
   // Until the kernels have compiled, the tracer has nothing to show: the real-time view stands in.
+  // When denoising, the last denoised frame shows instead of the tracer's canvas, and the
+  // real-time view stands in until the first one is ready.
   const showing = ready && !t.compiling;
-  if (pt.gpu) pt.gpu.domElement.hidden = !showing;
-  if (!showing) { ptSnap.hidden = true; renderer.render(scene, camera); }
+  if (!showing) ptSnap.hidden = true;
+  const live = showing && !holding();
+  if (pt.gpu) pt.gpu.domElement.hidden = !live;
+  if (!live && ptSnap.hidden) renderer.render(scene, camera);
   const max = ptMax(), s = ptStage.stage;
   const cur = Math.min(sched.target || max, Math.floor(ptStage.samples));
   const held = sched.shown ? ` · showing ${sched.shown}, denoised` : '';
@@ -1469,15 +1480,16 @@ function drawPathTraced(moved) {
     t.compiling ? 'Compiling…' :
     s === 'building' ? 'Building…' :
     s === 'complete' ? `Done: ${max} samples${denoising() ? ', denoised' : ''}` :
-    s === 'denoise-failed' ? `${cur} / ${max} samples (the denoiser failed)` :
-    s === 'denoising' ? `Denoising at ${sched.target} samples ${Math.round(100 * (ptStage.progress ?? 0))}%${held}` :
+    pt.denoiseFailed && denoising() ? `${cur} / ${max} samples (the denoiser failed)` :
+    s === 'denoising' ? `Denoising at ${sched.target} samples${held}` :
+    holding() && !sched.shown ? `${cur} / ${sched.target} samples for the first denoised frame` :
     `${cur} / ${max} samples${held}`;
-  ptSave.disabled = !showing;
+  ptSave.disabled = !(live || !ptSnap.hidden);
 }
 ptSave.addEventListener('click', () => {
   // The denoised frame on show if there is one; otherwise draw once more and read the canvas in
   // the same task, before the browser clears it.
-  const useSnap = !ptSnap.hidden;
+  const useSnap = holding();
   if (!useSnap) pt.tracer.renderSample();
   const samples = useSnap ? sched.shown : Math.floor(ptStage.samples);
   (useSnap ? ptSnap : pt.gpu.domElement).toBlob(blob => {
