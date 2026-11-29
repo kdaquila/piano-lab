@@ -27,8 +27,8 @@
   /* three.js gives its canvases an inline display: block, which would beat the hidden attribute. */
   #ptcanvas[hidden], #ptsnap[hidden] { display: none !important; }
   #ui, #report, #hint, #toast { z-index: 1; }
-  /* Lock view: a pane over the canvases (below the panels) takes the mouse, which then zooms and
-     pans the picture instead of moving the camera. */
+  /* While the path-traced still is on, a pane over the canvases (below the panels) takes the
+     mouse, which then zooms and pans the picture instead of moving the camera. */
   #lens { position: fixed; inset: 0; z-index: 0; cursor: grab; }
   #lens.dragging { cursor: grabbing; }
   #lens[hidden] { display: none; }
@@ -78,7 +78,6 @@
       <option value="50">50%</option>
     </select>
   </label>
-  <label><input type="checkbox" id="lockview"> Lock view (zoom and pan the picture)</label>
   <label id="ptlabel" hidden><input type="checkbox" id="pathtrace"> Path-traced still</label>
   <button id="resetview">Reset view</button>
   <div id="ptbar" hidden>
@@ -366,10 +365,10 @@ function layoutFrame() {
 }
 frameSel.addEventListener('change', layoutFrame);
 
-// Lock view: the camera stays put (so the path-traced still keeps refining), and the mouse zooms
-// and pans the picture on screen instead: scroll zooms towards the cursor, drag pans, double-click
-// fits it back. Zoomed in, pixels show as crisp squares, to judge noise and detail.
-const lockBox = document.getElementById('lockview');
+// While the path-traced still is on, the view is locked: the camera stays put (so the still keeps
+// refining), and the mouse zooms and pans the picture on screen instead: scroll zooms towards the
+// cursor, drag pans, double-click fits it back. Zoomed in, pixels show as crisp squares, to judge
+// noise and detail.
 const hintEl = document.getElementById('hint'), hintText = hintEl.textContent;
 const lensEl = document.createElement('div');
 lensEl.id = 'lens'; lensEl.hidden = true;
@@ -384,13 +383,12 @@ function applyLens() {
     el.style.imageRendering = lens.s >= 2 ? 'pixelated' : '';
   }
 }
-lockBox.addEventListener('change', () => {
-  const on = lockBox.checked;
+function lockView(on) {
   lensEl.hidden = !on;
   controls.enabled = !on;
-  hintEl.textContent = on ? 'View locked: scroll to zoom the picture · drag to pan · double-click to fit' : hintText;
+  hintEl.textContent = on ? 'Path-traced still: scroll to zoom the picture · drag to pan · double-click to fit · switch it off to orbit again' : hintText;
   if (!on) { lens.s = 1; lens.x = lens.y = 0; applyLens(); }
-});
+}
 lensEl.addEventListener('wheel', e => {
   e.preventDefault();
   const r = renderer.domElement.style, left = parseFloat(r.left), top = parseFloat(r.top);
@@ -1512,6 +1510,7 @@ async function startPathTracer() {
 ptBox.addEventListener('change', async () => {
   pt.on = ptBox.checked;
   ptBar.hidden = !pt.on;
+  lockView(pt.on);
   if (!pt.on && pt.gpu) pt.gpu.domElement.hidden = ptSnap.hidden = true;
   ptChanged();
   if (!pt.on || pt.tracer || pt.starting) return;
@@ -1521,7 +1520,7 @@ ptBox.addEventListener('change', async () => {
   } catch (err) {
     console.error(err);
     toast('The path-traced still failed to start.', 6000);
-    ptBox.checked = pt.on = false; ptBar.hidden = true;
+    ptBox.checked = pt.on = false; ptBar.hidden = true; lockView(false);
   }
   pt.starting = false;
   ptChanged();
