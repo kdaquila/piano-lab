@@ -4,30 +4,62 @@
 <meta charset="utf-8" />
 <title>Piano cabinet concept (three.js)</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #8d9198; overflow: hidden; font-family: system-ui, sans-serif; }
+  /* A dark theme matching lil-gui's (the Dimensions panel): the same colours, used everywhere. */
+  :root {
+    --bg: #1f1f1f; --title-bg: #111111; --text: #ebebeb; --text-dim: #a6a6a6;
+    --widget: #424242; --hover: #4f4f4f; --focus: #595959;
+    --number: #2cc9ff; --ok: #a2db3c; --bad: #ff6b6b; --changed: #f0b450;
+    --backdrop: #2a2a2a;
+  }
+  html, body { margin: 0; height: 100%; background: var(--backdrop); overflow: hidden; font-family: system-ui, sans-serif; color-scheme: dark; }
+  /* Both panels: dark, rounded, lifted off the backdrop, scrolling when taller than the window. */
+  #ui, .lil-gui.autoPlace { border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.45); }
+  .lil-gui.autoPlace { top: 10px; right: 12px; max-height: calc(100% - 52px); overflow: hidden; }
   /* The left panel: a fixed width (so it doesn't jump as the status changes), in sections that
-     fold, scrolling when it is taller than the window. */
-  #ui { position: fixed; left: 12px; top: 10px; width: 380px; box-sizing: border-box; max-height: calc(100% - 52px); overflow-y: auto; background: rgba(255,255,255,.75); padding: 2px 12px 6px; border-radius: 6px; font-size: 13px; color: #222; }
-  #ui label { display: block; margin: 2px 0; cursor: pointer; }
-  #ui summary { font-weight: 600; cursor: pointer; padding: 5px 0; user-select: none; }
-  #ui details { padding-bottom: 4px; }
-  #ui details + details { border-top: 1px solid rgba(0,0,0,.12); }
-  #ui summary .bad { color: #b3121b; }
-  .report { font-size: 12px; }
+     fold like lil-gui's folders. */
+  #ui { position: fixed; left: 12px; top: 10px; width: 380px; box-sizing: border-box; max-height: calc(100% - 52px); overflow-y: auto;
+    background: var(--bg); color: var(--text); font-size: 12px; scrollbar-color: var(--widget) var(--bg); }
+  #ui summary { list-style: none; display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; background: var(--title-bg);
+    font-weight: 600; cursor: pointer; user-select: none; }
+  #ui summary::-webkit-details-marker { display: none; }
+  #ui summary::before { content: '\25B8'; display: inline-block; width: 10px; color: var(--text-dim); transition: transform .12s; }
+  #ui details[open] > summary::before { transform: rotate(90deg); }
+  #ui summary:hover { background: #171717; }
+  #ui summary .bad { color: var(--bad); }
+  #ui summary .ok { color: var(--text-dim); font-weight: 400; }
+  #ui details + details { border-top: 1px solid #2c2c2c; }
+  #ui .body { padding: 6px 10px 8px; display: grid; gap: 5px; }
+  /* Rows: a name, then the control, as in lil-gui. */
+  #ui label { cursor: pointer; }
+  #ui .row { display: grid; grid-template-columns: 40% 1fr; align-items: center; }
+  #ui .check { display: flex; align-items: center; }
+  #ui select, #ui button { height: 22px; border: 0; border-radius: 2px; background: var(--widget); color: var(--text); font: inherit; }
+  #ui select { width: 100%; padding: 0 4px; cursor: pointer; }
+  #ui button { padding: 0 12px; cursor: pointer; justify-self: start; }
+  #ui select:hover, #ui button:hover:not(:disabled) { background: var(--hover); }
+  #ui button:active:not(:disabled) { background: var(--focus); }
+  #ui button:disabled { opacity: .45; cursor: default; }
+  #ui select:focus-visible, #ui button:focus-visible, #ui input:focus-visible { outline: 1px solid var(--number); }
+  #ui input[type=checkbox] { appearance: none; flex: none; width: 15px; height: 15px; margin: 0 8px 0 0; border-radius: 2px; background: var(--widget);
+    display: inline-grid; place-content: center; cursor: pointer; }
+  #ui input[type=checkbox]:hover { background: var(--hover); }
+  #ui input[type=checkbox]:checked::after { content: '\2713'; color: var(--text); font-size: 12px; line-height: 1; }
+  /* The path-traced still's status: the samples and time, with Save PNG on the right. */
+  #ptbar { display: grid; gap: 5px; font-variant-numeric: tabular-nums; }
+  #ptbar[hidden] { display: none; }
+  #ptbar .status { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+  #ptshown { color: var(--text-dim); }
+  /* The report: derived dimensions and checks. */
   .report table { border-collapse: collapse; width: 100%; }
-  .report td { padding: 1px 0; vertical-align: top; }
-  .report td.v { text-align: right; padding-left: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .report .bad td { color: #b3121b; font-weight: 600; }
-  .report .want { opacity: .6; padding-left: 8px; white-space: nowrap; }
-  #ptbar { margin-top: 4px; font-variant-numeric: tabular-nums; }
-  #ptbar button { font-size: 12px; margin-left: 6px; }
-  #ptbar label { display: inline; margin-right: 8px; }
-  #ptbar select { font-size: 12px; }
-  #ptshown { font-size: 12px; opacity: .75; }
-  /* The path-traced still draws on its own WebGPU canvas, over the real-time one; the last
-     denoised frame is held on a 2D canvas over that. */
-  /* All three canvases fill the frame: the whole window, or a smaller box in its middle. */
-  #view, #ptcanvas, #ptsnap { position: fixed; z-index: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
+  .report td { padding: 2px 0; vertical-align: top; }
+  .report td.v { text-align: right; padding-left: 12px; color: var(--number); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .report .mark { color: var(--ok); padding-right: 6px; width: 1em; }
+  .report .bad td, .report .bad td.v, .report .bad .mark { color: var(--bad); font-weight: 600; }
+  .report .want { color: var(--text-dim); padding-left: 8px; white-space: nowrap; }
+  /* All three canvases fill the frame: the whole window, or a smaller box in its middle. The
+     path-traced still draws on its own WebGPU canvas, over the real-time one; the last denoised
+     frame is held on a 2D canvas over that. */
+  #view, #ptcanvas, #ptsnap { position: fixed; z-index: 0; box-shadow: 0 0 0 1px rgba(255,255,255,.08), 0 6px 24px rgba(0,0,0,.5); }
   #ptcanvas, #ptsnap { pointer-events: none; }
   /* three.js gives its canvases an inline display: block, which would beat the hidden attribute. */
   #ptcanvas[hidden], #ptsnap[hidden] { display: none !important; }
@@ -37,10 +69,11 @@
   #lens { position: fixed; inset: 0; z-index: 0; cursor: grab; }
   #lens.dragging { cursor: grabbing; }
   #lens[hidden] { display: none; }
-  #hint { position: fixed; left: 12px; bottom: 10px; color: #333; font-size: 12px; opacity: .7; }
-  #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: #222; color: #fff; padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #hint { position: fixed; left: 12px; bottom: 10px; color: var(--text-dim); font-size: 12px; text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+  #toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--title-bg); color: var(--text); border: 1px solid #333;
+    padding: 6px 12px; border-radius: 6px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   /* lil-gui: values that differ from the committed defaults are highlighted. */
-  .lil-gui .controller.changed .name { color: #f0b450; }
+  .lil-gui .controller.changed .name { color: var(--changed); }
   .lil-gui { --width: 320px; --name-width: 55%; }
 </style>
 <script type="importmap">
@@ -61,56 +94,60 @@
 <div id="ui">
  <details id="sec-view" open>
   <summary>View</summary>
-  <label><input type="checkbox" id="xray"> X-ray (see inside)</label>
-  <label><input type="checkbox" id="wall" checked> Show wall</label>
-  <label>Finish:
+  <div class="body">
+   <label class="check"><input type="checkbox" id="xray">X-ray (see inside)</label>
+   <label class="check"><input type="checkbox" id="wall" checked>Show wall</label>
+   <label class="row"><span>Finish</span>
     <select id="finish">
-      <option value="walnut" selected>Walnut</option>
-      <option value="oak">Silver oak</option>
-      <option value="black">Black (polished ebony)</option>
+     <option value="walnut" selected>Walnut</option>
+     <option value="oak">Silver oak</option>
+     <option value="black">Black (polished ebony)</option>
     </select>
-  </label>
-  <label>On the shelf:
+   </label>
+   <label class="row"><span>On the shelf</span>
     <select id="shelf">
-      <option value="nothing">Nothing</option>
-      <option value="phone" selected>Phone</option>
-      <option value="tablet">Tablet</option>
-      <option value="music">Sheet music</option>
+     <option value="nothing">Nothing</option>
+     <option value="phone" selected>Phone</option>
+     <option value="tablet">Tablet</option>
+     <option value="music">Sheet music</option>
     </select>
-  </label>
-  <label>Frame:
+   </label>
+   <label class="row"><span>Frame</span>
     <select id="frame">
-      <option value="100" selected>Full window</option>
-      <option value="75">75%</option>
-      <option value="50">50%</option>
+     <option value="100" selected>Full window</option>
+     <option value="75">75%</option>
+     <option value="50">50%</option>
     </select>
-  </label>
-  <button id="resetview">Reset view</button>
+   </label>
+   <button id="resetview">Reset view</button>
+  </div>
  </details>
  <details id="sec-pt" open hidden>
   <summary>Path-traced still</summary>
-  <label><input type="checkbox" id="pathtrace"> Render (locks the view)</label>
-  <div id="ptbar" hidden>
-    <label>Samples:
-      <select id="ptsamples">
-        <option value="16">16</option>
-        <option value="64" selected>64</option>
-        <option value="256">256</option>
-        <option value="1024">1024</option>
-      </select>
+  <div class="body">
+   <label class="check"><input type="checkbox" id="pathtrace">Render (locks the view)</label>
+   <div id="ptbar" hidden>
+    <label class="row"><span>Samples</span>
+     <select id="ptsamples">
+      <option value="16">16</option>
+      <option value="64" selected>64</option>
+      <option value="256">256</option>
+      <option value="1024">1024</option>
+     </select>
     </label>
-    <label><input type="checkbox" id="ptdenoise" checked> Denoise</label>
-    <div><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
+    <label class="check"><input type="checkbox" id="ptdenoise" checked>Denoise</label>
+    <div class="status"><span id="ptstatus"></span><button id="ptsave">Save PNG</button></div>
     <div id="ptshown" hidden></div>
+   </div>
   </div>
  </details>
  <details id="sec-derived" class="report" open>
   <summary>Derived (no sliders)</summary>
-  <table id="derived"></table>
+  <div class="body"><table id="derived"></table></div>
  </details>
  <details id="sec-checks" class="report" open>
   <summary id="checks-title">Checks (margin)</summary>
-  <table id="checks"></table>
+  <div class="body"><table id="checks"></table></div>
  </details>
 </div>
 <div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right- or middle-drag to pan · gear sizes are rough placeholders</div>
@@ -1314,11 +1351,11 @@ function renderReport({ derived, checks }) {
   document.getElementById('derived').innerHTML = rows(derived, ([l, v]) => `<tr><td>${l}</td><td class="v">${fmt(v)}</td></tr>`);
   document.getElementById('checks').innerHTML = rows(checks, c => {
     const [l, v, min] = c;
-    return `<tr class="${ok(c) ? '' : 'bad'}"><td>${ok(c) ? '✓' : '✗'} ${l}</td><td class="v">${fmt(v)}</td><td class="want">≥ ${min} cm</td></tr>`;
+    return `<tr class="${ok(c) ? '' : 'bad'}"><td class="mark">${ok(c) ? '✓' : '✗'}</td><td>${l}</td><td class="v">${fmt(v)}</td><td class="want">≥ ${min} cm</td></tr>`;
   });
   const failing = checks.filter(c => !ok(c)).length;
   document.getElementById('checks-title').innerHTML =
-    `Checks (margin) ${failing ? `<span class="bad">· ${failing} failing</span>` : '· all pass'}`;
+    `Checks (margin) ${failing ? `<span class="bad">· ${failing} failing</span>` : '<span class="ok">· all pass</span>'}`;
 }
 // Which sections are open is kept in the browser across reloads.
 const SECTIONS_KEY = 'piano-cabinet-sections';
