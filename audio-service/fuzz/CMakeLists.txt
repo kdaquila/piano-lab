@@ -4,7 +4,6 @@
 
 set(pianolab_fuzzers
     fuzz_pipe
-    fuzz_settings
     fuzz_midi
     fuzz_musicxml
 )

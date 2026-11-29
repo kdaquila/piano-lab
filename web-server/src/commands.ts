@@ -3,13 +3,18 @@
 //   piano-lab start          run piano-lab (the web server and the audio service) until stopped
 //   piano-lab stop           stop a running piano-lab
 //   piano-lab status         show what a running piano-lab has open
-//   piano-lab render ...     render a music file to WAV (handed to the audio service's program)
+//   piano-lab render ...     render a music file to WAV: reads the settings, and hands both to
+//                            the audio service's program
 
 import { spawn } from 'node:child_process';
+import { dirname, join } from 'node:path';
 import { Compile } from 'typebox/compile';
 import { ErrorReply, Status, defaultPort, paths } from '@piano-lab/web-api';
 import { audioServiceProgram } from './audio-service.ts';
 import { runWebServer } from './main.ts';
+import { settingsFileName } from './settings/files.ts';
+import { renderSettings } from './settings/render.ts';
+import { readAudioSchema } from './settings/schema.ts';
 
 /** The command's help text. */
 export const usage = `usage: piano-lab <command> [options]
@@ -113,15 +118,72 @@ async function stop(port: number): Promise<number> {
     return 0;
 }
 
-/** `piano-lab render ...`: runs the audio service's own `render`, and returns its exit code. */
-function render(args: readonly string[]): Promise<number> {
+/**
+ * The arguments for the renderer, with `--settings <file>` taken out: the file it names, or none.
+ * Returns why not when `--settings` has no file name, or comes twice.
+ */
+export function takeSettingsOption(
+    args: readonly string[],
+): { rest: string[]; file: string | undefined } | { error: string } {
+    const rest = [...args];
+    const at = rest.indexOf('--settings');
+    if (at === -1) {
+        return { rest, file: undefined };
+    }
+    const file = rest[at + 1];
+    if (file === undefined) {
+        return { error: '--settings needs a file name' };
+    }
+    rest.splice(at, 2);
+    if (rest.includes('--settings')) {
+        return { error: '--settings can only be given once' };
+    }
+    return { rest, file };
+}
+
+/**
+ * `piano-lab render ...`: reads the settings with the settings layer (`--settings <file>`, or the
+ * install folder's settings.toml), then runs the audio service's own `render` with the rest of
+ * the arguments, handing it the settings on its stdin. Returns its exit code.
+ */
+async function render(args: readonly string[]): Promise<number> {
     const program = audioServiceProgram();
     if ('problem' in program) {
         console.error(`error: ${program.problem}`);
-        return Promise.resolve(1);
+        return 1;
+    }
+    const help = args.includes('-h') || args.includes('--help');
+    const taken = takeSettingsOption(args);
+    if ('error' in taken && !help) {
+        console.error(`error: ${taken.error}`);
+        return 1;
+    }
+    let input = '';
+    // The renderer's help describes piano-lab render's own options, --settings included; asked
+    // for alongside them, only the help is shown.
+    let renderArgs = help ? ['--help'] : [...args];
+    if (!help && 'rest' in taken) {
+        const schema = await readAudioSchema(program.file);
+        if ('problem' in schema) {
+            console.error(`error: ${schema.problem}`);
+            return 1;
+        }
+        const installFile = join(dirname(program.file), settingsFileName);
+        const settings = await renderSettings(taken.file, installFile, schema);
+        if ('error' in settings) {
+            console.error(`error: ${settings.error}`);
+            return 1;
+        }
+        input = JSON.stringify(settings);
+        renderArgs = [...taken.rest, '--settings-stdin'];
     }
     return new Promise((resolve) => {
-        const child = spawn(program.file, ['render', ...args], { stdio: 'inherit' });
+        const child = spawn(program.file, ['render', ...renderArgs], {
+            stdio: ['pipe', 'inherit', 'inherit'],
+        });
+        // A renderer that stops early (e.g. for a bad argument) reports why; writing to it may fail.
+        child.stdin.on('error', () => {});
+        child.stdin.end(input);
         child.on('error', (error) => {
             console.error(`error: couldn't run ${program.file}: ${error.message}`);
             resolve(1);

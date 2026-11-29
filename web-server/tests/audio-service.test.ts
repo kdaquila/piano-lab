@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AudioService, AudioServiceError, type Log, type Timings } from '../src/audio-service.ts';
+import type { SettingValues } from '@piano-lab/web-api';
 import type { ServiceEvent } from '../src/pipe.ts';
 
 /** Short timings, so the tests are quick. */
@@ -32,24 +33,32 @@ afterEach(async () => {
     await Promise.all(started.splice(0).map((service) => service.stop()));
 });
 
+/** The settings the stand-ins start with; a test may change them between starts. */
+let startingSettings: SettingValues = { 'tuning.a4Hz': 442 };
+
 /** An `AudioService` running the stand-in in `mode`, with what it logs and every event. */
 function fake(mode: string, overrides: Partial<Timings> = {}, maxQueuedBytes?: number) {
     const log = memoryLog();
     const events: ServiceEvent[] = [];
     const versions: string[] = [];
+    const startedWith: SettingValues[] = [];
     const service = new AudioService({
         command: {
             file: process.execPath,
             args: [join(import.meta.dirname, 'fake-audio-service.ts'), mode],
         },
         log,
+        settings: () => startingSettings,
         onEvent: (event) => events.push(event),
-        onReady: (version) => versions.push(version),
+        onReady: (version, values) => {
+            versions.push(version);
+            startedWith.push(values);
+        },
         timings: { ...quick, ...overrides },
         ...(maxQueuedBytes === undefined ? {} : { maxQueuedBytes }),
     });
     started.push(service);
-    return { service, log, events, versions };
+    return { service, log, events, versions, startedWith };
 }
 
 /** Resolves once `condition` holds, checking every 10 ms; fails the test after `ms`. */
@@ -63,10 +72,12 @@ async function until(condition: () => boolean, ms = 2_000): Promise<void> {
 
 describe('AudioService', () => {
     it('starts, answers requests, and passes events on', async () => {
-        const { service, events, versions } = fake('normal');
+        const { service, events, versions, startedWith } = fake('normal');
         await service.start();
         expect(service.state).toBe('running');
         expect(versions).toEqual(['0.0.0-test']);
+        // What it started with, from its reply to settings.init.
+        expect(startedWith[0]?.['tuning.a4Hz']).toBe(442);
         expect(events[0]).toEqual({ event: 'log', params: { level: 'info', message: 'starting' } });
 
         const status = await service.request('status', {});
@@ -81,6 +92,67 @@ describe('AudioService', () => {
             event: 'keys',
             params: { keys: [60] },
         });
+    });
+
+    it('gives it its settings at each start, and is running only once it has taken them', async () => {
+        startingSettings = { 'tuning.a4Hz': 442 };
+        const { service, events } = fake('crash');
+        const states: string[] = [];
+        const ready = service.start();
+        expect(service.state).toBe('starting');
+        // The state as start() resolves (it crashes soon after, so not later).
+        await ready.then(() => states.push(service.state));
+        const startedWith = () =>
+            events.flatMap((e) => (e.event === 'settings' ? [e.params.values['tuning.a4Hz']] : []));
+        // Its `settings` event follows the reply, maybe a moment later.
+        await until(() => startedWith().length > 0);
+        expect(startedWith()[0]).toBe(442);
+        // The next start (after the crash) asks for the settings again.
+        startingSettings = { 'tuning.a4Hz': 415 };
+        await until(() => startedWith().includes(415));
+        expect(states).toEqual(['running']);
+    });
+
+    it('ends an audio service that refuses its settings, and restarts it', async () => {
+        const { service, log } = fake('refuses', { readyTimeoutMs: 5_000 });
+        // It fails as soon as the refused audio service is ended, before the test awaits it.
+        const ready = service.start();
+        ready.catch(() => {});
+        await until(() => log.lines.some((line) => line.includes('refused its settings')));
+        expect(service.state).not.toBe('running');
+        expect(log.lines.find((line) => line.includes('refused its settings'))).toBe(
+            'error: the audio service refused its settings (sine.gain: 7 is outside 0-1); ending it',
+        );
+        await until(() => log.lines.some((line) => line.includes('stopped unexpectedly')));
+        await service.stop();
+        await expect(ready).rejects.toBeInstanceOf(AudioServiceError);
+    });
+
+    it('refuses at once a request longer than the audio service reads', async () => {
+        // The stand-in says it reads lines of at most 64 KiB.
+        const { service } = fake('normal');
+        await service.start();
+        const asked = Date.now();
+        const big = service.request('settings.set', { 'audio.output': 'x'.repeat(70_000) });
+        await expect(big).rejects.toMatchObject({ kind: 'rejected' });
+        await expect(big).rejects.toThrow(
+            /^settings\.set is too large for the audio service: \d+ bytes, and it reads at most 65536$/,
+        );
+        expect(Date.now() - asked).toBeLessThan(quick.replyTimeoutMs ?? 1_000);
+        // It's still there for the next.
+        expect((await service.request('status', {})).audioOutput).toBe('Speakers');
+    });
+
+    it('starts with the built-in settings when its own are too long to send', async () => {
+        startingSettings = { 'audio.output': 'x'.repeat(70_000) };
+        const { service, log, startedWith } = fake('normal');
+        await service.start();
+        expect(service.state).toBe('running');
+        expect(startedWith[0]?.['audio.output']).toBeUndefined();
+        expect(
+            log.lines.some((line) => line.endsWith('; starting it with the built-in settings')),
+        ).toBe(true);
+        startingSettings = { 'tuning.a4Hz': 442 };
     });
 
     it('rejects a request the audio service refuses, with its message', async () => {
@@ -169,6 +241,7 @@ describe('AudioService', () => {
         const service = new AudioService({
             command: { file: join(import.meta.dirname, 'no-such-program.exe'), args: [] },
             log,
+            settings: () => ({}),
             onEvent: () => {},
             timings: { ...quick, readyTimeoutMs: 300 },
         });

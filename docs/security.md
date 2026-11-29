@@ -23,7 +23,7 @@ What we *don't* protect: secrecy. Nothing piano-lab handles is private (it's mus
 | A5 | **People who know the Wi-Fi password** | As A4, and read and change unencrypted traffic on the network |
 | A6 | **Shared and public networks** (café, hotel, office) | As A5, with strangers |
 | A7 | **The supply chain:** a compromised dependency (npm or C++) or toolchain | Run code at build time or inside piano-lab |
-| A8 | **Crafted files** opened with `piano-lab render` (MIDI, MusicXML) or put in place as `settings.toml` | Feed the C++ parsers anything |
+| A8 | **Crafted files** opened with `piano-lab render` (MIDI, MusicXML) or put in place as `settings.toml` | Feed the parsers anything |
 
 ## Where input comes in
 
@@ -33,7 +33,7 @@ What we *don't* protect: secrecy. Nothing piano-lab handles is private (it's mus
 | The service pipe | the audio service (C++, glaze), only lines the web server built from validated input | the web server only |
 | MIDI from devices | JUCE, then the audio service's live MIDI | whoever plugs in a device |
 | MIDI and MusicXML files (`render`) | the audio service (C++; JUCE's MIDI and XML readers) | A8: whoever gives the user a file |
-| `settings.toml` | the audio service (C++, toml++) | A2, A8 |
+| `settings.toml` (and `settings.toml.new`, left by a save that was cut off) | the web server's settings layer (TypeScript, toml-eslint-parser), also for `piano-lab render`; the audio service is given only values the layer checked | A2, A8 |
 | npm packages and C++ sources | npm; CMake and CPM | A7 |
 
 The design keeps C++ off the network: everything from a socket is parsed in TypeScript first, and the audio service reads only what the web server already validated and re-encoded.
@@ -69,16 +69,16 @@ Nothing on the network can reach piano-lab today: it listens on `localhost` only
 | T11 | Guessing the pairing code | Codes are short-lived and single-use, and **repeated wrong guesses lock pairing** until piano-lab restarts or a new code is shown. |
 | T12 | Guessing or stealing a client's token | Tokens are long and random (256 bits from the OS's secure random source); stored only as hashes; compared in constant time; unpaired from the web UI. A token can be read from unencrypted traffic by someone on the same network: **accepted gap (G4)**. |
 | T13 | DNS rebinding against network mode | In network mode, `Host` must be one of this computer's own addresses (or `localhost`), never a name, and the token cookie is `SameSite=Strict` and bound to the address it was set on, so a rebound site has no token. |
-| T14 | Flooding piano-lab with connections or messages | Size limits on every message (64 KiB), a queue limit towards the audio service (1 MiB, then notes are dropped and the client told), and, in network mode, a limit on open connections per client and on pairing attempts. Denial of service on a shared network is otherwise an **accepted gap (G5)**: it can stop the piano, not get into the computer. |
+| T14 | Flooding piano-lab with connections or messages | Not defended against: devices on the user's network are assumed not to abuse piano-lab, deliberately or by accident (**accepted gap G5**). Size limits on every message (1 MiB) and a queue limit towards the audio service (1 MiB, then notes are dropped and the client told) are there so piano-lab's own parts can't run out of memory on each other's bugs, and pairing attempts are limited against guessing (T11). |
 | T15 | piano-lab exposed on a public network | **Windows Firewall** asks the first time network mode listens; the manual says to allow **private networks only**, which keeps piano-lab off café and hotel Wi-Fi. |
 
 ### Memory-safety bugs in C++ (A8, and anything reaching the service pipe)
 
 | | Threat | Defence |
 |---|---|---|
-| T16 | A crafted service pipe line exploits the audio service | Only the web server writes to the pipe, and only from validated input. The reader still treats every line as hostile: lines over 64 KiB are refused, JSON is read by glaze with errors as values. **Fuzz tested** (`npm run fuzz`). |
+| T16 | A crafted service pipe line exploits the audio service | Only the web server writes to the pipe, and only from validated input. The reader still treats every line as hostile: lines over 1 MiB are refused (far above the largest valid message, about 100 KB; the audio service reports its limit in `ready`, and the web server refuses a longer request itself, with a clear error, instead of sending it), JSON is read by glaze with errors as values. **Fuzz tested** (`npm run fuzz`). |
 | T17 | A crafted MIDI or MusicXML file exploits `piano-lab render` | **Fuzz tested**, with AddressSanitizer. Files come only from the user's own command line, never from the network ("no file paths or uploads from the network"). |
-| T18 | A crafted `settings.toml` exploits the audio service | **Fuzz tested**, including writing settings back and reading them again, since device names (texts the web API passes through) end up in the file. |
+| T18 | A crafted `settings.toml` exploits piano-lab | Read only by the web server's settings layer, in TypeScript, never by C++. The audio service gets only values the layer checked against its schema, over the service pipe (T16). **Fuzz tested**, including writing settings back and reading them again, since device names (texts the web API passes through) end up in the file. |
 | T19 | A bug that slips through anyway is exploited | The compiler's **exploit mitigations**, checked on every build: Control Flow Guard and CET shadow-stack compatibility, with ASLR and DEP (on by default). piano-lab **never runs as admin**, and **writes only inside its install folder**. |
 
 ### The supply chain (A7)
@@ -98,7 +98,7 @@ Nothing on the network can reach piano-lab today: it listens on `localhost` only
 | G2 | **Port squatting** (T9): software that takes port 4440 first can pose as piano-lab. | Software that runs on this computer is already trusted (T7); a page served by an impostor still has only `localhost`'s powers in the browser. |
 | G3 | **Clients without an `Origin`** are allowed on `localhost`. | Only software sends requests without one; browsers always send it on cross-site writes and WebSockets. Software on this computer is trusted (T7). |
 | G4 | **No encryption** in network mode. A token or the music can be read, and requests changed, by anyone on the same network who can see its traffic (on WPA2-Personal, anyone with the Wi-Fi password). | Nothing piano-lab sends is private, and a stolen token can only drive the piano, not the computer. The manual says this plainly and suggests a private network (e.g. the laptop's Mobile Hotspot). A self-signed certificate is the option for later ([milestone-0.md](plan/milestone-0.md#09-network-mode-and-pairing)). |
-| G5 | **Denial of service** from the network or a website (e.g. flooding notes). | It can stop or disturb the music, not get into the computer. Limits keep piano-lab itself from running out of memory. |
+| G5 | **Denial of service**, deliberate or accidental, from devices on the network (e.g. flooding notes, or huge requests). | piano-lab is for a local network the user controls, and assumes the devices on it don't abuse it. It can stop or disturb the music, not get into the computer. Limits exist only so piano-lab's own parts can't run out of memory on each other's bugs, and are set far above anything valid, so they needn't grow as piano-lab does. (Websites can't reach it at all: T1, T2.) |
 | G6 | **Inline styles** are allowed by the Content-Security-Policy. | MUI (Emotion) writes them. Styles can't run code, and the web UI never inserts outside HTML. |
 | G7 | **MIDI devices** are trusted. | Plugging in a device is physical access to the computer. Its messages still go through JUCE's and piano-lab's MIDI handling, which ignores what it doesn't use. |
 
@@ -107,9 +107,9 @@ Nothing on the network can reach piano-lab today: it listens on `localhost` only
 Steps 0.6 and 0.7 were reviewed against this file: the browser protections, input limits, file paths, privileges, the dependencies and the trust given to local clients. They held up; these are the changes:
 
 - **Every reply** carries `X-Content-Type-Options: nosniff` and `Cross-Origin-Resource-Policy: same-origin`, not just the web UI's files (T4).
-- **Fuzz tests** for the C++ parsers and the web server's schemas (T16–T18). They found:
+- **Fuzz tests** for the C++ parsers, the web server's schemas and the settings file (T16–T18). They found:
   - **A zip bomb in `.mxl` files** (T17): a compressed MusicXML file could claim any unpacked size, and JUCE reserved all of it up front, so a 700-byte file asked for 2.8 GB. Scores are now unpacked in pieces, never trusting the sizes the zip states, up to 256 MB.
-  - **A settings file that couldn't be read back** (T18): numbers are saved in their shortest exact form, and for a whole number past 2⁶³ (e.g. a hand-edited `gain = 5.6e20`) that has no decimal point, so TOML read it back as an integer too large for it, and the next start couldn't read the file. Such numbers are now written as floats.
+  - **A settings file that couldn't be read back** (T18): numbers are saved in their shortest exact form, and for a whole number past 2⁶³ (e.g. a hand-edited `gain = 5.6e20`) that has no decimal point, so TOML read it back as an integer too large for it, and the next start couldn't read the file. Such numbers are now written as floats. (Found in the audio service's reader; the rule carried over when the [0.9 prelude](plan/milestone-0.md#09-prelude-the-settings-layer) moved the file to the web server, where the new fuzz test then found -0.0 reading back as 0.)
   - **Two replies outside the error shape**: an undecodable URL (e.g. `/%`) and a plain `GET` of the WebSocket path. Harmless, but every refusal now looks the same, with the same headers.
 - **`npm run audit`** for npm and C++ advisories (T22).
 - **`SECURITY.md`**, and GitHub's Dependabot alerts, security updates and private vulnerability reporting, turned on.
@@ -123,7 +123,7 @@ The [0.9 plan](plan/milestone-0.md#09-network-mode-and-pairing), checked against
 - **Off by default** (`[server] listen = "local"`); `"network"` listens on all addresses. With it off, nothing is reachable from another machine (acceptance check).
 - **What answers before pairing:** the web UI's static files and the pairing endpoint, nothing else (T10). The API's `GET`s too are paired-only: device names and settings aren't secret, but answering them would widen what an unpaired attacker can probe.
 - **Clients on this computer** are recognised by the connection's address (`127.0.0.1` or `::1`), never by a header, and don't pair (T7). Everything else pairs.
-- **Codes** (T11): 8 digits from the OS's secure random source, shown in the terminal, valid for 5 minutes and once. After 10 wrong guesses in total, pairing locks until a new code is asked for in the terminal. Even unlocked, that's 10 tries in 100 million.
+- **Codes** (T11): 8 digits from the OS's secure random source, shown in the web UI on this computer when asked for (through an endpoint only clients on this computer reach), valid for 5 minutes and once. After 10 wrong guesses in total, pairing locks until a new code is asked for. Even unlocked, that's 10 tries in 100 million.
 - **Tokens** (T12): 32 random bytes, base64url. Sent as an `HttpOnly`, `SameSite=Strict` cookie (no `Secure`, since there's no HTTPS; see G4), or as `Authorization: Bearer` for scripts. Kept as SHA-256 hashes in a file in the install folder, with the device's name and when it paired; compared in constant time. Checked on every request and on the WebSocket handshake.
 - **`Host` in network mode** (T13): `localhost` names as today, or one of this computer's own IP addresses. Never a name, so DNS rebinding still fails.
 - **`Origin` in network mode** (T1, T2): the same check, allowing piano-lab's own pages at any address `Host` allows.
@@ -135,12 +135,12 @@ The [0.9 plan](plan/milestone-0.md#09-network-mode-and-pairing), checked against
 
 Coverage-guided fuzzing finds inputs that crash a parser, with AddressSanitizer catching memory errors that don't crash.
 
-- **C++** (`audio-service/fuzz/`): libFuzzer through MSVC's `/fsanitize=fuzzer`, with AddressSanitizer, and coverage in every library the inputs reach (JUCE, glaze and toml++ included). MSVC still calls its libFuzzer support experimental, so the fuzz targets build only in their own `fuzz` preset, and nothing else depends on it. The targets:
-  - `fuzz_pipe`: the service pipe. Input arriving in pieces is split into lines and read as requests; a `settings.set` the settings accept must save and read back as the same settings, since its texts (device names) end up in the file.
-  - `fuzz_settings`: `settings.toml`. Whatever a file sets must write out and read back the same.
+- **C++** (`audio-service/fuzz/`): libFuzzer through MSVC's `/fsanitize=fuzzer`, with AddressSanitizer, and coverage in every library the inputs reach (JUCE and glaze included). MSVC still calls its libFuzzer support experimental, so the fuzz targets build only in their own `fuzz` preset, and nothing else depends on it. The targets:
+  - `fuzz_pipe`: the service pipe. Input arriving in pieces is split into lines and read as requests; settings the audio service accepts (`settings.init` or `settings.set`) must hold exactly the values given. Each line is also read as the settings `piano-lab render` passes a render.
   - `fuzz_midi`: MIDI files.
   - `fuzz_musicxml`: MusicXML files, plain and compressed (`.mxl`, a zip).
-- **The web server** (`web-server/tests/fuzz.test.ts`, in `npm test`): property-based tests with [fast-check](https://fast-check.dev) send arbitrary and near-miss requests, WebSocket commands and audio-service lines, and check that piano-lab never fails with a 500, answers every refusal with the error shape, and passes the audio service only what the schemas allow.- **How long:** `npm run check` runs each C++ target for 10 seconds from its seeds alone (a smoke run that changes nothing; the growing corpus would take longer than that just to replay); `npm run fuzz` runs each for 5 minutes, or as long as asked (`npm run fuzz -- 600`, `npm run fuzz -- 600 fuzz_midi`). The seeds in `audio-service/fuzz/seeds/` start each target off; what runs find is kept in `build/fuzz/corpus/`, so the next run starts where the last one stopped. An input that crashes a target is saved in `build/fuzz/crashes/`, and becomes an ordinary unit test with the fix.
+- **The web server** (`web-server/tests/fuzz.test.ts`, in `npm test`): property-based tests with [fast-check](https://fast-check.dev) send arbitrary and near-miss requests, WebSocket commands and audio-service lines, and check that piano-lab never fails with a 500, answers every refusal with the error shape, and passes the audio service only what the schemas allow. Settings files too: whatever a file sets must write out and read back the same, with nothing reported.
+- **How long:** `npm run check` runs each C++ target for 10 seconds from its seeds alone (a smoke run that changes nothing; the growing corpus would take longer than that just to replay); `npm run fuzz` runs each for 5 minutes, or as long as asked (`npm run fuzz -- 600`, `npm run fuzz -- 600 fuzz_midi`). The seeds in `audio-service/fuzz/seeds/` start each target off; what runs find is kept in `build/fuzz/corpus/`, so the next run starts where the last one stopped. An input that crashes a target is saved in `build/fuzz/crashes/`, and becomes an ordinary unit test with the fix.
 
 ## Dependencies and fixes
 

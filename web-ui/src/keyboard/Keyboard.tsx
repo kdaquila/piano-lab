@@ -123,11 +123,21 @@ export function Keyboard(): ReactNode {
     const frame = useRef<HTMLDivElement>(null);
     const [widthPx, setWidthPx] = useState(0);
     const [first, setFirst] = useState(whiteIndex(startKey));
+    // The view slides only when someone moves it. Measuring it (on loading the page, or on a
+    // resize) places it at once, so the keys are never somewhere other than where they're drawn.
+    const [sliding, setSliding] = useState(false);
+    const moveTo = (whites: number, visibleWhites: number) => {
+        setSliding(true);
+        setFirst(clampFirstWhite(whites, visibleWhites));
+    };
 
     useLayoutEffect(() => {
         const element = frame.current;
         if (element === null) return undefined;
-        const measure = () => setWidthPx(element.clientWidth);
+        const measure = () => {
+            setSliding(false);
+            setWidthPx(element.clientWidth);
+        };
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(element);
@@ -137,7 +147,7 @@ export function Keyboard(): ReactNode {
     const keyPx = whiteKeyPx(widthPx > 0 ? widthPx : shownWhiteKeys * 60);
     const visible = widthPx > 0 ? widthPx / keyPx : shownWhiteKeys;
     const shown = clampFirstWhite(first, visible);
-    const moveBy = (whites: number) => setFirst(clampFirstWhite(shown + whites, visible));
+    const moveBy = (whites: number) => moveTo(shown + whites, visible);
     const lit = (key: number) => pressed.has(key) || heldKeys[key] === true;
 
     // The range shown, by its outermost whole white keys.
@@ -216,7 +226,7 @@ export function Keyboard(): ReactNode {
                         inset: 0,
                         width: whiteKeyCount * keyPx,
                         transform: `translateX(${-shown * keyPx}px)`,
-                        transition: 'transform 150ms ease-out',
+                        transition: sliding ? 'transform 150ms ease-out' : 'none',
                     }}
                 >
                     {allKeys.map((key) => (
@@ -228,7 +238,8 @@ export function Keyboard(): ReactNode {
                 first={shown}
                 visible={visible}
                 lit={lit}
-                onMove={(whites) => setFirst(clampFirstWhite(whites, visible))}
+                sliding={sliding}
+                onMove={(whites) => moveTo(whites, visible)}
             />
         </Stack>
     );
@@ -276,11 +287,14 @@ function Overview({
     first,
     visible,
     lit,
+    sliding,
     onMove,
 }: {
     first: number;
     visible: number;
     lit: (key: number) => boolean;
+    /** Whether the view is moving because someone moved it, so the mark slides with it. */
+    sliding: boolean;
     onMove: (first: number) => void;
 }): ReactNode {
     const pct = (whites: number) => `${(whites / whiteKeyCount) * 100}%`;
@@ -355,7 +369,7 @@ function Overview({
                     borderColor: 'primary.main',
                     borderRadius: 0.5,
                     bgcolor: 'rgba(25, 118, 210, 0.15)',
-                    transition: 'left 150ms ease-out',
+                    transition: sliding ? 'left 150ms ease-out' : 'none',
                 }}
             />
         </Box>

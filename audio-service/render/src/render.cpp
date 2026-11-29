@@ -56,49 +56,6 @@ void append(std::vector<Error>& warnings, std::vector<Error> more) {
                     std::make_move_iterator(more.end()));
 }
 
-/// The piano settings to render with, and the file they came from (empty: the built-ins).
-struct PianoSettings {
-    models::PianoConfig piano;
-    std::filesystem::path file;
-};
-
-/// The piano settings for `options` (see `renderFile`), adding any problems to `warnings`.
-/// Returns an `Error` only when the file named by `--settings` can't be used.
-std::expected<PianoSettings, Error> pianoSettings(const Options& options,
-                                                  const std::filesystem::path& installSettings,
-                                                  std::vector<Error>& warnings) {
-    if (!options.settings.empty()) {
-        auto loaded = settings::loadSettings(options.settings);
-        if (!loaded) {
-            return std::unexpected(Error{std::format("--settings: {}", loaded.error().message)});
-        }
-        append(warnings, std::move(loaded->warnings));
-        return PianoSettings{.piano = loaded->settings.piano, .file = options.settings};
-    }
-    if (installSettings.empty()) {
-        return PianoSettings{};
-    }
-    std::error_code error;
-    const bool exists = std::filesystem::exists(installSettings, error);
-    if (error) {
-        warnings.push_back(
-            Error{std::format("can't check for {}: {}; using the built-in settings",
-                              music_io::displayPath(installSettings), error.message())});
-        return PianoSettings{};
-    }
-    if (!exists) {
-        return PianoSettings{};
-    }
-    auto loaded = settings::loadSettings(installSettings);
-    if (!loaded) {
-        warnings.push_back(
-            Error{std::format("{}; using the built-in settings", loaded.error().message)});
-        return PianoSettings{};
-    }
-    append(warnings, std::move(loaded->warnings));
-    return PianoSettings{.piano = loaded->settings.piano, .file = installSettings};
-}
-
 } // namespace
 
 std::expected<Options, Error> parseArguments(std::span<const std::string_view> arguments) {
@@ -114,10 +71,11 @@ std::expected<Options, Error> parseArguments(std::span<const std::string_view> a
             }
             options.output = pathFromUtf8(arguments[++index]);
         } else if (argument == "--settings") {
-            if (!hasValue) {
-                return std::unexpected(Error{"--settings needs a file name"});
-            }
-            options.settings = pathFromUtf8(arguments[++index]);
+            return std::unexpected(
+                Error{"--settings is read by 'piano-lab render', which passes the settings on: "
+                      "run that instead"});
+        } else if (argument == "--settings-stdin") {
+            options.settingsFromStdin = true;
         } else if (argument == "--sample-rate") {
             if (!hasValue) {
                 return std::unexpected(Error{"--sample-rate needs a value in hertz"});
@@ -153,17 +111,25 @@ std::expected<Options, Error> parseArguments(std::span<const std::string_view> a
     return options;
 }
 
-std::expected<Summary, Error> renderFile(const Options& options,
-                                         const std::filesystem::path& installSettings) {
+std::expected<Summary, Error> renderFile(const Options& options) {
     if (options.output == options.input || sameFile(options.output, options.input)) {
         return std::unexpected(Error{"the output file would overwrite the input"});
     }
-    Summary summary{.output = options.output, .seconds = 0.0, .settings = {}, .warnings = {}};
-    auto chosen = pianoSettings(options, installSettings, summary.warnings);
+    const auto chosen = settings::withChanges(settings::Settings{}, options.settings.values);
     if (!chosen) {
-        return std::unexpected(chosen.error());
+        std::string reasons;
+        for (const auto& error : chosen.error()) {
+            reasons += (reasons.empty() ? "" : "; ") + error.message;
+        }
+        return std::unexpected(Error{std::format("the settings given aren't valid: {}", reasons)});
     }
-    summary.settings = chosen->file;
+    Summary summary{.output = options.output,
+                    .seconds = 0.0,
+                    .settings = options.settings.source,
+                    .warnings = {}};
+    for (const auto& warning : options.settings.warnings) {
+        summary.warnings.push_back(Error{warning});
+    }
 
     auto reading = music_io::readMusicFile(options.input);
     if (!reading) {

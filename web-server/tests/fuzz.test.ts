@@ -1,8 +1,13 @@
 // Property-based fuzz tests for everything the web server parses (docs/security.md, T16 and the
-// "Fuzz tests" section): HTTP requests, WebSocket commands, and lines from the audio service.
+// "Fuzz tests" section): HTTP requests, WebSocket commands, lines from the audio service, and
+// settings.toml.
 // fast-check generates arbitrary and near-miss input; each property says what must hold for all
-// of it: no crash and no 500, and nothing reaches the audio service that its schema didn't allow.
+// of it: no crash and no 500, and nothing reaches the audio service that its schema didn't allow
+// (the web API's for the shape, and the settings schema for names, kinds and ranges).
 
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as fc from 'fast-check';
 import type { FastifyInstance } from 'fastify';
 import { Value } from 'typebox/value';
@@ -21,6 +26,24 @@ import {
 import { LineSplitter, readMessage } from '../src/pipe.ts';
 import { LiveHub } from '../src/live.ts';
 import { buildServer, type Audio } from '../src/server.ts';
+import { withChanges } from '../src/settings/changes.ts';
+import { parseSettings } from '../src/settings/reading.ts';
+import { builtInValues, parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
+import { SettingsStore } from '../src/settings/store.ts';
+import { settingsText, starterSettings } from '../src/settings/writing.ts';
+
+/** The audio service's settings schema, as `piano-lab-audio schema` prints it. */
+const schema = parseSchema(
+    readFileSync(join(import.meta.dirname, 'fixtures', 'settings-schema.json'), 'utf8'),
+) as SettingsSchema;
+
+/** Whether the settings schema accepts `changes`, as the settings layer checks them. */
+function schemaAccepts(changes: unknown): boolean {
+    return (
+        Value.Check(SettingValues, changes) &&
+        'values' in withChanges(builtInValues(schema), changes, schema)
+    );
+}
 
 /** What the stand-in audio service was asked to do. */
 interface Call {
@@ -46,10 +69,19 @@ const audio = {
 
 const log = { info: () => {}, warn: () => {}, error: () => {} };
 let app: FastifyInstance;
+/** A folder for the settings file, which these tests never save (the stand-in changes nothing). */
+const settingsFolder = mkdtempSync(join(tmpdir(), 'piano-lab-fuzz-'));
 
 beforeAll(async () => {
+    const settings = await SettingsStore.open({
+        file: join(settingsFolder, 'settings.toml'),
+        schema,
+        log,
+        apply: (changes) => audio.request('settings.set', changes),
+    });
     app = await buildServer({
         audio,
+        settings,
         hub: new LiveHub(),
         log,
         version: '9.9.9',
@@ -61,6 +93,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await app.close();
+    rmSync(settingsFolder, { recursive: true, force: true });
 });
 
 // --- Generators -----------------------------------------------------------------------------------
@@ -160,7 +193,7 @@ describe('HTTP requests', () => {
         );
     });
 
-    it('pass only valid settings to the audio service', async () => {
+    it('pass only settings the schema accepts to the audio service', async () => {
         await fc.assert(
             fc.asyncProperty(body, async (payload) => {
                 calls.length = 0;
@@ -172,7 +205,7 @@ describe('HTTP requests', () => {
                 });
                 for (const call of calls) {
                     expect(call.method).toBe('settings.set');
-                    expect(Value.Check(SettingValues, call.params)).toBe(true);
+                    expect(schemaAccepts(call.params)).toBe(true);
                 }
             }),
             { numRuns: 500 },
@@ -271,7 +304,10 @@ describe('WebSocket commands', () => {
                     async (text) => {
                         calls.length = 0;
                         const parsed = parseJson(text);
-                        const valid = Value.Check(Command, parsed);
+                        // A setting change must also pass the settings schema.
+                        const valid =
+                            Value.Check(Command, parsed) &&
+                            (parsed.type !== 'settings.set' || schemaAccepts(parsed.values));
                         const received = await exchange(socket, text);
                         expect(received.every((event) => Value.Check(Event, event))).toBe(true);
                         expect({
@@ -350,5 +386,75 @@ describe('lines from the audio service', () => {
             }),
             { numRuns: 2000 },
         );
+    });
+});
+
+// --- settings.toml ---------------------------------------------------------------------------------
+
+describe('settings files', () => {
+    it('write back what they set: reading the written file gives the same settings, cleanly', () => {
+        const sectionNames = schema.sections.map((section) => section.name);
+        const keys = [
+            ...schema.settings.map((info) => info.name.slice(info.name.indexOf('.') + 1)),
+            'sampleRate',
+            'nonsense',
+        ];
+        const text = fc.oneof(
+            fc.string({ maxLength: 12 }).map((t) => JSON.stringify(t)),
+            fc.string({ maxLength: 12 }).map((t) => `'${t.replaceAll(/['\r\n]/g, '')}'`),
+        );
+        const value = fc.oneof(
+            fc.double().map(String),
+            fc.double({ noNaN: true, noDefaultInfinity: true }).map((n) => n.toExponential()),
+            fc.bigInt({ min: -(2n ** 70n), max: 2n ** 70n }).map(String),
+            fc.integer({ min: 0, max: 9000 }).map(String),
+            fc.constantFrom('true', 'inf', 'nan', '-0.0', '1_000', '0x10', '1979-05-27', '{}'),
+            text,
+            fc.array(text, { maxLength: 4 }).map((items) => `[${items.join(', ')}]`),
+            fc.tuple(fc.constantFrom(...keys), fc.integer()).map(([k, n]) => `{ ${k} = ${n} }`),
+        );
+        const section = fc.constantFrom(...sectionNames, 'piano', 'audio.extra');
+        const keyName = fc.constantFrom(...keys);
+        const line = fc.oneof(
+            { weight: 2, arbitrary: section.map((name) => `[${name}]`) },
+            { weight: 6, arbitrary: fc.tuple(keyName, value).map(([k, v]) => `${k} = ${v}`) },
+            {
+                weight: 1,
+                arbitrary: fc.tuple(section, keyName, value).map(([s, k, v]) => `${s}.${k} = ${v}`),
+            },
+            { weight: 1, arbitrary: fc.string({ maxLength: 20 }) },
+            { weight: 1, arbitrary: fc.constantFrom('', '# a comment', '[[audio]]') },
+        );
+        // The starter file with every setting uncommented: a file that sets everything.
+        const everything = starterSettings(schema).replaceAll('\n# ', '\n');
+        const file = fc.oneof(
+            { weight: 9, arbitrary: fc.array(line, { maxLength: 12 }).map((l) => l.join('\n')) },
+            // ...cut off somewhere, with lines of its own added.
+            {
+                weight: 1,
+                arbitrary: fc
+                    .tuple(fc.nat(), fc.array(line, { maxLength: 3 }))
+                    .map(([cut, more]) =>
+                        [everything.slice(0, cut % everything.length), ...more].join('\n'),
+                    ),
+            },
+        );
+        let read = 0;
+        fc.assert(
+            fc.property(file, (given) => {
+                const loaded = parseSettings(given, 'fuzz', schema);
+                if ('error' in loaded) return;
+                read += 1;
+                const written = settingsText(loaded.values, schema);
+                const again = parseSettings(written, 'fuzz (written back)', schema);
+                expect('error' in again ? again.error : again.problems).toEqual([]);
+                if ('error' in again) return;
+                expect(again.values).toEqual(loaded.values);
+                expect(settingsText(again.values, schema)).toBe(written);
+            }),
+            { numRuns: 3000 },
+        );
+        // Most inputs should be TOML, or this checks little.
+        expect(read).toBeGreaterThan(300);
     });
 });

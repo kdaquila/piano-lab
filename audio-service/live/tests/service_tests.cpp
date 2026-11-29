@@ -103,16 +103,6 @@ fs::path scratchFolder(std::string_view name) {
     return folder;
 }
 
-/// The text of the file at `path`.
-std::string readText(const fs::path& path) {
-    const auto bytes = pianolab::music_io::readBytes(path);
-    REQUIRE(bytes);
-    return {reinterpret_cast<const char*>(bytes->data()), bytes->size()};
-}
-
-/// A time to hand the service; only differences matter.
-const live::Clock::time_point start{};
-
 /// Everything one test drives: the service's state, its stand-in devices and its log.
 struct Service {
     live::ServiceState state;
@@ -121,9 +111,15 @@ struct Service {
     std::vector<Logged> logged;
     lg::Log log = collectingLog(logged);
 
-    /// A service saving its settings to `file`.
-    explicit Service(fs::path file)
-        : state{.settings = {}, .settingsFile = std::move(file), .settingsText = {}, .saveAt = {}} {
+    /// A service, started with the built-in settings unless `started` is false. Starting opens the
+    /// devices, which `calls` doesn't count.
+    explicit Service(bool started = true) {
+        if (started) {
+            REQUIRE(
+                send(R"({"jsonrpc":"2.0","id":0,"method":"settings.init","params":{}})").size() ==
+                2);
+            calls = {};
+        }
     }
     Service(const Service&) = delete;
     Service& operator=(const Service&) = delete;
@@ -131,16 +127,16 @@ struct Service {
     Service& operator=(Service&&) = delete;
     ~Service() = default;
 
-    /// The lines the service writes for `line`, arriving at `now`.
-    std::vector<std::string> send(std::string_view line, live::Clock::time_point now = start) {
-        return live::handleLine(state, hooks, log, line, now);
+    /// The lines the service writes for `line`.
+    std::vector<std::string> send(std::string_view line) {
+        return live::handleLine(state, hooks, log, line);
     }
 };
 
 } // namespace
 
 TEST_CASE("notes from the screen are played, with no reply") {
-    Service service("unused.toml");
+    Service service;
     CHECK(service.send(R"({"jsonrpc":"2.0","method":"note.on","params":{"key":60,"velocity":0.5}})")
               .empty());
     CHECK(service.send(R"({"jsonrpc":"2.0","method":"note.off","params":{"key":60}})").empty());
@@ -152,26 +148,62 @@ TEST_CASE("notes from the screen are played, with no reply") {
     CHECK(std::holds_alternative<ec::NoteOff>(service.calls.notes[1]));
 }
 
-TEST_CASE("the settings and their schema are read by name") {
-    Service service("unused.toml");
-    service.state.settings.piano.sine.gain = 0.5;
-    const auto values = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.get"})");
-    REQUIRE(values.size() == 1);
-    CHECK(values[0].starts_with(R"({"jsonrpc":"2.0","id":1,"result":{)"));
-    CHECK(values[0].contains(R"("sine.gain":0.5)"));
-    CHECK(values[0].contains(R"("midi.inputs":[])"));
+TEST_CASE("settings.init starts with the settings given, and opens the devices") {
+    Service service(false);
+    const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
+                                    R"({"sine.gain":0.5,"midi.inputs":["Pads"]}})");
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0].starts_with(R"({"jsonrpc":"2.0","id":1,"result":{)"));
+    CHECK(lines[0].contains(R"("sine.gain":0.5)"));
+    CHECK(lines[0].contains(R"("tuning.a4Hz":440)")); // the rest are the built-in values
+    CHECK(lines[1].starts_with(R"({"jsonrpc":"2.0","method":"settings","params":{"values":{)"));
+    REQUIRE(service.calls.restarts.size() == 1);
+    CHECK(service.calls.restarts[0].piano.sine.gain == 0.5);
+    CHECK(service.calls.restarts[0].midi.inputs == std::vector<std::string>{"Pads"});
+    CHECK(service.state.started);
 
-    const auto schema = service.send(R"({"jsonrpc":"2.0","id":2,"method":"settings.schema"})");
-    REQUIRE(schema.size() == 1);
-    CHECK(schema[0].contains(R"({"name":"audio.bufferSize","kind":"number","min":0,"max":8192,)"
-                             R"("unit":"samples",)"));
-    CHECK(schema[0].contains(R"("name":"midi.inputs","kind":"textList")"));
+    // Only once.
+    CHECK(service.send(R"({"jsonrpc":"2.0","id":2,"method":"settings.init","params":{}})") ==
+          std::vector<std::string>{R"({"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":)"
+                                   R"("already started: settings.init comes only once"}})"});
+    CHECK(service.calls.restarts.size() == 1);
 }
 
-TEST_CASE("a piano setting changes the playing piano, then is saved a second later") {
-    const fs::path file = scratchFolder("piano") / "settings.toml";
-    Service service(file);
+TEST_CASE("until settings.init, nothing else is done and no device is opened") {
+    Service service(false);
+    CHECK(service.send(R"({"jsonrpc":"2.0","id":1,"method":"status"})") ==
+          std::vector<std::string>{R"({"jsonrpc":"2.0","id":1,"error":{"code":-32000,"message":)"
+                                   R"("not started yet: waiting for settings.init"}})"});
+    CHECK(service.send(R"({"jsonrpc":"2.0","method":"note.on","params":{"key":60,"velocity":1}})")
+              .empty());
+    CHECK(service.calls.notes.empty());
+    REQUIRE(service.logged.size() == 1);
+    CHECK(service.logged[0].message.contains("waiting for settings.init"));
+}
 
+TEST_CASE("settings.init keeps the built-in value for one it can't use, and starts anyway") {
+    Service service(false);
+    const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
+                                    R"({"sine.gain":2,"tuning.a4Hz":442,"sine.gian":1}})");
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0].contains(R"("sine.gain":0.25)")); // the built-in value
+    CHECK(lines[0].contains(R"("tuning.a4Hz":442)"));
+    CHECK(service.state.started);
+    REQUIRE(service.calls.restarts.size() == 1);
+    CHECK(service.calls.restarts[0].piano.tuning.a4Hz == 442.0);
+    std::vector<std::string> warnings;
+    for (const auto& line : service.logged) {
+        if (line.level == lg::LogLevel::Warning) {
+            warnings.push_back(line.message);
+        }
+    }
+    CHECK(warnings == std::vector<std::string>{
+                          "settings.init: sine.gain: 2 is outside 0-1; using the built-in value",
+                          "settings.init: unknown setting 'sine.gian'; using the built-in value"});
+}
+
+TEST_CASE("a piano setting changes the playing piano") {
+    Service service;
     const auto lines = service.send(
         R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"sine.gain":0.5}})");
     REQUIRE(lines.size() == 2);
@@ -181,33 +213,10 @@ TEST_CASE("a piano setting changes the playing piano, then is saved a second lat
     REQUIRE(service.calls.pianos.size() == 1);
     CHECK(service.calls.pianos[0].sine.gain == 0.5);
     CHECK(service.calls.restarts.empty());
-
-    live::saveIfDue(service.state, service.log, start + live::saveDelay / 2);
-    CHECK_FALSE(fs::exists(file));
-    live::saveIfDue(service.state, service.log, start + live::saveDelay);
-    CHECK(readText(file).contains("\ngain = 0.5\n"));
-    CHECK_FALSE(service.state.saveAt.has_value());
-}
-
-TEST_CASE("changes in a burst are saved once, a second after the last") {
-    const fs::path file = scratchFolder("burst") / "settings.toml";
-    Service service(file);
-    for (int step = 1; step <= 5; ++step) {
-        const auto at = start + step * live::saveDelay / 4;
-        static_cast<void>(service.send(
-            std::format(
-                R"({{"jsonrpc":"2.0","method":"settings.set","params":{{"sine.gain":{}}}}})",
-                step / 10.0),
-            at));
-        live::saveIfDue(service.state, service.log, at);
-        CHECK_FALSE(fs::exists(file));
-    }
-    live::saveIfDue(service.state, service.log, start + 5 * live::saveDelay / 4 + live::saveDelay);
-    CHECK(readText(file).contains("\ngain = 0.5\n"));
 }
 
 TEST_CASE("a device setting reopens the devices") {
-    Service service("unused.toml");
+    Service service;
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":4,"method":"settings.set","params":)"
                                     R"({"midi.inputs":["Digital Piano"],"sine.gain":0.5}})");
     REQUIRE(lines.size() == 2);
@@ -218,7 +227,7 @@ TEST_CASE("a device setting reopens the devices") {
 }
 
 TEST_CASE("bad setting changes are rejected whole, and nothing changes") {
-    Service service("unused.toml");
+    Service service;
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":5,"method":"settings.set","params":)"
                                     R"({"sine.gain":0.5,"sine.releaseT60":100,"sine.gian":1}})");
     REQUIRE(lines.size() == 1);
@@ -227,42 +236,18 @@ TEST_CASE("bad setting changes are rejected whole, and nothing changes") {
                       R"(unknown setting 'sine.gian'"}})");
     CHECK(service.calls.pianos.empty());
     CHECK(service.state.settings.piano.sine.gain == pianolab::models::SineConfig{}.gain);
-    CHECK_FALSE(service.state.saveAt.has_value());
 }
 
 TEST_CASE("setting a value it already has changes nothing") {
-    Service service("unused.toml");
+    Service service;
     const auto lines = service.send(
         R"({"jsonrpc":"2.0","id":6,"method":"settings.set","params":{"tuning.a4Hz":440}})");
     REQUIRE(lines.size() == 1); // the reply, but no settings event
     CHECK(service.calls.pianos.empty());
-    CHECK_FALSE(service.state.saveAt.has_value());
-}
-
-TEST_CASE("a hand-edited settings file is kept as .bak before saving") {
-    const fs::path folder = scratchFolder("backup");
-    const fs::path file = folder / "settings.toml";
-    REQUIRE(settings::writeStarterSettings(file));
-    Service service(file);
-    service.state.settingsText = settings::starterSettings();
-
-    // Edited by hand while running.
-    const std::string edited = settings::starterSettings() + "# my note\n";
-    const auto* first = reinterpret_cast<const std::byte*>(edited.data());
-    REQUIRE(pianolab::music_io::writeBytes(file, std::span(first, edited.size())));
-
-    static_cast<void>(
-        service.send(R"({"jsonrpc":"2.0","method":"settings.set","params":{"sine.gain":0.5}})"));
-    live::saveIfDue(service.state, service.log, start, true);
-    CHECK(readText(folder / "settings.toml.bak") == edited);
-    CHECK(readText(file).contains("\ngain = 0.5\n"));
-    REQUIRE_FALSE(service.logged.empty());
-    CHECK(service.logged.front().level == lg::LogLevel::Warning);
-    CHECK(service.logged.front().message.contains("had changed outside piano-lab"));
 }
 
 TEST_CASE("devices, status and recordings are answered from the devices side") {
-    Service service("unused.toml");
+    Service service;
     CHECK(service.send(R"({"jsonrpc":"2.0","id":7,"method":"devices.list"})") ==
           std::vector<std::string>{R"({"jsonrpc":"2.0","id":7,"result":{"audio":[{"type":"ASIO",)"
                                    R"("outputs":["Focusrite"]}],"midi":["Digital Piano"]}})"});
@@ -279,7 +264,7 @@ TEST_CASE("devices, status and recordings are answered from the devices side") {
 }
 
 TEST_CASE("lines that aren't requests get an error reply; bad notifications are logged") {
-    Service service("unused.toml");
+    Service service;
     const auto broken = service.send("hello");
     REQUIRE(broken.size() == 1);
     CHECK(broken[0].starts_with(R"({"jsonrpc":"2.0","id":null,"error":{"code":-32700,)"));
@@ -329,6 +314,18 @@ TEST_CASE("stdin is split into lines, whatever pieces it arrives in") {
     CHECK(live::splitLines(splitter, "1}\r\n\n{\"b\":2}\n{\"c\"") ==
           std::vector<std::string>{R"({"a":1})", R"({"b":2})"});
     CHECK(live::splitLines(splitter, ":3}\n") == std::vector<std::string>{R"({"c":3})"});
+}
+
+TEST_CASE("the web server's copy of the settings schema is the one the program prints") {
+    const auto bytes = pianolab::music_io::readBytes(PIANOLAB_SETTINGS_SCHEMA_FIXTURE);
+    REQUIRE(bytes);
+    std::string copy(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    while (!copy.empty() && (copy.back() == '\n' || copy.back() == '\r')) {
+        copy.pop_back();
+    }
+    INFO("if the settings changed, copy the output of 'piano-lab-audio schema' to "
+         << PIANOLAB_SETTINGS_SCHEMA_FIXTURE);
+    CHECK(copy == pipe::schemaText(live::settingsSchema()));
 }
 
 TEST_CASE("an over-long line is cut short, so it's rejected without unbounded memory") {

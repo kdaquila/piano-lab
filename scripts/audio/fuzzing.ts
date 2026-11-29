@@ -11,7 +11,7 @@ import { buildDir } from './cmake.ts';
 import { capture, type Env, mapLimited, repoRoot, TaskError } from '../lib/run.ts';
 
 /** Every fuzz target (audio-service/fuzz/CMakeLists.txt). */
-export const fuzzTargets = ['fuzz_pipe', 'fuzz_settings', 'fuzz_midi', 'fuzz_musicxml'] as const;
+export const fuzzTargets = ['fuzz_pipe', 'fuzz_midi', 'fuzz_musicxml'] as const;
 export type FuzzTarget = (typeof fuzzTargets)[number];
 
 /** How long `npm run check` runs each target: a smoke run, to catch what's easy to find. */

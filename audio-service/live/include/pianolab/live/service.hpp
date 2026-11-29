@@ -9,7 +9,6 @@
 #include <pianolab/pipe/messages.hpp>
 #include <pianolab/settings/settings.hpp>
 
-#include <chrono>
 #include <expected>
 #include <filesystem>
 #include <functional>
@@ -19,16 +18,9 @@
 #include <vector>
 
 /// The audio service's main-thread logic: answering commands from the service pipe, keeping the
-/// settings and saving them, and turning what the audio side publishes into events. Free of
-/// JUCE: the devices are behind `ServiceHooks`, so tests drive it with stand-ins.
+/// settings it was given, and turning what the audio side publishes into events. Free of JUCE:
+/// the devices are behind `ServiceHooks`, so tests drive it with stand-ins.
 namespace pianolab::live {
-
-/// How long after the last setting change the settings file is saved, so a slider drag is one
-/// write.
-inline constexpr std::chrono::milliseconds saveDelay{1'000};
-
-/// The clock the service schedules saves on.
-using Clock = std::chrono::steady_clock;
 
 /// What the service needs from the devices side. Each is called on the main thread.
 struct ServiceHooks {
@@ -36,7 +28,7 @@ struct ServiceHooks {
     std::function<void(const engine_core::NoteEvent&)> playNote;
     /// Gives the playing piano new settings; notes ringing carry on with them.
     std::function<void(const models::PianoConfig&)> changePiano;
-    /// Reopens the audio and MIDI devices for new settings, finishing any recording.
+    /// Opens the audio and MIDI devices for `settings`, or reopens them, finishing any recording.
     std::function<void(const settings::Settings&)> restartDevices;
     /// The audio outputs and MIDI inputs there are.
     std::function<pipe::Devices()> listDevices;
@@ -50,32 +42,29 @@ struct ServiceHooks {
 
 /// The main thread's state between commands.
 struct ServiceState {
-    settings::Settings settings;        ///< the settings in use
-    std::filesystem::path settingsFile; ///< where they're saved
-    /// The settings file's text as last read or written, for `settings::saveSettings`; nothing
-    /// when it couldn't be read.
-    std::optional<std::string> settingsText;
-    /// When the settings are next saved; nothing when there's nothing to save.
-    std::optional<Clock::time_point> saveAt;
+    settings::Settings settings; ///< the settings in use
+    /// Whether `settings.init` has started the devices; until then, other commands are refused.
+    bool started = false;
 };
 
-/// Answers one line from the service pipe, arriving at `now`. Returns the lines to write to
-/// stdout, in order: the reply (for requests with an id) and any events, e.g. `settings` after a
-/// change. A bad line gets a JSON-RPC error reply when it has an id or isn't a request at all; a
-/// bad notification (which has no one to reply to) is logged instead.
-///
-/// `settings.set` applies valid changes at once: device settings reopen the devices, the rest go
-/// to the playing piano, and the file is saved `saveDelay` later (see `saveIfDue`). Invalid
-/// changes are rejected whole, with the reasons in the error's message.
-[[nodiscard]] std::vector<std::string> handleLine(ServiceState& state, const ServiceHooks& hooks,
-                                                  const logging::Log& log, std::string_view line,
-                                                  Clock::time_point now);
+/// The audio service's sections and settings, for the web server's settings layer (printed by
+/// `piano-lab-audio schema`).
+[[nodiscard]] pipe::SettingsSchema settingsSchema();
 
-/// Saves the settings if a save is due at `now`, or if any is waiting and `force` is set (when
-/// stopping). Logs where a hand-edited file was kept, and any failure; a failed save isn't
-/// retried until the next change.
-void saveIfDue(ServiceState& state, const logging::Log& log, Clock::time_point now,
-               bool force = false);
+/// Answers one line from the service pipe. Returns the lines to write to stdout, in order: the
+/// reply (for requests with an id) and any events, e.g. `settings` after a change. A bad line
+/// gets a JSON-RPC error reply when it has an id or isn't a request at all; a bad notification
+/// (which has no one to reply to) is logged instead.
+///
+/// `settings.init` comes first: it sets the settings over the built-in ones and opens the
+/// devices. A value it can't use keeps its built-in value, with a warning in the log, so the piano
+/// always starts; the reply says what it started with. Until then every other command is refused,
+/// and afterwards `settings.init` is.
+/// `settings.set` applies valid changes at once: device settings reopen the devices, and the rest
+/// go to the playing piano. Invalid settings are rejected whole, with the reasons in the error's
+/// message. Saving them is the web server's job.
+[[nodiscard]] std::vector<std::string> handleLine(ServiceState& state, const ServiceHooks& hooks,
+                                                  const logging::Log& log, std::string_view line);
 
 /// What the last events said, so the next ones only report changes.
 struct EventState {

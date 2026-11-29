@@ -17,8 +17,8 @@ In one sentence: the **web UI** calls the **web API**, served by the **web serve
 
 **Terms used in these docs** (each named for what it does):
 - The **sound engine** is the piano's physics and real-time plumbing: a library of standard C++ with no dependencies (`sound-engine/`). "The engine" for short.
-- The **audio service** is the C++ program that runs the sound engine. It owns the audio and MIDI devices (through JUCE), reads and writes the settings, records, renders files, and talks only to the web server (`audio-service/`).
-- The **web server** is the TypeScript program on Node that faces the outside: it serves the web UI and the web API (HTTP and WebSocket), pairs devices, and starts the audio service (`web-server/`).
+- The **audio service** is the C++ program that runs the sound engine. It owns the audio and MIDI devices (through JUCE), applies the settings it's given, records, renders files, and talks only to the web server (`audio-service/`).
+- The **web server** is the TypeScript program on Node that faces the outside: it serves the web UI and the web API (HTTP and WebSocket), pairs devices, keeps the settings (the settings layer, below), and starts the audio service (`web-server/`).
 - The **web API** is the public, versioned API every client uses, defined once as TypeBox schemas shared by the web server and the web UI (`web-api/`), and documented in `docs/web-api.md`.
 - The **web UI** is the React app (`web-ui/`).
 - The **service pipe** is the private link between the web server and the audio service: the audio service's stdin and stdout, carrying a small fixed format. It isn't public, and only the web server uses it.
@@ -32,7 +32,7 @@ MIDI keyboard ───▶│ sound engine · audio · MIDI · settings ·   │
                   ┌──────────────────────┴─────────────────────┐
                   │ web server (TypeScript, Node)              │
                   │ serves the web UI and the web API (HTTP +  │
-                  │ WebSocket) · pairing                       │
+                  │ WebSocket) · pairing · the settings layer  │
                   └──────────────────────┬─────────────────────┘
                                          │ the web API, the same for every client
             ┌────────────────────────────┼────────────────────────┐
@@ -40,6 +40,14 @@ MIDI keyboard ───▶│ sound engine · audio · MIDI · settings ·   │
    (browser or installed      on the local network         (later)
    app; localhost, default)   (opt-in, paired)
 ```
+
+### Settings: one layer, many owners
+Settings cut across every part: the piano's sound, the devices, and (from step 0.9) the network. So they have a layer of their own, the **settings layer** (`web-server/src/settings/`), which knows how settings are kept but nothing about pianos:
+- **Each part owns its settings, as data.** The part that uses a setting declares it once: its name, kind, range, unit, built-in value and description. The audio service's come from its field tables and are printed by `piano-lab-audio schema`; the web server's own (from step 0.9) are declared the same way in TypeScript.
+- **The settings layer is the only reader and writer of `settings.toml`.** It reads the file against those schemas, reports each problem with its line, writes the file back when settings change, and keeps a copy of a hand-edited file before replacing it. It checks every change against the schema before anything reaches the part that owns it.
+- **Parts are given their values; none reads the file.** The audio service gets its settings over the service pipe (`settings.init` when it starts, `settings.set` on a change), and `piano-lab render` reads the file through the layer and passes the settings on.
+
+One reader means one parser for an untrusted file, in memory-safe code, and one place where the file's rules (what's kept, what's reported, when it's saved) live.
 
 ## An open web API
 The web UI has no special access: it talks to piano-lab through the same **documented, versioned web API** anyone can use. On the computer itself, the web server simply opens the web UI in the user's browser, which makes this visible: the piano is a local program, and the web UI is one client of it.
@@ -74,7 +82,7 @@ The owner's own setup is a headless box built into a piano-style cabinet, with a
 | Web API | **JSON over HTTP** for requests, one **WebSocket** for live traffic; **TypeBox** schemas in one package shared by the web server and the web UI | A human-readable public API for frontends, scripts and AI tools, `curl`-able; type-safe runtime validators for every message with TypeScript types derived from them, so there's one definition of the API |
 | Service pipe | The audio service runs as the web server's child process, talking **JSON Lines** over its **stdin/stdout**, parsed in C++ by an established library (Glaze, or simdjson) | No network socket in C++ at all; the audio service only ever reads commands the web server has already validated |
 | Real-time plumbing | **rigtorp/SPSCQueue** (MIT), wrapped as our own `rt::SpscQueue<T>` | Fixed-capacity single-producer/single-consumer queues between the MIDI, pipe-reader and audio threads; never allocates after setup |
-| Settings | **TOML** files, read with **toml++** (MIT) | Friendly to edit by hand, with comments; one `settings.toml` in the install folder holds only what the user changed |
+| Settings | **TOML** files, read by the web server's settings layer with **toml-eslint-parser** (MIT) | Friendly to edit by hand, with comments; one `settings.toml` in the install folder holds only what the user changed. The parser gives the line of every key and value, so each problem in the file names its line. Considered: smol-toml (it returns plain values, with no line for each), toml++ in the audio service (C++ parsing a file anyone can put in place, and every part would need its own reader). |
 | Logging | **spdlog** (MIT), behind our own small `Log` interface | Levels, a coloured console and rotating log files out of the box; our interface keeps it swappable and lets tests collect messages instead |
 | Web UI | **TypeScript + React + Vite**, **MUI** components (`sx` prop for styling), **Zustand** state | One touch-first UI for touchscreens, phones, mouse and keyboard, and later the plugin window. MUI gives a rich component set without building a design system while prototyping; other skins (e.g. Tailwind) can come later. |
 | Web UI tooling | npm, **oxlint + oxfmt**, **Vitest + React Testing Library**, **Playwright** (plus Playwright MCP for agents) | Fast lint/format; unit, component and end-to-end tests; agents can drive and check the real UI during development |
@@ -89,7 +97,7 @@ Every user-facing surface (a command, an option, a mode, a file) is part of the 
 
 ### Dependency rules
 - **Pin every dependency** to an exact version or commit (C++ via CPM.cmake; npm packages as exact versions in `package.json`, locked by `package-lock.json`), and upgrade deliberately.
-- **Hide third-party libraries behind our own small interfaces.** Only one place in our code talks to each library, so swapping it later is a contained change (e.g. toml++ lives only inside the audio service's `settings` library).
+- **Hide third-party libraries behind our own small interfaces.** Only one place in our code talks to each library, so swapping it later is a contained change (e.g. Glaze lives only inside the audio service's `pipe` library, and toml-eslint-parser only in the settings layer's `reading.ts`).
 - **Header-only libraries are contained:** included from exactly one `.cpp` file, marked as system includes so our warning rules don't apply to them, and configured (`#define`s) in one place, on the CMake target. This keeps compile times, Windows-header clashes and configuration mismatches from spreading. *Exception:* small template libraries that include only standard headers (e.g. the SPSC queue) may be included wherever their wrapper type is used, since they carry none of those costs.
 - **The sound engine is JUCE-free, standard C++ only.** Nothing in it depends on JUCE, networking, JSON, UI code or the audio service; JUCE lives in the audio service, and networking in the web server. The build enforces this: it refuses to configure if an engine library links anything outside its allowed list. The physics engine stays portable, fast to test and cleanly MIT.
 - **Watch security advisories** for everything the web server depends on, since it parses network input, and keep those up to date.

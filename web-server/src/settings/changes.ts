@@ -1,0 +1,72 @@
+// Changing settings by name, as clients ask to: every change is checked against the schema, and
+// either all of them apply or none do.
+
+import type { SettingInfo, SettingValue } from '@piano-lab/web-api';
+import { numberText, inRange, outOfRange } from './reading.ts';
+import type { SettingsSchema } from './schema.ts';
+
+/** What kind of value `value` is, as people would say it. */
+function kindOf(value: SettingValue): string {
+    if (typeof value === 'number') {
+        return 'a number';
+    }
+    return typeof value === 'string' ? 'text' : 'a list';
+}
+
+/** What's wrong with setting `info` to `value`, or nothing. */
+function problemWith(info: SettingInfo, value: SettingValue): string | undefined {
+    switch (info.kind) {
+        case 'number': {
+            if (typeof value !== 'number') {
+                return `${info.name}: expected ${info.integer ? 'a whole number, 0 or more' : 'a number'}, found ${kindOf(value)}`;
+            }
+            if (info.integer && !(Number.isInteger(value) && value >= 0)) {
+                return `${info.name}: expected a whole number, 0 or more, found ${numberText(info, value)}`;
+            }
+            return inRange(info, value) ? undefined : outOfRange(info, value);
+        }
+        case 'text':
+            return typeof value === 'string'
+                ? undefined
+                : `${info.name}: expected text, found ${kindOf(value)}`;
+        case 'textList':
+            return Array.isArray(value)
+                ? undefined
+                : `${info.name}: expected a list of names, found ${kindOf(value)}`;
+    }
+}
+
+/**
+ * `current` with `changes` applied, or every problem with them: an unknown name ("unknown setting
+ * 'sine.gian'"), a value of the wrong kind ("sine.gain: expected a number, found text") or out of
+ * range ("sine.gain: 2 is outside 0-1"). Problems come in the schema's order, then unknown names
+ * in alphabetical order. Unlike the file, which falls back to the built-in value, a bad change is
+ * refused, so nothing changes unless all of `changes` are valid.
+ */
+export function withChanges(
+    current: ReadonlyMap<string, SettingValue>,
+    changes: Readonly<Record<string, SettingValue>>,
+    schema: SettingsSchema,
+): { values: Map<string, SettingValue> } | { errors: string[] } {
+    const values = new Map(current);
+    const errors: string[] = [];
+    const known = new Set<string>();
+    for (const info of schema.settings) {
+        known.add(info.name);
+        if (!Object.hasOwn(changes, info.name)) {
+            continue;
+        }
+        const value = changes[info.name] as SettingValue;
+        const problem = problemWith(info, value);
+        if (problem) {
+            errors.push(problem);
+        } else {
+            values.set(info.name, value);
+        }
+    }
+    const unknown = Object.keys(changes)
+        .filter((name) => !known.has(name))
+        .toSorted();
+    errors.push(...unknown.map((name) => `unknown setting '${name}'`));
+    return errors.length > 0 ? { errors } : { values };
+}

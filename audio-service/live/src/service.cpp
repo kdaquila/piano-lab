@@ -74,11 +74,33 @@ std::string joined(const std::vector<engine_core::Error>& errors) {
     return text;
 }
 
+/// Starts with `values` over the built-in settings (see `handleLine`): opens the devices, and adds
+/// a `settings` event to `lines`. A value it can't use keeps the built-in one, with a warning: the
+/// piano always starts.
+Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const logging::Log& log,
+                     const settings::Values& values, std::vector<std::string>& lines) {
+    settings::Settings initial;
+    for (const auto& [name, value] : values) {
+        auto with = settings::withChanges(initial, settings::Values{{name, value}});
+        if (with) {
+            initial = std::move(*with);
+        } else {
+            logging::warning(log, "settings.init: {}; using the built-in value",
+                             joined(with.error()));
+        }
+    }
+    state.settings = std::move(initial);
+    state.started = true;
+    hooks.restartDevices(state.settings);
+    settings::Values after = settings::valuesOf(state.settings);
+    lines.push_back(pipe::eventLine(pipe::SettingsChanged{.values = after}));
+    return after;
+}
+
 /// Applies `changes` (see `handleLine`), adding a `settings` event to `lines` when anything
 /// changed.
 Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
-                       const settings::Values& changes, Clock::time_point now,
-                       std::vector<std::string>& lines) {
+                       const settings::Values& changes, std::vector<std::string>& lines) {
     auto changed = settings::withChanges(state.settings, changes);
     if (!changed) {
         return std::unexpected(joined(changed.error()));
@@ -101,14 +123,22 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
     } else if (piano) {
         hooks.changePiano(state.settings.piano);
     }
-    state.saveAt = now + saveDelay;
     lines.push_back(pipe::eventLine(pipe::SettingsChanged{.values = after}));
     return after;
 }
 
 /// Carries out `command`.
-Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const pipe::Command& command,
-                 Clock::time_point now, std::vector<std::string>& lines) {
+Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const logging::Log& log,
+                 const pipe::Command& command, std::vector<std::string>& lines) {
+    if (const auto* init = std::get_if<pipe::InitSettings>(&command)) {
+        if (state.started) {
+            return std::unexpected(Failure("already started: settings.init comes only once"));
+        }
+        return initSettings(state, hooks, log, init->values, lines);
+    }
+    if (!state.started) {
+        return std::unexpected(Failure("not started yet: waiting for settings.init"));
+    }
     if (const auto* on = std::get_if<pipe::NoteOn>(&command)) {
         hooks.playNote(
             engine_core::NoteOn{.note = on->key, .velocity = static_cast<float>(on->velocity)});
@@ -118,14 +148,8 @@ Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const pipe::Com
         hooks.playNote(engine_core::NoteOff{.note = off->key});
         return pipe::Result{};
     }
-    if (std::holds_alternative<pipe::GetSettings>(command)) {
-        return settings::valuesOf(state.settings);
-    }
-    if (std::holds_alternative<pipe::GetSchema>(command)) {
-        return schema();
-    }
     if (const auto* set = std::get_if<pipe::SetSettings>(&command)) {
-        return changeSettings(state, hooks, set->values, now, lines);
+        return changeSettings(state, hooks, set->values, lines);
     }
     if (std::holds_alternative<pipe::ListDevices>(command)) {
         return hooks.listDevices();
@@ -150,9 +174,20 @@ Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const pipe::Com
 
 } // namespace
 
+pipe::SettingsSchema settingsSchema() {
+    pipe::SettingsSchema result{.sections = {}, .settings = schema()};
+    for (auto& section : settings::describeSections()) {
+        result.sections.push_back({.name = std::move(section.name),
+                                   .about = std::move(section.about),
+                                   .devices = section.devices,
+                                   .notSettable = std::move(section.notSettable),
+                                   .notSettableReason = std::move(section.notSettableReason)});
+    }
+    return result;
+}
+
 std::vector<std::string> handleLine(ServiceState& state, const ServiceHooks& hooks,
-                                    const logging::Log& log, std::string_view line,
-                                    Clock::time_point now) {
+                                    const logging::Log& log, std::string_view line) {
     std::vector<std::string> lines;
     const auto request = pipe::readRequest(line);
     if (!request) {
@@ -168,7 +203,7 @@ std::vector<std::string> handleLine(ServiceState& state, const ServiceHooks& hoo
     }
 
     std::vector<std::string> events;
-    const Outcome outcome = carryOut(state, hooks, request->command, now, events);
+    const Outcome outcome = carryOut(state, hooks, log, request->command, events);
     if (request->id) {
         lines.push_back(outcome ? pipe::resultLine(*request->id, *outcome)
                                 : pipe::errorLine({.id = request->id,
@@ -180,25 +215,6 @@ std::vector<std::string> handleLine(ServiceState& state, const ServiceHooks& hoo
     lines.insert(lines.end(), std::make_move_iterator(events.begin()),
                  std::make_move_iterator(events.end()));
     return lines;
-}
-
-void saveIfDue(ServiceState& state, const logging::Log& log, Clock::time_point now, bool force) {
-    if (!state.saveAt || (!force && now < *state.saveAt)) {
-        return;
-    }
-    state.saveAt.reset();
-    auto saved = settings::saveSettings(state.settingsFile, state.settings, state.settingsText);
-    if (!saved) {
-        logging::error(log, "settings not saved: {}", saved.error().message);
-        return;
-    }
-    if (saved->backup) {
-        logging::warning(log, "{} had changed outside piano-lab; kept it as {}",
-                         music_io::displayPath(state.settingsFile),
-                         music_io::displayPath(*saved->backup));
-    }
-    logging::debug(log, "settings saved to {}", music_io::displayPath(state.settingsFile));
-    state.settingsText = std::move(saved->text);
 }
 
 std::vector<int> heldNotes(const HeldKeys& keys) {

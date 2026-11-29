@@ -9,7 +9,7 @@ piano-lab's web API is how every client talks to the piano, piano-lab's own web 
 ## Ground rules
 - **Requests must be addressed to `localhost`**, `127.0.0.1` or `[::1]` (the `Host` header). Anything else is refused with 403, so a website can't reach piano-lab by pointing its own name at this computer (DNS rebinding).
 - **Pages from other websites are refused.** A `POST`, or a WebSocket handshake, whose `Origin` isn't one of piano-lab's own pages gets a 403. Scripts and command-line tools send no `Origin`, and aren't affected.
-- **Bodies are JSON.** A `POST` with a body must send `Content-Type: application/json`; anything else gets a 415. Bodies and WebSocket messages are at most 64 KiB. A `POST` that takes nothing (stop, and starting or stopping a recording) takes no body, or `{}`.
+- **Bodies are JSON.** A `POST` with a body must send `Content-Type: application/json`; anything else gets a 415. Bodies and WebSocket messages are at most 1 MiB. A `POST` that takes nothing (stop, and starting or stopping a recording) takes no body, or `{}`.
 - **Input is checked before anything runs:** unknown fields, wrong types and oversized values are refused with a message saying where.
 
 ## Errors
@@ -23,7 +23,7 @@ Every failed request answers with the same shape, and an HTTP status that matche
 | `invalid-request` | 400 | The request doesn't match the API; the message says where |
 | `forbidden` | 403 | Refused by the ground rules above (`Host` or `Origin`) |
 | `not-found` | 404 | No such path, or not with this method |
-| `too-large` | 413 | The body is over 64 KiB |
+| `too-large` | 413 | The body is over 1 MiB |
 | `unsupported-media-type` | 415 | A body that isn't `application/json` |
 | `refused` | 422 | Well-formed, but the piano refused it, e.g. a setting out of range, or stopping a recording when none is running |
 | `unavailable` | 503 | The audio service isn't running right now (it's starting, or restarting after a problem), or isn't keeping up with what it's sent |
@@ -55,7 +55,7 @@ What's running.
 - `lateBlocks` counts the blocks the piano took longer to render than they last, since the audio device opened: each is almost certainly an audible glitch. `driverXruns` is the audio driver's own count, left out when the driver doesn't keep one.
 
 ### `POST /api/v0/stop`
-Stops piano-lab: the audio service saves its settings and stops, then the web server. Answers `202` with `{}` before stopping.
+Stops piano-lab: the audio service stops, any settings change not yet saved is saved, then the web server stops. Answers `202` with `{}` before stopping.
 
 ### `GET /api/v0/devices`
 The audio outputs, by kind of device, and the MIDI inputs, as the system names them.
@@ -116,7 +116,7 @@ curl.exe -X POST http://localhost:4440/api/v0/settings -H "Content-Type: applica
 - **All or nothing:** if any name is unknown or any value out of range, nothing changes, and the reply is a 422 `refused` with the piano's own message.
 - On success, the reply is every setting's value after the change, and every WebSocket client gets a `settings` event.
 - Changes apply live: a ringing note keeps sounding, a tuning change bends it, and a gain change is heard from the next note. Device settings reopen the devices.
-- They're saved to `settings.toml` about a second after the last change.
+- They're saved to `settings.toml` about a second after the last change, by the web server (the audio service never touches the file). If it can't be written, that's logged once and tried again every few seconds until it works. Each save writes `settings.toml.new` first, so a crash or power cut in the middle of one loses nothing: the next start finishes it. If the file was edited by hand since piano-lab last read or wrote it, it's first copied to `settings.toml.bak`.
 
 ### Recording
 - **`POST /api/v0/recording/start`** starts recording the output to a new WAV file in the `recordings` folder: `{"file": ".../piano-lab 2026-11-27 15-04-32.wav"}`.

@@ -4,7 +4,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import type { ServiceState } from '@piano-lab/web-api';
+import type { ServiceState, SettingValues } from '@piano-lab/web-api';
 import { join } from 'node:path';
 import {
     LineSplitter,
@@ -24,9 +24,12 @@ import {
 export interface Timings {
     /** A request waiting for its reply. */
     replyTimeoutMs: number;
-    /** The audio service reporting it's ready, after each start; if it doesn't, it's restarted. */
+    /**
+     * The audio service being ready after each start: reporting `ready`, then opening its devices
+     * for `settings.init`. If it isn't, it's restarted.
+     */
     readyTimeoutMs: number;
-    /** Stopping once its input ends (it saves its settings first), before it's ended by force. */
+    /** Stopping once its input ends, before it's ended by force. */
     stopTimeoutMs: number;
     /** The pause before the first restart; it doubles with each quick stop. */
     firstRestartDelayMs: number;
@@ -134,8 +137,18 @@ export interface AudioServiceOptions {
     log: Log;
     /** Called with every event but `ready`, in order. */
     onEvent: (event: ServiceEvent) => void;
-    /** Called each time the audio service is ready for requests, with its version. */
-    onReady?: (version: string) => void;
+    /**
+     * The settings it starts with, asked for at each start (the settings layer's current ones),
+     * and sent as `settings.init` once it reports `ready`. Only once it has taken them is it
+     * running.
+     */
+    settings: () => SettingValues;
+    /**
+     * Called each time the audio service is ready for requests, with its version and the settings
+     * it started with: those given, but with the built-in value for any it couldn't use (it logs
+     * each).
+     */
+    onReady?: (version: string, settings: SettingValues) => void;
     /** Called whenever `state` changes. */
     onStateChange?: (state: RunState) => void;
     /** Shorter timings, for tests. */
@@ -149,7 +162,8 @@ interface Pending {
     method: RequestMethod;
     resolve: (result: unknown) => void;
     reject: (error: AudioServiceError) => void;
-    timer: NodeJS.Timeout;
+    /** Fails it if no reply comes in time; none for `settings.init` (see `readyTimeoutMs`). */
+    timer: NodeJS.Timeout | undefined;
 }
 
 /** Waiting for the next `ready`. */
@@ -171,6 +185,8 @@ export class AudioService {
     #child: ChildProcessWithoutNullStreams | undefined;
     #state: RunState = 'stopped';
     #stopping = false;
+    /** The longest line the audio service reads, as its `ready` said. */
+    #maxLineBytes = Number.POSITIVE_INFINITY;
     #nextId = 1;
     readonly #pending = new Map<number, Pending>();
     #readyWaiters: ReadyWaiter[] = [];
@@ -227,21 +243,46 @@ export class AudioService {
                     : "the audio service isn't running right now";
             return Promise.reject(new AudioServiceError('unavailable', message));
         }
+        return this.#send(child, method, params, this.#timings.replyTimeoutMs);
+    }
+
+    /**
+     * Sends a request to `child`, whatever the state, and resolves with its result. Waits at most
+     * `timeoutMs` for the reply; with none, until the reply comes or the audio service stops.
+     */
+    #send<M extends RequestMethod>(
+        child: ChildProcessWithoutNullStreams,
+        method: M,
+        params: RequestParams<M>,
+        timeoutMs: number | undefined,
+    ): Promise<RequestResult<M>> {
         const id = this.#nextId++;
+        const line = requestLine(id, method, params);
+        const tooLarge = this.#tooLarge(method, line);
+        if (tooLarge !== undefined) {
+            // It would refuse the line without reading it, so with no one to answer.
+            return Promise.reject(new AudioServiceError('rejected', tooLarge));
+        }
         return new Promise<RequestResult<M>>((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this.#pending.delete(id);
-                reject(
-                    new AudioServiceError('timeout', `the audio service didn't answer ${method}`),
-                );
-            }, this.#timings.replyTimeoutMs);
+            const timer =
+                timeoutMs === undefined
+                    ? undefined
+                    : setTimeout(() => {
+                          this.#pending.delete(id);
+                          reject(
+                              new AudioServiceError(
+                                  'timeout',
+                                  `the audio service didn't answer ${method}`,
+                              ),
+                          );
+                      }, timeoutMs);
             this.#pending.set(id, {
                 method,
                 resolve: (result) => resolve(result as RequestResult<M>),
                 reject,
                 timer,
             });
-            child.stdin.write(requestLine(id, method, params));
+            child.stdin.write(line);
         });
     }
 
@@ -268,7 +309,7 @@ export class AudioService {
     }
 
     /**
-     * Stops the audio service: ends its input, so it saves its settings and exits, and kills it
+     * Stops the audio service: ends its input, so it closes its devices and exits, and kills it
      * if it hasn't within `stopTimeoutMs`. It isn't restarted.
      */
     async stop(): Promise<void> {
@@ -366,6 +407,7 @@ export class AudioService {
         switch (message.kind) {
             case 'event':
                 if (message.event.event === 'ready') {
+                    this.#maxLineBytes = message.event.params.maxLineBytes;
                     this.#onReady(message.event.params.version);
                 } else {
                     this.#options.onEvent(message.event);
@@ -415,15 +457,54 @@ export class AudioService {
         return pending;
     }
 
-    /** The audio service is ready for requests. */
+    /**
+     * The audio service reported `ready`: gives it its settings (`settings.init`), which opens its
+     * devices, and once it has taken them, it's ready for requests. If it refuses them, it's ended
+     * (and so restarted); if it takes too long, `readyTimeoutMs` ends it.
+     */
     #onReady(version: string): void {
-        clearTimeout(this.#readyTimer);
-        this.#setState('running');
-        this.#options.log.info(`the audio service ${version} is ready`);
-        for (const waiter of this.#readyWaiters.splice(0)) {
-            waiter.resolve();
+        const child = this.#child;
+        if (child === undefined) {
+            return;
         }
-        this.#options.onReady?.(version);
+        const { log } = this.#options;
+        let settings = this.#options.settings();
+        const tooLarge = this.#tooLarge('settings.init', requestLine(0, 'settings.init', settings));
+        if (tooLarge !== undefined) {
+            // Sending them anyway would only end and restart it, for ever.
+            log.error(`${tooLarge}; starting it with the built-in settings`);
+            settings = {};
+        }
+        this.#send(child, 'settings.init', settings, undefined).then(
+            (started) => {
+                if (this.#child !== child) {
+                    return; // it stopped meanwhile
+                }
+                clearTimeout(this.#readyTimer);
+                this.#setState('running');
+                log.info(`the audio service ${version} is ready`);
+                for (const waiter of this.#readyWaiters.splice(0)) {
+                    waiter.resolve();
+                }
+                this.#options.onReady?.(version, started);
+            },
+            (error: unknown) => {
+                if (this.#child !== child || this.#stopping) {
+                    return; // it stopped meanwhile, and that's reported already
+                }
+                const message = error instanceof Error ? error.message : String(error);
+                log.error(`the audio service refused its settings (${message}); ending it`);
+                child.kill();
+            },
+        );
+    }
+
+    /** Why `line` (a request for `method`) is too long for the audio service to read, if it is. */
+    #tooLarge(method: RequestMethod, line: string): string | undefined {
+        const bytes = Buffer.byteLength(line) - 1; // without the line ending
+        return bytes > this.#maxLineBytes
+            ? `${method} is too large for the audio service: ${String(bytes)} bytes, and it reads at most ${String(this.#maxLineBytes)}`
+            : undefined;
     }
 
     /** Fails every waiting request and `ready` waiter with `message`. */

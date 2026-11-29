@@ -18,9 +18,11 @@
 /// The JSON library behind it (Glaze) is used by one `.cpp` file only.
 namespace pianolab::pipe {
 
-/// The longest line the audio service reads, in bytes. Longer lines are rejected whole: the web
-/// server never sends anything near this, so a longer one means something is wrong.
-inline constexpr std::size_t maxLineBytes = std::size_t{64} * 1024;
+/// The longest line the audio service reads, in bytes. Longer lines are rejected whole, so a line
+/// that never ends (a bug) can't use up memory. It's far above anything the web server sends (the
+/// largest, every setting at its longest, is about 100 KB), so it needn't grow as settings are
+/// added; `ready` reports it, and the web server checks each line against it before sending.
+inline constexpr std::size_t maxLineBytes = std::size_t{1024} * 1024;
 
 /// JSON-RPC 2.0's standard error codes, used in error replies.
 namespace error_code {
@@ -54,14 +56,17 @@ struct NoteOff {
     int key = 0; ///< MIDI note number
 };
 
-/// `settings.get`: the current value of every setting.
-struct GetSettings {};
+/// `settings.init`: the settings to start with, sent once after `ready`. Only then are the devices
+/// opened; until then, other commands are refused. Settings not named keep their built-in value;
+/// the whole set is rejected if any value is unknown or out of range.
+// std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+struct InitSettings {
+    SettingValues values;
+};
 
-/// `settings.schema`: every setting's description (see `SettingInfo`).
-struct GetSchema {};
-
-/// `settings.set`: change some settings. Applied live and saved to the settings file; the whole
-/// set is rejected if any value is unknown or out of range.
+/// `settings.set`: change some settings, applied live. The whole set is rejected if any value is
+/// unknown or out of range. (The web server's settings layer saves them.)
 // std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 struct SetSettings {
@@ -81,7 +86,7 @@ struct StopRecording {};
 struct GetStatus {};
 
 /// A command the web server sends.
-using Command = std::variant<NoteOn, NoteOff, GetSettings, GetSchema, SetSettings, ListDevices,
+using Command = std::variant<NoteOn, NoteOff, InitSettings, SetSettings, ListDevices,
                              StartRecording, StopRecording, GetStatus>;
 
 /// A command read from the pipe. With an `id`, the web server waits for a reply carrying the same
@@ -105,7 +110,7 @@ struct RpcError {
 /// line holds.
 [[nodiscard]] std::expected<Request, RpcError> readRequest(std::string_view line);
 
-/// How one setting is described in `settings.schema`.
+/// How one setting is described in the settings schema (see `SettingsSchema`).
 struct SettingInfo {
     std::string name;             ///< e.g. "sine.gain"
     std::string kind;             ///< "number", "text" or "textList"
@@ -117,6 +122,42 @@ struct SettingInfo {
     bool integer = false;         ///< numbers only: whole numbers only
     bool restartsDevices = false; ///< changing it reopens the audio or MIDI devices
 };
+
+/// One section of the settings file, as the web server's settings layer reads and writes it.
+struct SectionInfo {
+    std::string name;              ///< e.g. "sine"
+    std::string about;             ///< one line on what it's for, for the file
+    bool devices = false;          ///< it sets up the audio or MIDI devices, not the piano
+    std::string notSettable;       ///< a name the section can't set; empty when there's none
+    std::string notSettableReason; ///< why `notSettable` can't be set there
+};
+
+/// The audio service's part of the settings file: its sections and settings, in the file's order.
+/// `piano-lab-audio schema` prints it, for the web server's settings layer.
+struct SettingsSchema {
+    std::vector<SectionInfo> sections;
+    std::vector<SettingInfo> settings;
+};
+
+/// `schema` as JSON text, on one line.
+[[nodiscard]] std::string schemaText(const SettingsSchema& schema);
+
+/// The settings `piano-lab render` gives `piano-lab-audio render --settings-stdin`, as JSON on its
+/// stdin: the web server's settings layer reads the settings file, so the renderer never does.
+// std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+struct RenderSettings {
+    /// Where they came from, for the summary, e.g. "D:/piano-lab/settings.toml"; empty for the
+    /// built-in settings.
+    std::string source;
+    /// Settings by name; those not named keep their built-in value.
+    SettingValues values;
+    /// Problems found in the settings file, reported with the render's own.
+    std::vector<std::string> warnings;
+};
+
+/// Reads `RenderSettings` from JSON `text`, or says why it can't.
+[[nodiscard]] std::expected<RenderSettings, std::string> readRenderSettings(std::string_view text);
 
 /// One kind of audio device and its outputs, for `devices.list`.
 struct AudioDeviceList {
@@ -158,8 +199,8 @@ struct RecordingStopped {
 };
 
 /// A successful reply's content.
-using Result = std::variant<std::monostate, SettingValues, std::vector<SettingInfo>, Devices,
-                            Status, RecordingStarted, RecordingStopped>;
+using Result = std::variant<std::monostate, SettingValues, Devices, Status, RecordingStarted,
+                            RecordingStopped>;
 
 /// The line replying to request `id` with `result` (`std::monostate` writes `null`).
 [[nodiscard]] std::string resultLine(std::int64_t id, const Result& result);
@@ -170,7 +211,8 @@ using Result = std::variant<std::monostate, SettingValues, std::vector<SettingIn
 
 /// Event: the audio service is ready for commands. Sent once; only `log` events come before it.
 struct Ready {
-    std::string version; ///< the program's version, e.g. "0.1.0"
+    std::string version;         ///< the program's version, e.g. "0.1.0"
+    std::size_t maxLineBytes{0}; ///< the longest line it reads (`pipe::maxLineBytes`)
 };
 
 /// Event: a line for the log ("debug", "info", "warning" or "error").
