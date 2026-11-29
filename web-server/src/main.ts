@@ -20,6 +20,7 @@ import {
 import { serverSchema, serverSections, type Listen } from './settings/server-schema.ts';
 import { SettingsRefused, SettingsStore } from './settings/store.ts';
 import { NetworkListener, ownAddresses } from './network.ts';
+import { Pairing, pairedDevicesFileName } from './pairing.ts';
 import { openBrowser, webUiFolder } from './web-ui.ts';
 
 /** piano-lab's version: the web server package's. */
@@ -111,6 +112,11 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         },
     });
     hub.setSettings(settings.values());
+    // The paired devices are kept in the install folder too.
+    const pairing = await Pairing.open({
+        file: join(dirname(command.file), pairedDevicesFileName),
+        log: shared,
+    });
     const port = options.port ?? Number(settings.values()['server.port'] ?? defaultPort);
 
     const audio: AudioService = new AudioService({
@@ -151,6 +157,7 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
             log.info('piano-lab is stopping');
             await audio.stop();
             await settings.flush();
+            await pairing.flush();
             await network.set('local');
             await app.close();
             log.info('piano-lab has stopped');
@@ -162,6 +169,7 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         audio,
         settings,
         hub,
+        pairing,
         log: shared,
         version: version(),
         onStop: () => void stop(),

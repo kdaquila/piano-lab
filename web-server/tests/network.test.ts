@@ -11,6 +11,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { LiveHub } from '../src/live.ts';
+import { Pairing } from '../src/pairing.ts';
 import { isLoopback, NetworkListener, ownAddresses } from '../src/network.ts';
 import {
     allowedHost,
@@ -76,13 +77,16 @@ describe.skipIf(lanAddress === undefined)('the network listener', () => {
     writeFileSync(join(webUi, 'index.html'), '<!doctype html><title>piano-lab</title>');
     let app: FastifyInstance;
     let network: NetworkListener;
+    let pairing: Pairing;
     let port = 0;
 
     beforeAll(async () => {
+        pairing = await Pairing.open({ log });
         app = await buildServer({
             audio,
             settings,
             hub: new LiveHub(),
+            pairing,
             log,
             version: '9.9.9',
             onStop: () => {},
@@ -172,6 +176,99 @@ describe.skipIf(lanAddress === undefined)('the network listener', () => {
         await closed;
         expect(network.listening).toBe(false);
         await expect(get(address, '/')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+        agent.destroy();
+    });
+
+    /** Opens the WebSocket from the network with these headers; resolves once it's open. */
+    function liveSocket(headers: Record<string, string>): Promise<WebSocket> {
+        const socket = new WebSocket(`ws://${address}:${port}/api/v0/live`, {
+            headers: { host: `${address}:${port}`, ...headers },
+        });
+        return new Promise((resolve, reject) => {
+            socket.once('open', () => resolve(socket));
+            socket.once('error', reject);
+        });
+    }
+
+    /** Pairs a device, as this computer and then the device would; returns its token and id. */
+    async function pairDevice(name: string): Promise<{ token: string; id: string }> {
+        const result = await pairing.pair(pairing.newCode().code, name);
+        if (!('paired' in result)) throw new Error(`not paired: ${result.refused}`);
+        return { token: result.paired.token, id: result.paired.device.id };
+    }
+
+    it("lets a paired device's WebSocket in, by cookie or Bearer, and no other", async () => {
+        await network.set('network');
+        const { token } = await pairDevice('phone');
+        for (const headers of [
+            { cookie: `piano-lab-token=${token}` },
+            { authorization: `Bearer ${token}` },
+        ]) {
+            const socket = await liveSocket(headers);
+            socket.close();
+        }
+        await expect(liveSocket({ cookie: 'piano-lab-token=AAAA' })).rejects.toThrow(
+            'Unexpected server response: 401',
+        );
+    });
+
+    it("refuses a paired device's change to network mode on the WebSocket", async () => {
+        await network.set('network');
+        const { token } = await pairDevice('phone');
+        const socket = await liveSocket({ authorization: `Bearer ${token}` });
+        const error = new Promise<unknown>((resolve) =>
+            socket.on('message', (data: Buffer) => {
+                const event = JSON.parse(String(data)) as { type: string };
+                if (event.type === 'error') resolve(event);
+            }),
+        );
+        socket.send(JSON.stringify({ type: 'settings.set', values: { 'server.listen': 'local' } }));
+        expect(await error).toEqual({
+            type: 'error',
+            message: 'server.listen can be changed only on the computer piano-lab runs on',
+        });
+        socket.close();
+    });
+
+    it("closes a device's connections when it's unpaired", async () => {
+        await network.set('network');
+        const { token, id } = await pairDevice('to forget');
+        const socket = await liveSocket({ cookie: `piano-lab-token=${token}` });
+        const socketClosed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+        const agent = new Agent({ keepAlive: true });
+        const status = await new Promise<number>((resolve, reject) => {
+            const request = httpRequest(
+                {
+                    host: address,
+                    port,
+                    path: '/api/v0/status',
+                    agent,
+                    headers: { host: `${address}:${port}`, authorization: `Bearer ${token}` },
+                },
+                (response) => {
+                    response.resume().on('end', () => resolve(response.statusCode ?? 0));
+                },
+            );
+            request.on('error', reject);
+            request.end();
+        });
+        expect(status).toBe(200);
+        const [open] = Object.values(agent.freeSockets).flat() as Socket[];
+        expect(open).toBeDefined();
+        const keptAliveClosed = new Promise<void>((resolve) =>
+            open?.once('close', () => resolve()),
+        );
+
+        // Unpaired on this computer, as the web UI does.
+        const reply = await app.inject({
+            method: 'POST',
+            url: '/api/v0/pairing/unpair',
+            payload: { id },
+            headers: { host: 'localhost' },
+        });
+        expect(reply.statusCode).toBe(200);
+        await socketClosed;
+        await keptAliveClosed;
         agent.destroy();
     });
 

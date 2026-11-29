@@ -8,7 +8,7 @@ piano-lab's web API is how every client talks to the piano, piano-lab's own web 
 
 ## Ground rules
 - **Requests must be addressed to `localhost`**, `127.0.0.1` or `[::1]` (the `Host` header), or in network mode to one of this computer's own IP addresses, never a name. Anything else is refused with 403, so a website can't reach piano-lab by pointing its own name at this computer (DNS rebinding).
-- **Devices on the network pair first.** Clients on this computer (connecting from `127.0.0.1` or `::1`) never need to. Any other client gets only the web UI's files until it has paired: every API request, the WebSocket included, gets a 401 `not-paired`.
+- **Devices on the network pair first** (see [Pairing](#pairing)). Clients on this computer (connecting from `127.0.0.1` or `::1`) never need to. Any other client gets only the web UI's files and `POST /api/v0/pairing/pair` until it has paired: every other request, the WebSocket included, gets a 401 `not-paired`. A paired device sends its token with every request, and may do everything a client on this computer may, except decide who gets in: network mode (the `server.*` settings), pairing codes, and listing and unpairing devices are for this computer only (403 `forbidden`).
 - **Pages from other websites are refused.** A `POST`, or a WebSocket handshake, whose `Origin` isn't one of piano-lab's own pages gets a 403. Scripts and command-line tools send no `Origin`, and aren't affected.
 - **Bodies are JSON.** A `POST` with a body must send `Content-Type: application/json`; anything else gets a 415. Bodies and WebSocket messages are at most 1 MiB. A `POST` that takes nothing (stop, and starting or stopping a recording) takes no body, or `{}`.
 - **Input is checked before anything runs:** unknown fields, wrong types and oversized values are refused with a message saying where.
@@ -23,7 +23,9 @@ Every failed request answers with the same shape, and an HTTP status that matche
 |---|---|---|
 | `invalid-request` | 400 | The request doesn't match the API; the message says where |
 | `not-paired` | 401 | From a device on the network that hasn't paired |
-| `forbidden` | 403 | Refused by the ground rules above (`Host` or `Origin`) |
+| `forbidden` | 403 | Refused by the ground rules above (`Host` or `Origin`), or for this computer only |
+| `wrong-code` | 403 | A pairing code that isn't right, or has expired or been used |
+| `pairing-locked` | 403 | Pairing is locked after 10 wrong codes, until a new code is shown |
 | `not-found` | 404 | No such path, or not with this method |
 | `too-large` | 413 | The body is over 1 MiB |
 | `unsupported-media-type` | 415 | A body that isn't `application/json` |
@@ -139,6 +141,24 @@ curl.exe -X POST http://localhost:4440/api/v0/settings -H "Content-Type: applica
 - **`POST /api/v0/recording/start`** starts recording the output to a new WAV file in the `recordings` folder: `{"file": ".../piano-lab 2026-11-27 15-04-32.wav"}`.
 - **`POST /api/v0/recording/stop`** stops it and finishes the file: `{"file": "...", "seconds": 12.5}`.
 
+### Pairing
+How a device on the network gets in, and how this computer manages who has. Network mode must be on.
+
+- **`POST /api/v0/pairing/code`** (this computer only) shows a new code, replacing any before it, and lifts a lock: `{"code": "12345678", "expiresAt": 1795000000000, "urls": ["http://192.168.1.23:4440"]}`. The code works once, for 5 minutes. `urls` are where devices reach piano-lab, one for each network this computer is on. While network mode is off, it's a 422 `refused`.
+- **`POST /api/v0/pairing/pair`** pairs a device: `{"code": "12345678", "name": "Chrome on Android"}`. The name is up to 64 characters, with no control characters, and is shown in this computer's list. The reply holds the device's token and its entry in the list: `{"token": "...", "device": {"id": "...", "name": "Chrome on Android", "pairedAt": ..., "lastSeen": ...}}`. A browser also gets the token as an `HttpOnly`, `SameSite=Strict` cookie, `piano-lab-token`. A wrong, expired or used code is a 403 `wrong-code`; after 10 of them, every code is a 403 `pairing-locked` until this computer shows a new one.
+- **The token** goes with every request after that: the cookie, or `Authorization: Bearer <token>` from scripts. It lasts until the device is unpaired. piano-lab keeps only a hash of it, in `paired-devices.json` in the install folder.
+- **`GET /api/v0/client`** says who's asking: `{"thisComputer": true}`, or `{"thisComputer": false, "device": {...}}` for a paired device. A browser's cookie is renewed when it asks, so it lasts while it's used (browsers keep a cookie for at most 400 days).
+- **`GET /api/v0/pairing/devices`** (this computer only) lists the paired devices in the order they paired, each with `id`, `name`, `pairedAt` and `lastSeen` (milliseconds since 1970, UTC; `lastSeen` to the minute).
+- **`POST /api/v0/pairing/unpair`** (this computer only) forgets a device, `{"id": "..."}`: its token stops working, and its open connections, the WebSocket included, are closed at once. An unknown id is a 404.
+
+From a script on another machine, once a code is showing on this computer:
+```powershell
+curl.exe -X POST http://192.168.1.23:4440/api/v0/pairing/pair -H "Content-Type: application/json" -d '{\"code\": \"12345678\", \"name\": \"My script\"}'
+```
+```powershell
+curl.exe http://192.168.1.23:4440/api/v0/status -H "Authorization: Bearer <token>"
+```
+
 ## Live traffic (WebSocket)
 Connect to `ws://localhost:4440/api/v0/live`. There are no requests and replies: clients send commands, and piano-lab sends events to every client, so a change made anywhere shows up everywhere. Every message is one JSON object, as text, with a `type`.
 
@@ -147,7 +167,7 @@ Connect to `ws://localhost:4440/api/v0/live`. There are no requests and replies:
 |---|---|---|
 | `note.on` | `key` (MIDI note number, 0–127; the piano's keys are 21–108), `velocity` (0–1) | A key pressed, e.g. on screen |
 | `note.off` | `key` | A key released |
-| `settings.set` | `values` (settings by name, as for `POST /api/v0/settings`) | Change settings live |
+| `settings.set` | `values` (settings by name, as for `POST /api/v0/settings`; `server.*` from this computer only) | Change settings live |
 
 ```json
 { "type": "note.on", "key": 60, "velocity": 0.8 }

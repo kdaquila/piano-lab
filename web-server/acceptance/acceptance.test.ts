@@ -21,6 +21,7 @@ import { WebSocket } from 'ws';
 import type { AudioStatus, Event, SettingValues, Status } from '@piano-lab/web-api';
 import { AudioService, audioServiceProgram } from '../src/audio-service.ts';
 import { LiveHub } from '../src/live.ts';
+import { Pairing } from '../src/pairing.ts';
 import { buildServer } from '../src/server.ts';
 import { readAudioSchema } from '../src/settings/schema.ts';
 import { SettingsStore } from '../src/settings/store.ts';
@@ -65,6 +66,7 @@ beforeAll(async () => {
         audio,
         hub,
         settings,
+        pairing: await Pairing.open({ log }),
         log,
         version: 'acceptance',
         onStop: () => {},

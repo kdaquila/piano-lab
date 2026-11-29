@@ -19,6 +19,16 @@ export const paths = {
     settingsSchema: `${apiBase}/settings/schema`,
     recordingStart: `${apiBase}/recording/start`,
     recordingStop: `${apiBase}/recording/stop`,
+    /** Who's asking: this computer, or which paired device. */
+    client: `${apiBase}/client`,
+    /** A new pairing code (this computer only). */
+    pairingCode: `${apiBase}/pairing/code`,
+    /** Pairing a device with a code: the one request open to unpaired devices. */
+    pair: `${apiBase}/pairing/pair`,
+    /** The paired devices (this computer only). */
+    pairedDevices: `${apiBase}/pairing/devices`,
+    /** Unpairing a device (this computer only). */
+    unpair: `${apiBase}/pairing/unpair`,
     /** The WebSocket for live traffic (see live.ts). */
     live: `${apiBase}/live`,
 } as const;
@@ -59,8 +69,12 @@ export const ErrorCode = Type.Union([
     Type.Literal('invalid-request'),
     /** 401: from another device on the network, which hasn't paired (or whose token is unknown). */
     Type.Literal('not-paired'),
-    /** 403: refused by the browser protections (Host or Origin). */
+    /** 403: refused by the browser protections (Host or Origin), or for this computer only. */
     Type.Literal('forbidden'),
+    /** 403: a pairing code that isn't right, or has expired or been used. */
+    Type.Literal('wrong-code'),
+    /** 403: pairing is locked after too many wrong codes, until a new code is shown. */
+    Type.Literal('pairing-locked'),
     /** 404: no such path (or not with this method). */
     Type.Literal('not-found'),
     /** 413: the body is too big. */
@@ -93,6 +107,8 @@ export const errorStatus: Record<ErrorCode, number> = {
     'invalid-request': 400,
     'not-paired': 401,
     forbidden: 403,
+    'wrong-code': 403,
+    'pairing-locked': 403,
     'not-found': 404,
     'too-large': 413,
     'unsupported-media-type': 415,

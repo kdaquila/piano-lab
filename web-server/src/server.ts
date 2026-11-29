@@ -5,6 +5,7 @@
 import fastifyStatic from '@fastify/static';
 import fastifyWebsocket from '@fastify/websocket';
 import { TypeBoxValidatorCompiler, type TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
+import { Socket } from 'node:net';
 import Fastify, {
     type FastifyError,
     type FastifyInstance,
@@ -15,12 +16,18 @@ import { Type } from 'typebox';
 import { Compile } from 'typebox/compile';
 import {
     Command,
+    PairRequest,
     SettingValues,
+    UnpairRequest,
     errorStatus,
     maxMessageBytes,
     paths,
+    tokenCookie,
+    type ClientInfo,
     type ErrorCode,
     type ErrorReply,
+    type NewPairingCode,
+    type PairedDevice,
     type Status,
 } from '@piano-lab/web-api';
 import {
@@ -32,6 +39,8 @@ import {
 } from './audio-service.ts';
 import { publicState, send, type Client, type LiveHub } from './live.ts';
 import { isLoopback } from './network.ts';
+import type { Pairing } from './pairing.ts';
+import { serverSections } from './settings/server-schema.ts';
 import { SettingsRefused, type SettingsStore } from './settings/store.ts';
 
 /** What the server needs of the audio service (`AudioService` fits). */
@@ -40,11 +49,15 @@ export type Audio = Pick<AudioService, 'state' | 'request' | 'notify'>;
 /** What the server needs of the settings (`SettingsStore` fits). */
 export type Settings = Pick<SettingsStore, 'schema' | 'values' | 'check' | 'change'>;
 
+/** What the server needs of pairing (`Pairing` fits). */
+export type PairingService = Pick<Pairing, 'newCode' | 'pair' | 'deviceFor' | 'devices' | 'unpair'>;
+
 /** What `buildServer` needs. */
 export interface ServerOptions {
     audio: Audio;
     settings: Settings;
     hub: LiveHub;
+    pairing: PairingService;
     log: Log;
     /** piano-lab's version, for `GET /api/v0/status`. */
     version: string;
@@ -188,8 +201,64 @@ function localPort(request: FastifyRequest): number {
     return request.socket?.localPort ?? 0;
 }
 
-/** The routes that answer devices on the network before they pair: the web UI's files. */
-const openRoutes: ReadonlySet<string> = new Set(['/', '/*']);
+/** The routes that answer devices on the network before they pair: the web UI's files, and pairing. */
+const openRoutes: ReadonlySet<string> = new Set(['/', '/*', paths.pair]);
+
+/** What decides who gets in: for clients on this computer only, never paired devices. */
+const thisComputerRoutes: ReadonlySet<string> = new Set([
+    paths.pairingCode,
+    paths.pairedDevices,
+    paths.unpair,
+]);
+
+/**
+ * The first of `names` (settings) that only clients on this computer may change: the web server's
+ * own, which decide who gets in (network mode).
+ */
+function thisComputerSetting(names: Iterable<string>): string | undefined {
+    for (const name of names) {
+        if (serverSections.has(name.split('.', 1)[0] ?? '')) {
+            return name;
+        }
+    }
+    return undefined;
+}
+
+/** Why a paired device can't change setting `name`. */
+function onlyThisComputer(name: string): string {
+    return `${name} can be changed only on the computer piano-lab runs on`;
+}
+
+/** How long a browser keeps the token cookie: 400 days, the most browsers allow. It's renewed on use. */
+const tokenCookieSeconds = 400 * 24 * 60 * 60;
+
+/** The `Set-Cookie` header that gives a browser `token`. Not `Secure`: there's no HTTPS (G4). */
+function tokenCookieHeader(token: string): string {
+    return `${tokenCookie}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${tokenCookieSeconds}`;
+}
+
+/** The token a request carries: `Authorization: Bearer`, or else the cookie. */
+function tokenOf(request: FastifyRequest): { token: string; cookie: boolean } | undefined {
+    const bearer = /^Bearer +([A-Za-z0-9_-]+) *$/i.exec(request.headers.authorization ?? '')?.[1];
+    if (bearer !== undefined) {
+        return { token: bearer, cookie: false };
+    }
+    for (const part of (request.headers.cookie ?? '').split(';')) {
+        const [name, value] = part.trim().split('=', 2);
+        if (name === tokenCookie && value !== undefined && value !== '') {
+            return { token: value, cookie: true };
+        }
+    }
+    return undefined;
+}
+
+/** Why a pairing failed, for the device. */
+const pairProblems: Record<'wrong-code' | 'pairing-locked', string> = {
+    'wrong-code':
+        "that code isn't right, or has expired: show a new one on the computer piano-lab runs on",
+    'pairing-locked':
+        'pairing is locked after too many wrong codes: show a new code on the computer piano-lab runs on',
+};
 
 /** A checker for WebSocket commands. */
 const commandChecker = Compile(Command);
@@ -210,7 +279,29 @@ function notifyProblem(result: NotifyResult): string | undefined {
 
 /** Builds the web server (not yet listening). */
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
-    const { audio, settings, hub, log } = options;
+    const { audio, settings, hub, pairing, log } = options;
+    /** The paired device each request from the network came from, and whether by cookie. */
+    const devices = new WeakMap<FastifyRequest, { device: PairedDevice; cookie: boolean }>();
+    /** Each paired device's open connections, so unpairing it can close them. */
+    const connections = new Map<string, Set<Socket>>();
+
+    /** Remembers `socket` as one of device `id`'s connections, until it closes. */
+    const track = (id: string, socket: unknown) => {
+        // (A request injected in tests has a stand-in.)
+        if (!(socket instanceof Socket)) {
+            return;
+        }
+        let open = connections.get(id);
+        if (open === undefined) {
+            open = new Set();
+            connections.set(id, open);
+        }
+        if (!open.has(socket)) {
+            const set = open;
+            set.add(socket);
+            socket.once('close', () => set.delete(socket));
+        }
+    };
     const app = Fastify({
         logger: false,
         bodyLimit: maxMessageBytes,
@@ -267,9 +358,19 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
                 .header('connection', 'close')
                 .send(errorReply('forbidden', 'requests from other websites are refused'));
         }
-        // Devices on the network see only the web UI's files until they pair (T10).
-        // By the route matched, not the URL as sent, so no spelling of a path gets past it.
-        if (!fromThisComputer(request) && !openRoutes.has(request.routeOptions.url ?? '')) {
+        if (fromThisComputer(request)) {
+            return undefined;
+        }
+        // Devices on the network get only the web UI's files and pairing until they pair, and
+        // then send their token every time (T10, T12). By the route matched, not the URL as sent,
+        // so no spelling of a path gets past it.
+        const route = request.routeOptions.url ?? '';
+        const sent = tokenOf(request);
+        const device = pairing.deviceFor(sent?.token);
+        if (device === undefined) {
+            if (openRoutes.has(route)) {
+                return undefined;
+            }
             endHandshake();
             return reply
                 .code(errorStatus['not-paired'])
@@ -277,6 +378,13 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
                 .header('connection', websocket ? 'close' : 'keep-alive')
                 .send(errorReply('not-paired', 'pair this device with piano-lab first'));
         }
+        if (thisComputerRoutes.has(route)) {
+            return reply
+                .code(errorStatus.forbidden)
+                .send(errorReply('forbidden', 'only the computer piano-lab runs on can do that'));
+        }
+        devices.set(request, { device, cookie: sent?.cookie === true });
+        track(device.id, request.raw.socket);
         return undefined;
     });
 
@@ -347,15 +455,91 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     // restarts; changes are checked there, then applied by the audio service.
     app.get(paths.settings, () => settings.values());
     app.get(paths.settingsSchema, () => settings.schema);
-    app.post(paths.settings, { schema: { body: SettingValues } }, (request) =>
-        settings.change(request.body),
-    );
+    app.post(paths.settings, { schema: { body: SettingValues } }, (request, reply) => {
+        const notHere = devices.has(request)
+            ? thisComputerSetting(Object.keys(request.body))
+            : undefined;
+        if (notHere !== undefined) {
+            return reply
+                .code(errorStatus.forbidden)
+                .send(errorReply('forbidden', onlyThisComputer(notHere)));
+        }
+        return settings.change(request.body);
+    });
     app.post(paths.recordingStart, { schema: { body: NoBody } }, () =>
         audio.request('recording.start', {}),
     );
     app.post(paths.recordingStop, { schema: { body: NoBody } }, () =>
         audio.request('recording.stop', {}),
     );
+
+    // --- Pairing ---------------------------------------------------------------------------------
+
+    app.get(paths.client, (request, reply): ClientInfo => {
+        const from = devices.get(request);
+        if (from === undefined) {
+            return { thisComputer: true };
+        }
+        // A browser's cookie is renewed whenever its web UI asks, so it lasts while it's used.
+        const sent = from.cookie ? tokenOf(request) : undefined;
+        if (sent !== undefined) {
+            reply.header('set-cookie', tokenCookieHeader(sent.token));
+        }
+        return { thisComputer: false, device: from.device };
+    });
+
+    app.post(paths.pairingCode, { schema: { body: NoBody } }, (request, reply) => {
+        const own = [...(options.ownAddresses?.() ?? noAddresses)];
+        if (own.length === 0) {
+            return reply
+                .code(errorStatus.refused)
+                .send(errorReply('refused', 'network mode is off: turn it on to pair a device'));
+        }
+        // The IPv4 addresses: the ones people can read and type.
+        const port = localPort(request);
+        const code: NewPairingCode = {
+            ...pairing.newCode(),
+            urls: own
+                .filter((address) => !address.startsWith('['))
+                .map((address) => `http://${address}:${port}`),
+        };
+        return code;
+    });
+
+    app.post(paths.pair, { schema: { body: PairRequest } }, async (request, reply) => {
+        const name = request.body.name.trim();
+        if (name === '') {
+            return reply
+                .code(errorStatus['invalid-request'])
+                .send(errorReply('invalid-request', '/name must not be only spaces'));
+        }
+        const result = await pairing.pair(request.body.code, name);
+        if ('refused' in result) {
+            return reply
+                .code(errorStatus[result.refused])
+                .send(errorReply(result.refused, pairProblems[result.refused]));
+        }
+        return reply
+            .header('set-cookie', tokenCookieHeader(result.paired.token))
+            .send(result.paired);
+    });
+
+    app.get(paths.pairedDevices, () => pairing.devices());
+
+    app.post(paths.unpair, { schema: { body: UnpairRequest } }, async (request, reply) => {
+        const { id } = request.body;
+        if (!(await pairing.unpair(id))) {
+            return reply
+                .code(errorStatus['not-found'])
+                .send(errorReply('not-found', `no paired device ${id}`));
+        }
+        // Its token no longer works, and what it has open is closed at once.
+        for (const socket of connections.get(id) ?? []) {
+            socket.destroy();
+        }
+        connections.delete(id);
+        return {};
+    });
 
     // --- Live traffic ----------------------------------------------------------------------------
 
@@ -370,8 +554,9 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
                 .send(
                     errorReply('invalid-request', `${paths.live} takes WebSocket connections only`),
                 ),
-        wsHandler: (socket) => {
+        wsHandler: (socket, request) => {
             const client: Client = socket;
+            const fromDevice = devices.has(request);
             hub.add(client);
             socket.on('close', () => hub.remove(client));
             socket.on('error', () => hub.remove(client));
@@ -404,6 +589,12 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
                     case 'settings.set': {
                         // Refused at once, like every other bad command, so the reply comes before
                         // anything the client sends next is handled.
+                        const notHere = fromDevice
+                            ? thisComputerSetting(Object.keys(value.values))
+                            : undefined;
+                        if (notHere !== undefined) {
+                            return onlyThisComputer(notHere);
+                        }
                         const problem = settings.check(value.values);
                         if (problem !== undefined) {
                             return problem;

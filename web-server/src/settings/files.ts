@@ -154,6 +154,16 @@ export async function writeSafely(
  */
 export const pendingEnd = '\n# piano-lab: the end of a whole save\n';
 
+/**
+ * The text a save to `path` (`writeSafely`) was writing when it was cut off: the text of `path` +
+ * `pendingSuffix` when that copy is whole. Nothing when there's no copy, or only one cut off itself.
+ */
+export async function readPendingText(path: string): Promise<string | undefined> {
+    const read = await readBytes(path + pendingSuffix);
+    const whole = 'bytes' in read ? asText(read.bytes) : undefined;
+    return whole?.endsWith(pendingEnd) ? whole.slice(0, -pendingEnd.length) : undefined;
+}
+
 /** A save that was cut off: the text it was writing, and its settings read from it. */
 export interface PendingSave {
     /** The settings file's text it was writing, as it was to be written. */
@@ -171,12 +181,10 @@ export async function readPendingSave(
     path: string,
     schema: SettingsSchema,
 ): Promise<PendingSave | undefined> {
-    const read = await readBytes(path + pendingSuffix);
-    const whole = 'bytes' in read ? asText(read.bytes) : undefined;
-    if (whole === undefined || !whole.endsWith(pendingEnd)) {
+    const text = await readPendingText(path);
+    if (text === undefined) {
         return undefined;
     }
-    const text = whole.slice(0, -pendingEnd.length);
     const loaded = parseSettings(text, displayPath(path + pendingSuffix), schema);
     if ('error' in loaded) {
         return undefined;
