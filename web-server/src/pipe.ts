@@ -98,7 +98,7 @@ export type NotificationParams<M extends NotificationMethod> = Type.Static<
 /** What the audio service tells the web server without being asked, by event name. */
 export const events = {
     /** Ready for commands. Sent once; only `log` events come before it. */
-    ready: Type.Object({ version: Type.String() }),
+    ready: Type.Object({ version: Type.String(), maxLineBytes: Type.Integer({ minimum: 1 }) }),
     /** A line for the log. */
     log: Type.Object({
         level: LogLevel,

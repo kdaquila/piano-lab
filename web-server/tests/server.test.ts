@@ -10,7 +10,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
-import type { Event } from '@piano-lab/web-api';
+import { maxMessageBytes, type Event } from '@piano-lab/web-api';
 import { AudioService, AudioServiceError } from '../src/audio-service.ts';
 import { LiveHub } from '../src/live.ts';
 import { describeStatus, runCli } from '../src/commands.ts';
@@ -261,8 +261,11 @@ describe('the browser protections', () => {
         });
         expect(form.status).toBe(415);
         expect(form.body).toMatchObject({ error: { code: 'unsupported-media-type' } });
+        // Refused on its stated length, before the body is read. (Sending a whole oversized body
+        // races the refusal: the connection can close while the client is still sending.)
         const big = await call('POST', '/api/v0/settings', {
-            body: JSON.stringify({ 'a.b': 'x'.repeat(70_000) }),
+            headers: { 'content-length': String(maxMessageBytes + 1) },
+            body: '{}',
         });
         expect(big.status).toBe(413);
         expect(big.body).toMatchObject({ error: { code: 'too-large' } });

@@ -32,7 +32,7 @@ let started = false;
 
 if (mode !== 'silent') {
     event('log', { level: 'info', message: 'starting' });
-    event('ready', { version: '0.0.0-test' });
+    event('ready', { version: '0.0.0-test', maxLineBytes: 65_536 });
 }
 if (mode === 'stubborn' || mode === 'deaf') {
     setInterval(() => {}, 1000);

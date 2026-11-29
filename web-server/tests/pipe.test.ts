@@ -2,7 +2,11 @@
 // writes them (captured from `piano-lab-audio run`, with device names made generic), so these
 // tests also check that the two sides agree.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { maxSettingListLength, maxSettingTextLength, type SettingValues } from '@piano-lab/web-api';
+import { parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
 import {
     LineSplitter,
     checkResult,
@@ -12,13 +16,42 @@ import {
     requestLine,
 } from '../src/pipe.ts';
 
+describe('the largest messages', () => {
+    it("fit the audio service's lines, with room to spare", () => {
+        // Every setting at its longest, written the longest way: texts of control characters
+        // (6 bytes each in JSON), full lists of them, and numbers with every digit.
+        const schema = parseSchema(
+            readFileSync(join(import.meta.dirname, 'fixtures', 'settings-schema.json'), 'utf8'),
+        ) as SettingsSchema;
+        const longText = '\u0001'.repeat(maxSettingTextLength);
+        const values: SettingValues = Object.fromEntries(
+            schema.settings.map((info) => [
+                info.name,
+                info.kind === 'number'
+                    ? -(1 / 3) * 1e-300
+                    : info.kind === 'text'
+                      ? longText
+                      : Array.from({ length: maxSettingListLength }, () => longText),
+            ]),
+        );
+        // pipe::maxLineBytes, which `ready` reports.
+        const audioServiceLineBytes = 1024 * 1024;
+        for (const method of ['settings.init', 'settings.set'] as const) {
+            const bytes = Buffer.byteLength(requestLine(2 ** 53, method, values));
+            expect(bytes, method).toBeLessThan(audioServiceLineBytes / 4);
+        }
+    });
+});
+
 describe('readMessage', () => {
     it('reads events', () => {
         expect(
-            readMessage('{"jsonrpc":"2.0","method":"ready","params":{"version":"0.1.0"}}'),
+            readMessage(
+                '{"jsonrpc":"2.0","method":"ready","params":{"version":"0.1.0","maxLineBytes":1048576}}',
+            ),
         ).toEqual({
             kind: 'event',
-            event: { event: 'ready', params: { version: '0.1.0' } },
+            event: { event: 'ready', params: { version: '0.1.0', maxLineBytes: 1048576 } },
         });
         expect(
             readMessage(

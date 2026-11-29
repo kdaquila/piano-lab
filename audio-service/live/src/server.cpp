@@ -576,7 +576,8 @@ void runService(const ServiceOptions& options, const logging::Log& log,
         MainLoop loop(live, state, hooks, *inbox, stopRequested);
         setWake(*inbox, [&loop] { loop.triggerAsyncUpdate(); });
         startStdinReader(inbox);
-        static_cast<void>(writeLine(pipe::eventLine(pipe::Ready{.version = options.version})));
+        static_cast<void>(writeLine(pipe::eventLine(
+            pipe::Ready{.version = options.version, .maxLineBytes = pipe::maxLineBytes})));
         logging::info(log, "ready; waiting for settings.init to open the devices");
         loop.startTimer(eventIntervalMs);
         juce::MessageManager::getInstance()->runDispatchLoop();

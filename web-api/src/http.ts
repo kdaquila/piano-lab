@@ -27,7 +27,7 @@ export const paths = {
 export const defaultPort = 4440;
 
 /** The largest request body, and the largest WebSocket message, in bytes. */
-export const maxMessageBytes = 64 * 1024;
+export const maxMessageBytes = 1024 * 1024;
 
 /** What the audio service is doing. */
 export const ServiceState = Type.Union([

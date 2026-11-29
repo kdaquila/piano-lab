@@ -9,7 +9,7 @@ piano-lab's web API is how every client talks to the piano, piano-lab's own web 
 ## Ground rules
 - **Requests must be addressed to `localhost`**, `127.0.0.1` or `[::1]` (the `Host` header). Anything else is refused with 403, so a website can't reach piano-lab by pointing its own name at this computer (DNS rebinding).
 - **Pages from other websites are refused.** A `POST`, or a WebSocket handshake, whose `Origin` isn't one of piano-lab's own pages gets a 403. Scripts and command-line tools send no `Origin`, and aren't affected.
-- **Bodies are JSON.** A `POST` with a body must send `Content-Type: application/json`; anything else gets a 415. Bodies and WebSocket messages are at most 64 KiB. A `POST` that takes nothing (stop, and starting or stopping a recording) takes no body, or `{}`.
+- **Bodies are JSON.** A `POST` with a body must send `Content-Type: application/json`; anything else gets a 415. Bodies and WebSocket messages are at most 1 MiB. A `POST` that takes nothing (stop, and starting or stopping a recording) takes no body, or `{}`.
 - **Input is checked before anything runs:** unknown fields, wrong types and oversized values are refused with a message saying where.
 
 ## Errors
@@ -23,7 +23,7 @@ Every failed request answers with the same shape, and an HTTP status that matche
 | `invalid-request` | 400 | The request doesn't match the API; the message says where |
 | `forbidden` | 403 | Refused by the ground rules above (`Host` or `Origin`) |
 | `not-found` | 404 | No such path, or not with this method |
-| `too-large` | 413 | The body is over 64 KiB |
+| `too-large` | 413 | The body is over 1 MiB |
 | `unsupported-media-type` | 415 | A body that isn't `application/json` |
 | `refused` | 422 | Well-formed, but the piano refused it, e.g. a setting out of range, or stopping a recording when none is running |
 | `unavailable` | 503 | The audio service isn't running right now (it's starting, or restarting after a problem), or isn't keeping up with what it's sent |

@@ -232,8 +232,9 @@ TEST_CASE("the schema for the settings layer has the sections and the settings")
 }
 
 TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
-    CHECK(pipe::eventLine(pipe::Ready{.version = "0.1.0"}) ==
-          R"({"jsonrpc":"2.0","method":"ready","params":{"version":"0.1.0"}})");
+    CHECK(
+        pipe::eventLine(pipe::Ready{.version = "0.1.0", .maxLineBytes = 1048576}) ==
+        R"({"jsonrpc":"2.0","method":"ready","params":{"version":"0.1.0","maxLineBytes":1048576}})");
     CHECK(
         pipe::eventLine(pipe::LogLine{.level = "warning", .message = R"(say "hi")"}) ==
         R"({"jsonrpc":"2.0","method":"log","params":{"level":"warning","message":"say \"hi\""}})");

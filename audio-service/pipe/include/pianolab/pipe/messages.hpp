@@ -18,9 +18,11 @@
 /// The JSON library behind it (Glaze) is used by one `.cpp` file only.
 namespace pianolab::pipe {
 
-/// The longest line the audio service reads, in bytes. Longer lines are rejected whole: the web
-/// server never sends anything near this, so a longer one means something is wrong.
-inline constexpr std::size_t maxLineBytes = std::size_t{64} * 1024;
+/// The longest line the audio service reads, in bytes. Longer lines are rejected whole, so a line
+/// that never ends (a bug) can't use up memory. It's far above anything the web server sends (the
+/// largest, every setting at its longest, is about 100 KB), so it needn't grow as settings are
+/// added; `ready` reports it, and the web server checks each line against it before sending.
+inline constexpr std::size_t maxLineBytes = std::size_t{1024} * 1024;
 
 /// JSON-RPC 2.0's standard error codes, used in error replies.
 namespace error_code {
@@ -209,7 +211,8 @@ using Result = std::variant<std::monostate, SettingValues, Devices, Status, Reco
 
 /// Event: the audio service is ready for commands. Sent once; only `log` events come before it.
 struct Ready {
-    std::string version; ///< the program's version, e.g. "0.1.0"
+    std::string version;         ///< the program's version, e.g. "0.1.0"
+    std::size_t maxLineBytes{0}; ///< the longest line it reads (`pipe::maxLineBytes`)
 };
 
 /// Event: a line for the log ("debug", "info", "warning" or "error").

@@ -34,7 +34,7 @@ afterEach(async () => {
 });
 
 /** The settings the stand-ins start with; a test may change them between starts. */
-let startingSettings: Record<string, number> = { 'tuning.a4Hz': 442 };
+let startingSettings: SettingValues = { 'tuning.a4Hz': 442 };
 
 /** An `AudioService` running the stand-in in `mode`, with what it logs and every event. */
 function fake(mode: string, overrides: Partial<Timings> = {}, maxQueuedBytes?: number) {
@@ -126,6 +126,33 @@ describe('AudioService', () => {
         await until(() => log.lines.some((line) => line.includes('stopped unexpectedly')));
         await service.stop();
         await expect(ready).rejects.toBeInstanceOf(AudioServiceError);
+    });
+
+    it('refuses at once a request longer than the audio service reads', async () => {
+        // The stand-in says it reads lines of at most 64 KiB.
+        const { service } = fake('normal');
+        await service.start();
+        const asked = Date.now();
+        const big = service.request('settings.set', { 'audio.output': 'x'.repeat(70_000) });
+        await expect(big).rejects.toMatchObject({ kind: 'rejected' });
+        await expect(big).rejects.toThrow(
+            /^settings\.set is too large for the audio service: \d+ bytes, and it reads at most 65536$/,
+        );
+        expect(Date.now() - asked).toBeLessThan(quick.replyTimeoutMs ?? 1_000);
+        // It's still there for the next.
+        expect((await service.request('status', {})).audioOutput).toBe('Speakers');
+    });
+
+    it('starts with the built-in settings when its own are too long to send', async () => {
+        startingSettings = { 'audio.output': 'x'.repeat(70_000) };
+        const { service, log, startedWith } = fake('normal');
+        await service.start();
+        expect(service.state).toBe('running');
+        expect(startedWith[0]?.['audio.output']).toBeUndefined();
+        expect(
+            log.lines.some((line) => line.endsWith('; starting it with the built-in settings')),
+        ).toBe(true);
+        startingSettings = { 'tuning.a4Hz': 442 };
     });
 
     it('rejects a request the audio service refuses, with its message', async () => {

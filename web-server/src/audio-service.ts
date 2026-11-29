@@ -185,6 +185,8 @@ export class AudioService {
     #child: ChildProcessWithoutNullStreams | undefined;
     #state: RunState = 'stopped';
     #stopping = false;
+    /** The longest line the audio service reads, as its `ready` said. */
+    #maxLineBytes = Number.POSITIVE_INFINITY;
     #nextId = 1;
     readonly #pending = new Map<number, Pending>();
     #readyWaiters: ReadyWaiter[] = [];
@@ -255,6 +257,12 @@ export class AudioService {
         timeoutMs: number | undefined,
     ): Promise<RequestResult<M>> {
         const id = this.#nextId++;
+        const line = requestLine(id, method, params);
+        const tooLarge = this.#tooLarge(method, line);
+        if (tooLarge !== undefined) {
+            // It would refuse the line without reading it, so with no one to answer.
+            return Promise.reject(new AudioServiceError('rejected', tooLarge));
+        }
         return new Promise<RequestResult<M>>((resolve, reject) => {
             const timer =
                 timeoutMs === undefined
@@ -274,7 +282,7 @@ export class AudioService {
                 reject,
                 timer,
             });
-            child.stdin.write(requestLine(id, method, params));
+            child.stdin.write(line);
         });
     }
 
@@ -399,6 +407,7 @@ export class AudioService {
         switch (message.kind) {
             case 'event':
                 if (message.event.event === 'ready') {
+                    this.#maxLineBytes = message.event.params.maxLineBytes;
                     this.#onReady(message.event.params.version);
                 } else {
                     this.#options.onEvent(message.event);
@@ -459,7 +468,14 @@ export class AudioService {
             return;
         }
         const { log } = this.#options;
-        this.#send(child, 'settings.init', this.#options.settings(), undefined).then(
+        let settings = this.#options.settings();
+        const tooLarge = this.#tooLarge('settings.init', requestLine(0, 'settings.init', settings));
+        if (tooLarge !== undefined) {
+            // Sending them anyway would only end and restart it, for ever.
+            log.error(`${tooLarge}; starting it with the built-in settings`);
+            settings = {};
+        }
+        this.#send(child, 'settings.init', settings, undefined).then(
             (started) => {
                 if (this.#child !== child) {
                     return; // it stopped meanwhile
@@ -481,6 +497,14 @@ export class AudioService {
                 child.kill();
             },
         );
+    }
+
+    /** Why `line` (a request for `method`) is too long for the audio service to read, if it is. */
+    #tooLarge(method: RequestMethod, line: string): string | undefined {
+        const bytes = Buffer.byteLength(line) - 1; // without the line ending
+        return bytes > this.#maxLineBytes
+            ? `${method} is too large for the audio service: ${String(bytes)} bytes, and it reads at most ${String(this.#maxLineBytes)}`
+            : undefined;
     }
 
     /** Fails every waiting request and `ready` waiter with `message`. */
