@@ -500,6 +500,24 @@ describe('the WebSocket', () => {
     });
 });
 
+describe('the live hub', () => {
+    it('passes a change in the devices plugged in to every client', () => {
+        const hub = new LiveHub();
+        const sent: string[][] = [[], []];
+        for (const into of sent) {
+            hub.add({ bufferedAmount: 0, send: (data) => into.push(data) });
+        }
+        const devices = {
+            audio: [{ type: 'Windows Audio', outputs: ['Speakers'] }],
+            midi: ['Pads'],
+        };
+        hub.fromService({ event: 'devices', params: devices });
+        for (const into of sent) {
+            expect(JSON.parse(into.at(-1) ?? '')).toEqual({ type: 'devices', devices });
+        }
+    });
+});
+
 describe('the piano-lab command', () => {
     /** Runs `piano-lab <args>` against the test server, with what it printed. */
     async function piano(...args: string[]): Promise<{ code: number; out: string; err: string }> {

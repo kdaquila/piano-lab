@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <format>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace pianolab::live {
@@ -134,6 +135,54 @@ MidiChoice chooseMidiInputs(const settings::MidiSettings& settings,
         openAll();
     }
     return choice;
+}
+
+MidiPlan planMidiInputs(const settings::MidiSettings& settings,
+                        const std::vector<MidiInputInfo>& available,
+                        const std::vector<OpenMidiInput>& open, std::size_t slotCount) {
+    std::vector<std::string> names;
+    names.reserve(available.size());
+    for (const auto& input : available) {
+        names.push_back(input.name);
+    }
+    auto choice = chooseMidiInputs(settings, names);
+    MidiPlan plan;
+    plan.warnings = std::move(choice.warnings);
+
+    std::vector<const MidiInputInfo*> chosen;
+    chosen.reserve(choice.inputs.size());
+    for (const std::size_t index : choice.inputs) {
+        chosen.push_back(&available[index]);
+    }
+    const auto isChosen = [&](const MidiInputInfo& device) {
+        return std::ranges::any_of(chosen, [&](const auto* other) { return *other == device; });
+    };
+
+    std::vector<bool> taken(slotCount, false);
+    for (const auto& input : open) {
+        if (isChosen(input.device) && input.slot < slotCount) {
+            taken[input.slot] = true;
+        } else {
+            plan.close.push_back(input);
+        }
+    }
+    for (const auto* device : chosen) {
+        const bool isOpen = std::ranges::any_of(open, [&](const auto& input) {
+            return input.device == *device && input.slot < slotCount;
+        });
+        if (isOpen) {
+            continue;
+        }
+        const auto free = std::ranges::find(taken, false);
+        if (free == taken.end()) {
+            plan.noSlot.push_back(*device);
+            continue;
+        }
+        *free = true;
+        plan.open.push_back(
+            {.device = *device, .slot = static_cast<std::size_t>(free - taken.begin())});
+    }
+    return plan;
 }
 
 } // namespace pianolab::live

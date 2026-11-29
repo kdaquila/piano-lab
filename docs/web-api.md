@@ -72,7 +72,7 @@ The audio outputs, by kind of device, and the MIDI inputs, as the system names t
   "midi": ["Digital Piano"]
 }
 ```
-To choose devices, change the `audio.*` and `midi.*` settings.
+To choose devices, change the `audio.*` and `midi.*` settings. When MIDI inputs are plugged in or out, every WebSocket client gets a `devices` event with the new list.
 
 ### Settings
 Settings are generic: every one has a dotted name (`sine.gain`, `audio.bufferSize`), and the same names are used in `settings.toml`, in this API and in the web UI. A setting added in a later version of piano-lab appears here with no change to the API.
@@ -179,6 +179,7 @@ On one connection, commands are carried out in the order they're sent. If the au
 |---|---|---|
 | `service` | `state` (as in the status) | On connecting, and whenever it changes |
 | `settings` | `values` (every setting) | On connecting, and after any change, from any client |
+| `devices` | `devices` (as `GET /api/v0/devices` answers) | When MIDI inputs are plugged in or out. Not sent on connecting: read `GET /api/v0/devices` then |
 | `keys` | `keys` (MIDI note numbers held down, lowest first) | On connecting, and whenever they change, from any source: a MIDI keyboard or a client |
 | `level` | `peak` (the loudest sample since the last one, 0 to 1; more when clipping) | About 30 times a second while anything sounds, then one `0` |
 | `log` | `level` (`info`, `warning` or `error`), `message`, `at` (when it was logged, in milliseconds since 1970, UTC) | A line from piano-lab's log, e.g. a device that couldn't be opened. On connecting, the last 100 lines come first, so a client hears about problems from before it connected |

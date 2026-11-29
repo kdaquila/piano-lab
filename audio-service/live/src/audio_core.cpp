@@ -51,28 +51,59 @@ void updateHeld(HeldKeys& held, const engine_core::NoteEvent& event) noexcept {
     word = on != nullptr ? (word | bit) : (word & ~bit);
 }
 
+/// Whether key `index` is down in `held`.
+bool isHeld(const HeldKeys& held, std::size_t index) noexcept {
+    return (held.at(index / 64) >> (index % 64) & 1U) != 0;
+}
+
+/// Records `event` in the keys held down, by its input and in all, and returns whether the engine
+/// should play it. A note-off is dropped while another input still holds its key, so a key held on
+/// two inputs sounds until both let go. Notes off the keyboard, and events from inputs past
+/// `AudioState::heldBy`, always play.
+bool holdKeys(AudioState& state, const LiveEvent& event) noexcept {
+    const bool tracked = event.input < state.heldBy.size();
+    if (tracked) {
+        updateHeld(state.heldBy.at(event.input), event.event);
+    }
+    // get_if rather than std::visit, which may throw.
+    if (const auto* off = std::get_if<engine_core::NoteOff>(&event.event); tracked && off) {
+        const auto index = engine_core::keyIndex(off->note);
+        if (index && std::ranges::any_of(state.heldBy, [&](const HeldKeys& held) {
+                return isHeld(held, *index);
+            })) {
+            return false;
+        }
+    }
+    updateHeld(state.held, event.event);
+    return true;
+}
+
 /// Takes waiting events from every input queue into `state.arrived`, in arrival order, and
-/// turns them into engine events at the start of the block in `state.blockEvents`.
+/// turns those the engine should play (see `holdKeys`) into engine events at the start of the
+/// block in `state.blockEvents`.
 void collectEvents(AudioState& state, AudioLinks& links) noexcept {
     const std::size_t room = std::min(state.arrived.size(), state.blockEvents.size());
     std::size_t count = 0;
-    for (const auto& input : links.inputs) {
+    for (std::size_t input = 0; input < links.inputs.size(); ++input) {
         while (count < room) {
-            const auto event = input->tryPop();
+            auto event = links.inputs[input]->tryPop();
             if (!event) {
                 break;
             }
+            event->input = input;
             state.arrived[count++] = *event;
         }
     }
     const auto arrived = std::span(state.arrived).first(count);
     sortByArrival(arrived);
     const HeldKeys before = state.held;
-    for (std::size_t index = 0; index < count; ++index) {
-        state.blockEvents[index] = {.at = 0, .event = arrived[index].event};
-        updateHeld(state.held, arrived[index].event);
+    std::size_t played = 0;
+    for (const auto& event : arrived) {
+        if (holdKeys(state, event)) {
+            state.blockEvents[played++] = {.at = 0, .event = event.event};
+        }
     }
-    state.eventCount = count;
+    state.eventCount = played;
     if (state.held != before) {
         for (std::size_t word = 0; word < state.held.size(); ++word) {
             links.heldKeys.at(word).store(state.held.at(word), std::memory_order_relaxed);
@@ -129,15 +160,35 @@ void receiveNote(AudioLinks& links, std::size_t input, const engine_core::NoteEv
 
 void receiveMidi(AudioLinks& links, std::size_t input, std::span<const std::uint8_t> bytes,
                  double arrivedSeconds) noexcept {
+    HeldKeys unused{};
+    receiveMidi(links, input, unused, bytes, arrivedSeconds);
+}
+
+void receiveMidi(AudioLinks& links, std::size_t input, HeldKeys& held,
+                 std::span<const std::uint8_t> bytes, double arrivedSeconds) noexcept {
     if (input >= links.inputs.size()) {
         return;
     }
     const MidiMeaning meaning = readMidiMessage(bytes);
     if (const auto* event = std::get_if<engine_core::NoteEvent>(&meaning)) {
+        updateHeld(held, *event);
         receiveNote(links, input, *event, arrivedSeconds);
     } else if (std::holds_alternative<UnsupportedPedal>(meaning)) {
         links.pedalMessages.fetch_add(1, std::memory_order_relaxed);
     }
+}
+
+void releaseKeys(AudioLinks& links, std::size_t input, HeldKeys& held,
+                 double arrivedSeconds) noexcept {
+    for (std::size_t key = 0; key < engine_core::keyCount; ++key) {
+        if (isHeld(held, key)) {
+            receiveNote(
+                links, input,
+                engine_core::NoteOff{.note = engine_core::lowestNote + static_cast<int>(key)},
+                arrivedSeconds);
+        }
+    }
+    held = {};
 }
 
 AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config) {
@@ -146,7 +197,8 @@ AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config)
                       .blockEvents = std::vector<engine_core::TimedEvent>(maxEventsPerBlock),
                       .eventCount = 0,
                       .publishedProblems = 0,
-                      .held = {}};
+                      .held = {},
+                      .heldBy = {}};
 }
 
 HeldKeys heldKeys(const AudioLinks& links) noexcept {

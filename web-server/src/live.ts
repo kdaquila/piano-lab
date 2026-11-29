@@ -121,6 +121,9 @@ export class LiveHub {
             case 'settings':
                 this.setSettings(event.params.values);
                 return;
+            case 'devices':
+                this.broadcast({ type: 'devices', devices: event.params });
+                return;
             case 'ready':
                 return;
         }

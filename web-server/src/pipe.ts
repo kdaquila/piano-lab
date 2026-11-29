@@ -110,6 +110,8 @@ export const events = {
     level: Type.Object({ peak: Type.Number() }),
     /** Settings changed. Holds every setting. */
     settings: Type.Object({ values: SettingValues }),
+    /** The MIDI inputs plugged in changed. Holds every device, as `devices.list` answers. */
+    devices: Devices,
 } as const;
 
 /** An event's name. */
