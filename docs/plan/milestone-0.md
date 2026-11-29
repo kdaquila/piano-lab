@@ -8,7 +8,7 @@
 
 **Goal:** a walking skeleton through every layer of the architecture. MIDI in → one sine per note → audio out, with the web server serving a touch-first web UI on the same computer, **and, with network mode on, to a paired phone on the same network**. It's deliberately simple: a sine is a one-mode modal string, so this is the real engine at its simplest, not throwaway code.
 
-**Done when:** on a Windows laptop, you can play your MIDI keyboard and hear a clean sine per note; adjust volume and release from the web UI by touch on the laptop, and from a paired phone with network mode on; and we have measured key-to-sound latency for each Windows audio mode.
+**Done when:** on a Windows laptop, you can play your MIDI keyboard and hear a clean sine per note; adjust volume and release from the web UI by touch on the laptop, and from a paired phone with network mode on. (Measuring key-to-sound latency was step 0.10 here; it [moved to performance tuning](#010-latency-measurement), after the MVP.)
 
 ## Steps
 
@@ -18,14 +18,14 @@
 | [0.2](#02-engine-core-port) | Engine core: key model, 88-key keyboard, sine, headless tests | Done ([#4](https://github.com/kdaquila/piano-lab/pull/4)) |
 | [0.3](#03-offline-render-to-wav) | Offline render to WAV: MIDI or MusicXML in, WAV out, no devices | Done ([#5](https://github.com/kdaquila/piano-lab/pull/5)) |
 | [0.4](#04-piano-server-core) | Piano server core: audio out + MIDI in through JUCE, the live pipeline, recording machinery, logging | Done ([#6](https://github.com/kdaquila/piano-lab/pull/6)) |
-| [0.5](#05-backend-configuration) | Backend configuration: user settings merged over the built-ins | In progress |
+| [0.5](#05-backend-configuration) | Backend configuration: user settings merged over the built-ins | Done ([#7](https://github.com/kdaquila/piano-lab/pull/7)) |
 | [0.6 prelude](#06-prelude-developer-commands-through-npm) | Developer commands through npm: `npm run build`, `npm test`, `npm run check`, ... | Done ([#9](https://github.com/kdaquila/piano-lab/pull/9)) |
 | [0.6](#06-web-server-and-web-api) | Web server and web API: TypeScript web server, audio service behind the service pipe, API v0, settings saving (localhost only) | Done ([#12](https://github.com/kdaquila/piano-lab/pull/12)) |
 | [0.7](#07-web-ui) | Web UI: touch-first, desktop first, served by the web server | Done ([#15](https://github.com/kdaquila/piano-lab/pull/15)) |
 | [0.8](#08-threat-model-and-hardening) | Threat model and hardening, before the network opens | Done ([#18](https://github.com/kdaquila/piano-lab/pull/18)) |
 | [0.9 prelude](#09-prelude-the-settings-layer) | The settings layer: one reader and writer of `settings.toml`, in the web server; each part owns its settings' schema | Done ([#19](https://github.com/kdaquila/piano-lab/pull/19)) |
 | [0.9](#09-network-mode-and-pairing) | Network mode and pairing: opt-in, a paired phone as a remote | Done ([#22](https://github.com/kdaquila/piano-lab/pull/22)) |
-| [0.10](#010-latency-measurement) | Latency measurement across Windows audio modes | Not started |
+| [0.10](#010-latency-measurement) | Latency measurement across Windows audio modes | Moved to [performance tuning](README.md#after-the-mvp-unordered), after the MVP |
 
 ---
 
@@ -165,7 +165,7 @@
 **Decisions:**
 - **Build only the real design: no temporary entry points.** The original plan had command-line options for devices "until configuration arrives" and a `--record` flag. Both would have been torn down later, so they were dropped: device choice arrives with configuration (0.5) and the API (0.6), recording control with the API (0.6). See [vision.md](../vision.md#build-only-the-real-design).
 - **No file-output mode.** Offline sound is `piano-lab render`'s job; the live pipeline is tested by the internal harness, and end to end, from 0.6, by driving a running server through the API. A server writing to a file instead of a sound card can come later as a real output option, through the API.
-- **Live events play at the start of the next audio block.** Lowest latency and simplest; the cost is up to one block of timing jitter (2.7 ms at 128 samples). Each event keeps its arrival time, so placing events exactly by timestamp (one block later) stays a contained change; step 0.8 measures both.
+- **Live events play at the start of the next audio block.** Lowest latency and simplest; the cost is up to one block of timing jitter (2.7 ms at 128 samples). Each event keeps its arrival time, so placing events exactly by timestamp (one block later) stays a contained change; the latency measurements in performance tuning compare both.
 - **Every MIDI input opens by default**, each with its own single-producer queue (JUCE may call each input on its own thread). Hot-plugging arrived on 2026-11-29: see below.
 - **MIDI hot-plugging** (added 2026-11-29): the audio service watches for MIDI inputs plugged in or out (JUCE's `MidiDeviceListConnection`) and opens or closes just those, by the same rules as at start, telling them apart by the system's identifier. The input queues are made up front, 16 for MIDI plus one for the screen, so inputs come and go while audio plays, with no dropout and no recording cut short. An input that goes away lets go of the keys it held, so none sticks. The audio thread keeps the keys each input holds, and a key held on two inputs (two keyboards, or a keyboard and the screen) sounds until both let go; so a release only ends a note pressed on the same input. MIDI inputs that won't open are tried again, waiting 1 s, then twice as long each time up to 30 s, and each failure is logged once. The `devices` event reuses the audio devices as last scanned, so a MIDI plug never rescans the audio device that's playing. Clients hear of the change through a `devices` event carrying the whole device list, the same as `GET /api/v0/devices`.
 - **ASIO: compiled in, not the default.** Windows Audio (shared) works on every PC with no setup; ASIO needs a driver (an audio interface's, or a generic one). The licence point joins the pre-release licence check ([vision.md](../vision.md#openness)).
@@ -302,7 +302,7 @@
 - `oxlint` and `oxfmt --check` are clean
 
 **Decisions:**
-- **Touch first:** large hit targets, nothing that needs hover, gestures where they help, and Pointer Events so every finger is tracked separately. Browser touch adds latency (step 0.10 measures it), so the MIDI keyboard stays the way to *play*; the on-screen keyboard is for trying things out.
+- **Touch first:** large hit targets, nothing that needs hover, gestures where they help, and Pointer Events so every finger is tracked separately. Browser touch adds latency (measured with performance tuning), so the MIDI keyboard stays the way to *play*; the on-screen keyboard is for trying things out.
 - **A modern, customisable interface:** users decide what's on screen (e.g. show, hide or move the log panel), rather than the app offering fixed modes. 0.7 lays the groundwork; full customisation can grow over later milestones.
 - **Developer commands:** the web UI adds its `:ui` tasks (`build:ui`, `test:ui`, ...) to `package.json`, and the plain `build`, `test`, `check`, ... pick them up through their `run-s` globs. `web-ui/` becomes an npm workspace of the root `package.json`.
 - **Stack:** npm; TypeScript + React + Vite; **MUI** (Material UI) as the component library, styled with the `sx` prop. Other skins (e.g. Tailwind) are a fun later option, but prototyping shouldn't require building a design system.
@@ -423,6 +423,8 @@ Decided while building it (2026-11-29):
 **Results** (2026-11-29): `npm run check` passes, and `npm run acceptance` includes an end-to-end pairing test in Edge (network mode on, a phone-sized browser pairs by the QR code's address, changes the volume, and is unpaired from the laptop). The manual check passed on Ken's phone: it paired and controlled volume and release while he played.
 
 ## 0.10 Latency measurement
+
+> **Moved 2026-11-29 to performance tuning**, after the MVP ([plan](README.md#after-the-mvp-unordered): runs on modest hardware). The architecture was chosen for low latency, and there's little to tune until the acoustic models exist: measuring makes more sense once they do, next to the quality tiers for slower computers. The block-time budget share below moved to milestone 1, beside the cost-per-voice benchmark. The step is kept here as written.
 
 **What:** measure real key-to-sound latency and write it down.
 
