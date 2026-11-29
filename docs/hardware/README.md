@@ -32,10 +32,11 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - **Show wall:** shows or hides the wall behind the piano.
 - **Finish:** walnut, silver oak or polished black.
 - **On the shelf:** nothing, a phone, a tablet or sheet music. The phone and tablet show a mock-up of a piano plugin screen.
+- **Frame:** shrinks the view to 75% or 50% of the window, centred, at the same sharpness. Fewer pixels draw faster, which matters most for the path-traced still (50% is a quarter of the pixels); *Save PNG* then saves the smaller image.
 - **Path-traced still:** switches from the real-time view to a path tracer, which refines the same view sample by sample, with soft shadows, true reflections and light bouncing between surfaces, up to the chosen number of **Samples**. With **Denoise** on, it works like Blender's viewport denoising: [Open Image Denoise](https://github.com/RenderKit/oidn) (OIDN), guided by albedo and normal passes, cleans the image at 4, 8, 16 … samples up to the chosen count. The real-time view stays up until the first denoised frame is ready; each one is then swapped in whole and stays on screen while the next batch renders, so the picture never shows grain or a half-finished denoise, and only gets sharper; 16 to 64 samples already look finished. *Save PNG* downloads the image on screen (the latest denoised frame, when denoising). Orbiting or changing anything starts it over.
 - **Reset view:** the view (where the camera is and what it orbits around) is kept in the browser across reloads. This button goes back to the default view.
 
-The panel's settings (X-ray, wall, finish, what is on the shelf, and the still's samples and denoising) are kept across reloads too. The path-traced still itself always starts off, because switching it on loads and compiles a lot.
+The panel's settings (X-ray, wall, finish, what is on the shelf, the frame size, and the still's samples and denoising) are kept across reloads too. The path-traced still itself always starts off, because switching it on loads and compiles a lot.
 
 ### Parametric: every dimension is a slider
 The model is built entirely from named parameters, so it can be tweaked without touching the code. The way of working: Claude builds the geometry from reference photos or descriptions, and the owner fine-tunes it with the sliders.
