@@ -5,7 +5,7 @@ The physical side of piano-lab at home: the cabinet it lives in, and later notes
 There are two concepts for the cabinet: the **upright** below, and a **short grand**, a newer candidate that is still being shaped. Neither has replaced the other yet.
 
 ## The short grand concept (candidate)
-The front half of a baby grand, cut off short at the back: the elegance of a grand or a modern upright, with what a digital piano needs built in. A closed, solid-wood front and no visible fabric, so it reads as a piano in a living room, not as a speaker cabinet. [grand-model.html](grand-model.html) is its interactive model (it works like the upright's, described under [The 3D model](#the-3d-model)).
+The front half of a baby grand, cut off short at the back: the elegance of a grand or a modern upright, with what a digital piano needs built in. A closed, solid-wood front and no visible fabric, so it reads as a piano in a living room, not as a speaker cabinet. Its model is built in Blender by a script, [blender/grand.py](blender/grand.py): see [The Blender models](#the-blender-models).
 
 At 61 cm deep it is roughly the front 40% of a baby grand: on a 155 cm (5'1") grand the treble side runs straight for about 61 cm before it bends, and the front legs stand about 35 cm behind the front. So the bent side here is shortened, and the legs stand further forward than a grand's.
 
@@ -50,8 +50,49 @@ A piece of living-room furniture that looks like an upright piano. Inside it are
 - How the speakers are damped and decoupled inside the cabinet.
 - One-button power (turning everything on and off in order) is left for a later version.
 
-## The 3D model
-[cabinet-model.html](cabinet-model.html) is an interactive three.js model of the upright concept, and [grand-model.html](grand-model.html) one of the short grand, built the same way: the same panels, navigation, path-traced still and checks, with their own dimensions. Each keeps its own settings in the browser. What follows describes the upright's; in the grand's, the shelf is the music desk, X-ray shows through the rim, lid, arms and fallboard, and three more switches set the **Fallboard** (open or closed), the **Lid** (closed, or open on its prop) and the **Music desk** (up or folded down). Drag to orbit, scroll to zoom, right- or middle-drag to pan. Like Blender's *Auto Depth*, orbiting turns around the surface point under the cursor, and zooming heads towards it. Its panel switches:
+## The Blender models
+The cabinet models are moving from three.js to Blender, so that the design can be worked on in both directions: Claude writes the scripts that build a model, and the owner looks at it, changes it and points at things in Blender itself. The short grand has moved; the upright is next, and its three.js model (below) stays until then.
+
+**The script is the source of truth.** Everything in the scene is built by [blender/](blender/): [kit.py](blender/kit.py), the toolbox the models share (parameters, the Piano tab, geometry, materials, the room), and one file per model ([grand.py](blender/grand.py)). A saved `.blend` file is never the design, only a way to show a change: Claude reads what changed and folds it into the script, as parameters or new parts.
+
+### Opening it
+Blender 5.3 or newer, found under `Program Files\Blender Foundation` (the newest version there), or wherever the `BLENDER` environment variable points.
+
+```powershell
+npm run blender -- grand
+```
+
+Blender opens with the model built and the **Piano** tab open in the sidebar (press N if the sidebar is hidden). Blender's splash screen shows first; click anywhere to close it. A saved file opens as it was saved, with the Piano tab, without rebuilding:
+
+```powershell
+npm run blender -- grand D:\designs\my-idea.blend
+```
+
+### The Piano tab
+- **Rebuild** builds the model again from the parameters, replacing every part (and any hand edits to them). Changing a parameter doesn't rebuild by itself, so hand edits aren't lost by accident. **Reset parameters** puts every parameter back to its default (then Rebuild).
+- **View:** the moving parts (**Fallboard** open or closed, **Lid** closed or open on its prop, **Music desk** up or folded down), what stands **On the music desk** (nothing, a phone, a tablet or sheet music), the **Finish** (walnut, silver oak or polished black) and **Show wall**. These change the model at once, without a rebuild. The camera buttons look through the named cameras: three-quarter, player, front, side and top.
+- **Checks** turn the design rules into margins, such as "the tablet fits the music desk": the margin first, then the minimum wanted, then the rule. A failing check turns red, and the heading counts the failures. **Derived** lists the dimensions that follow from the parameters. Both update on Rebuild.
+- **The parameter folders** (Case, Bent side, Arms and keyslip, ...): every design dimension, in the scene's units (centimetres) and degrees. Right-click a value and choose *Reset to Default Value* to put one back.
+
+Blender's own tools do the rest: X-ray (Alt+Z) to see inside, the Material Preview and Rendered views, F12 to render a still (Cycles is Blender's path tracer, so there's no separate path-traced still), and measuring with the Measure tool.
+
+### Showing Claude a change
+Change anything: parameters, or the parts themselves (move, rotate or scale a part, edit its vertices, delete it, add a new one, even a rough box standing in for an idea). Then save the file anywhere (outside the repository, or in a folder git ignores) and give Claude its path, with a screenshot if it helps. Claude runs `--inspect` on it (below), which lists every parameter changed from its default (and any not yet rebuilt), then every part that was moved, turned, scaled, reshaped, deleted or added, with the numbers, compared with what the script builds.
+
+### How the scripts are written
+The scripts keep to the parts of Blender whose result Claude can know exactly from the text:
+- **Used:** meshes whose vertices and faces the script writes out (boxes, outlines extruded into flat parts, profiles extruded sideways, solids of revolution, rods), empties as hinges with the moving parts parented to them, collections to group the parts, plain Principled BSDF materials with image textures, named cameras, custom properties for the parameters, and the Piano tab's panels and operators.
+- **Not used:** modifiers (bevel, boolean, subdivision, array, mirror ...), Geometry Nodes, constraints and drivers. Their result depends on evaluation the script can't see.
+- Every part's origin is the middle of its bounding box, and its faces shade smooth except where they meet at more than 30 degrees, which become sharp edges: set in the mesh data, not by a modifier.
+
+The models are written in the three.js models' coordinates (x across, y up, z towards the player); `kit.bv` turns them into Blender's, where z is up and the player stands on the -y side, so Blender's Front view (numpad 1) looks at the keys.
+
+For agents, the same command runs headless (the options are listed in [main.py](blender/main.py)): `--report` prints the derived dimensions and the checks, `--render out.png --view player` renders a still (`--engine eevee`, the default, or `cycles`), `--set key=value` and `--state lid=open` set parameters and switches, `--save out.blend` saves the scene, and `npm run blender -- grand my-idea.blend --inspect` lists a saved file's changes. Blender isn't part of `npm run check`.
+
+Not carried over from the three.js model, all cosmetic: the 1 mm rounding on box edges, the drawn plugin screen on the phone and tablet (now a plain glowing screen) and the staves on the sheet music (now plain pages).
+
+## The upright's three.js model
+[cabinet-model.html](cabinet-model.html) is an interactive three.js model of the upright concept, until it moves to Blender. It keeps its own settings in the browser. Drag to orbit, scroll to zoom, right- or middle-drag to pan. Like Blender's *Auto Depth*, orbiting turns around the surface point under the cursor, and zooming heads towards it. Its panel switches:
 - **X-ray:** makes the fabric and front panels see-through, to show the gear inside.
 - **Show wall:** shows or hides the wall behind the piano.
 - **Finish:** walnut, silver oak or polished black.
@@ -77,7 +118,7 @@ The wood, floor, speaker fabric and brass use photographed textures (colour, sur
 The path-traced still runs on **WebGPU**, so it needs a browser that has it (a recent Chrome or Edge). Where WebGPU is missing, as on many phones, the switch is hidden; the real-time view works anywhere. The first switch loads the path tracer and the denoiser's weights (about 2 MB) and compiles them, which takes some seconds; on integrated Intel graphics, 16 denoised samples take about 20 seconds in all.
 
 ### Textures
-All in [textures/](textures/), all **CC0** (public domain, no attribution needed; listed here anyway). The ambientCG maps and the veneer scans were re-encoded smaller.
+All in [textures/](textures/), used by the Blender models and the three.js model alike, all **CC0** (public domain, no attribution needed; listed here anyway). The ambientCG maps and the veneer scans were re-encoded smaller.
 
 | Files | Used for | Source |
 |---|---|---|
@@ -89,6 +130,6 @@ All in [textures/](textures/), all **CC0** (public domain, no attribution needed
 | `lebombo_2k.exr` | Room light and reflections | [Lebombo](https://polyhaven.com/a/lebombo), Poly Haven |
 
 ### Opening it
-The page loads its textures from the `textures` folder, which browsers block for pages opened as local files. Serve the `docs/hardware` folder with any static file server, for example `python -m http.server --directory docs/hardware`, and open `http://localhost:8000/cabinet-model.html` (or `grand-model.html`).
+The page loads its textures from the `textures` folder, which browsers block for pages opened as local files. Serve the `docs/hardware` folder with any static file server, for example `python -m http.server --directory docs/hardware`, and open `http://localhost:8000/cabinet-model.html`.
 
 It loads **three.js 0.187.0**, **three-gpu-pathtracer 0.0.28** (its WebGPU path tracer, with **three-mesh-bvh 0.9.18**, the version it was built against) and **oidn-webgpu 0.6.1** from the jsDelivr CDN, pinned to those exact versions, plus OIDN's `rt_hdr_alb_nrm` weights from the [oidn-webgpu repository](https://github.com/pissang/oidn-webgpu) at the same version (Apache 2.0). So it needs an internet connection. It's a design sketch, not part of piano-lab: nothing builds or tests it.
