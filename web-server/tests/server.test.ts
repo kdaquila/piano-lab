@@ -2,7 +2,7 @@
 // service (fake-audio-service.ts) behind it. Covers the routes, the error shape, the browser
 // protections, the WebSocket and serving the web UI's files.
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,13 +21,23 @@ import {
     contentSecurityPolicy,
     replyHeaders,
     type Audio,
+    type Settings,
 } from '../src/server.ts';
+import { parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
+import { SettingsStore } from '../src/settings/store.ts';
 
 const log = { info: () => {}, warn: () => {}, error: () => {} };
 let app: FastifyInstance;
 let audio: AudioService;
 let port = 0;
 let stops = 0;
+/** The audio service's settings schema, as `piano-lab-audio schema` prints it. */
+const schema = parseSchema(
+    readFileSync(join(import.meta.dirname, 'fixtures', 'settings-schema.json'), 'utf8'),
+) as SettingsSchema;
+/** A folder for the settings file. */
+const settingsFolder = mkdtempSync(join(tmpdir(), 'piano-lab-settings-'));
+let settings: SettingsStore;
 /** A stand-in for the built web UI. */
 const webUi = mkdtempSync(join(tmpdir(), 'piano-lab-web-ui-'));
 writeFileSync(join(webUi, 'index.html'), '<!doctype html><title>piano-lab</title>');
@@ -35,19 +45,26 @@ writeFileSync(join(webUi, 'app.js'), 'console.log(1);');
 
 beforeAll(async () => {
     const hub = new LiveHub();
+    settings = await SettingsStore.open({
+        file: join(settingsFolder, 'settings.toml'),
+        schema,
+        log,
+        apply: (changes) => audio.request('settings.set', changes),
+    });
+    hub.setSettings(settings.values());
     audio = new AudioService({
         command: {
             file: process.execPath,
             args: [join(import.meta.dirname, 'fake-audio-service.ts'), 'normal'],
         },
         log,
+        settings: () => settings.values(),
         onEvent: (event) => hub.fromService(event),
         onStateChange: (state) => hub.setState(state),
-        onReady: () =>
-            void audio.request('settings.get', {}).then((values) => hub.setSettings(values)),
     });
     app = await buildServer({
         audio,
+        settings,
         hub,
         log,
         version: '9.9.9',
@@ -61,8 +78,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await audio.stop();
+    await settings.flush();
     await app.close();
     rmSync(webUi, { recursive: true, force: true });
+    rmSync(settingsFolder, { recursive: true, force: true });
 });
 
 /** A reply: its status and its body, parsed as JSON. */
@@ -265,15 +284,23 @@ describe('the requests', () => {
         });
     });
 
-    it('change settings, and refuse invalid or out-of-range ones before or by the piano', async () => {
+    it('change settings, and refuse invalid or out-of-range ones', async () => {
         const changed = await call('POST', '/api/v0/settings', { body: '{"tuning.a4Hz":442}' });
         expect(changed.status).toBe(200);
         expect(changed.body).toMatchObject({ 'tuning.a4Hz': 442 });
+        expect((await call('GET', '/api/v0/settings')).body).toMatchObject({ 'tuning.a4Hz': 442 });
 
-        const outOfRange = await call('POST', '/api/v0/settings', { body: '{"sine.gain":7}' });
+        const outOfRange = await call('POST', '/api/v0/settings', {
+            body: '{"sine.gain":7,"sine.gian":1}',
+        });
         expect(outOfRange).toEqual({
             status: 422,
-            body: { error: { code: 'refused', message: 'sine.gain: 7 is out of range (0 to 1)' } },
+            body: {
+                error: {
+                    code: 'refused',
+                    message: "sine.gain: 7 is outside 0-1; unknown setting 'sine.gian'",
+                },
+            },
         });
 
         for (const body of ['{"bad name":1}', '{"sine.gain":true}', '[1]', '{"sine.gain":', '']) {
@@ -281,6 +308,46 @@ describe('the requests', () => {
             expect(reply.status, body).toBe(400);
             expect(reply.body, body).toMatchObject({ error: { code: 'invalid-request' } });
         }
+    });
+
+    it('answer the settings and their schema from the settings layer', async () => {
+        const values = (await call('GET', '/api/v0/settings')).body as Record<string, unknown>;
+        expect(Object.keys(values).toSorted()).toEqual(
+            schema.settings.map((info) => info.name).toSorted(),
+        );
+        expect((await call('GET', '/api/v0/settings/schema')).body).toEqual(schema.settings);
+    });
+
+    it('pass on what the piano refuses, with its message', async () => {
+        const refusing: Settings = {
+            schema: [],
+            values: () => ({}),
+            check: () => undefined,
+            change: () =>
+                Promise.reject(
+                    new AudioServiceError('rejected', 'no such device: Speakers 2', -32000),
+                ),
+        };
+        const other = await buildServer({
+            audio,
+            settings: refusing,
+            hub: new LiveHub(),
+            log,
+            version: '9.9.9',
+            onStop: () => {},
+            webUi: { problem: "the web UI isn't built" },
+        });
+        const reply = await other.inject({
+            method: 'POST',
+            url: '/api/v0/settings',
+            headers: { host: 'localhost', 'content-type': 'application/json' },
+            payload: '{"audio.output":"Speakers 2"}',
+        });
+        await other.close();
+        expect(reply.statusCode).toBe(422);
+        expect(reply.json()).toEqual({
+            error: { code: 'refused', message: 'no such device: Speakers 2' },
+        });
     });
 
     it('answer unknown paths and methods with the error shape', async () => {
@@ -316,6 +383,7 @@ describe('the requests', () => {
         };
         const other = await buildServer({
             audio: stuck,
+            settings,
             hub: new LiveHub(),
             log,
             version: '9.9.9',
@@ -417,7 +485,7 @@ describe('the WebSocket', () => {
         await until(() => sender.events.filter((e) => e.type === 'error').length === 4);
         expect(sender.events.findLast((e) => e.type === 'error')).toEqual({
             type: 'error',
-            message: 'sine.gain: 7 is out of range (0 to 1)',
+            message: 'sine.gain: 7 is outside 0-1',
         });
         expect(other.events.some((e) => e.type === 'error')).toBe(false);
         sender.socket.close();

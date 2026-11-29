@@ -116,43 +116,11 @@ describe('checkResult', () => {
         };
         expect(checkResult('devices.list', devices).ok).toBe(true);
 
-        const schema = [
-            {
-                name: 'audio.type',
-                kind: 'text',
-                unit: '',
-                description: 'Kind of audio device',
-                defaultValue: '',
-                integer: false,
-                restartsDevices: true,
-            },
-            {
-                name: 'audio.bufferSize',
-                kind: 'number',
-                min: 0,
-                max: 8192,
-                unit: 'samples',
-                description: "Buffer size to ask the device for; 0 for the device's own",
-                defaultValue: 0,
-                integer: true,
-                restartsDevices: true,
-            },
-            {
-                name: 'midi.inputs',
-                kind: 'textList',
-                unit: '',
-                description: 'MIDI inputs to open',
-                defaultValue: [],
-                integer: false,
-                restartsDevices: true,
-            },
-        ];
-        expect(checkResult('settings.schema', schema).ok).toBe(true);
-
         const values = JSON.parse(
             '{"audio.bufferSize":0,"audio.output":"","midi.inputs":[],"sine.silenceThreshold":1E-5}',
         ) as unknown;
-        expect(checkResult('settings.get', values).ok).toBe(true);
+        expect(checkResult('settings.init', values).ok).toBe(true);
+        expect(checkResult('settings.set', values).ok).toBe(true);
         expect(checkResult('recording.stop', { file: 'a.wav', seconds: 1.5 }).ok).toBe(true);
     });
 

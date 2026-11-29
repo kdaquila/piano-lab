@@ -45,12 +45,13 @@ export function programPath(preset: Preset): string {
 }
 
 /**
- * Configures when the build folder is new or the presets changed since. A build re-runs CMake by
- * itself when a CMakeLists.txt changes, but not when a preset's cache variables do.
+ * Configures when the build folder is new, a configure failed there (it leaves the cache but no
+ * build.ninja), or the presets changed since. A build re-runs CMake by itself when a
+ * CMakeLists.txt changes, but not when a preset's cache variables do.
  */
 function needsConfigure(preset: Preset): boolean {
     const cache = join(buildDir(preset), 'CMakeCache.txt');
-    if (!existsSync(cache)) return true;
+    if (!existsSync(cache) || !existsSync(join(buildDir(preset), 'build.ninja'))) return true;
     const configured = statSync(cache).mtimeMs;
     return ['CMakePresets.json', 'CMakeUserPresets.json']
         .map((file) => join(repoRoot, file))

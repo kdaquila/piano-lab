@@ -1,14 +1,18 @@
-// piano-lab's web server, started by `piano-lab start`: listens on localhost, runs the audio
-// service, connects the two, and opens the web UI in the browser. Stops on Ctrl+C or
-// `POST /api/v0/stop`, stopping the audio service first so it saves its settings.
+// piano-lab's web server, started by `piano-lab start`: reads the settings, listens on localhost,
+// runs the audio service with its settings, connects the two, and opens the web UI in the
+// browser. Stops on Ctrl+C or `POST /api/v0/stop`: the audio service first, then any settings
+// waiting to be saved are saved.
 
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { defaultPort, paths } from '@piano-lab/web-api';
 import { AudioService, audioServiceCommand, type Command, type Log } from './audio-service.ts';
 import { LiveHub } from './live.ts';
 import { consoleLog } from './log.ts';
 import { buildServer } from './server.ts';
+import { settingsFileName } from './settings/files.ts';
+import { readAudioSchema } from './settings/schema.ts';
+import { SettingsStore } from './settings/store.ts';
 import { openBrowser, webUiFolder } from './web-ui.ts';
 
 /** piano-lab's version: the web server package's. */
@@ -58,9 +62,28 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         shared.warn(webUi.problem);
     }
 
+    // The settings file lives next to the audio service's program, in the install folder. The
+    // audio service says what its part of the file holds; without that, the file can't be read.
+    const schema = await readAudioSchema(command.file);
+    if ('problem' in schema) {
+        shared.error(
+            `${schema.problem}; using the built-in settings, and not reading the settings file`,
+        );
+    }
+    const audioSchema = 'problem' in schema ? undefined : schema;
+    const audioSections = new Set(audioSchema?.sections.map((section) => section.name) ?? []);
+    const settings = await SettingsStore.open({
+        file: join(dirname(command.file), settingsFileName),
+        schema: audioSchema,
+        log: shared,
+        apply: (changes) => audio.request('settings.set', changes),
+    });
+    hub.setSettings(settings.values());
+
     const audio: AudioService = new AudioService({
         command,
         log: shared,
+        settings: () => settings.valuesOf(audioSections),
         onEvent: (event) => {
             if (event.event === 'log') {
                 log.write(event.params.level, event.params.message);
@@ -68,12 +91,6 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
             hub.fromService(event);
         },
         onStateChange: (state) => hub.setState(state),
-        onReady: () => {
-            audio.request('settings.get', {}).then(
-                (values) => hub.setSettings(values),
-                (error: unknown) => log.warn(`couldn't read the settings: ${String(error)}`),
-            );
-        },
     });
 
     let stopping: Promise<void> | undefined;
@@ -81,6 +98,7 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         stopping ??= (async () => {
             log.info('piano-lab is stopping');
             await audio.stop();
+            await settings.flush();
             await app.close();
             log.info('piano-lab has stopped');
         })();
@@ -89,6 +107,7 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
 
     const app = await buildServer({
         audio,
+        settings,
         hub,
         log: shared,
         version: version(),

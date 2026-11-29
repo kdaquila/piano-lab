@@ -311,6 +311,7 @@ TEST_CASE("every setting is described, in the file's order") {
 TEST_CASE("every section is described, in the file's order") {
     const auto sections = settings::describeSections();
     std::vector<std::string> names;
+    names.reserve(sections.size());
     for (const auto& section : sections) {
         names.push_back(section.name);
     }

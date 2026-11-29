@@ -1,11 +1,13 @@
 #pragma once
 
 #include <pianolab/engine_core/error.hpp>
+#include <pianolab/settings/settings.hpp>
 
 #include <expected>
 #include <filesystem>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -32,20 +34,40 @@ Anything that had to be skipped or fixed is reported on stderr, one line each. T
 0 when a WAV was written, and 1 when nothing could be written.
 )";
 
+/// The settings to render with. `piano-lab render` reads them from the settings file, with the
+/// web server's settings layer, and passes them on (see `--settings-stdin`); the renderer never
+/// reads the file itself.
+// std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+struct GivenSettings {
+    /// Where they came from, for the summary; empty for the built-in settings.
+    std::string source;
+    /// Settings by name over the built-in ones; only the piano's sections matter here.
+    settings::Values values;
+    /// Problems the settings layer found in the file, reported with the render's own.
+    std::vector<std::string> warnings;
+};
+
 /// What to render, from the command line.
+// Holds a `GivenSettings`: see there.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 struct Options {
     std::filesystem::path input;
     std::filesystem::path output;
     std::optional<double> sampleRate; ///< hertz; the built-in setting when not given
-    /// The settings file to use (`--settings`). Empty: the install folder's `settings.toml`, if
-    /// there is one.
-    std::filesystem::path settings;
+    /// The settings, read from stdin (`--settings-stdin`) once the arguments are parsed. Left
+    /// empty, the built-in settings.
+    GivenSettings settings;
+    /// `--settings-stdin`: the settings come as JSON on stdin (`pipe::RenderSettings`), from
+    /// `piano-lab render`.
+    bool settingsFromStdin = false;
     bool help = false; ///< show the help text instead of rendering
 };
 
 /// Parses the command-line arguments (without the program name). Returns an `Error` saying
 /// what's wrong for anything it can't make sense of: a missing input, an unknown option, a
-/// missing or malformed value, or an output path that would overwrite the input.
+/// missing or malformed value, or an output path that would overwrite the input. `--settings` is
+/// refused: `piano-lab render` reads that file and passes the settings on.
 [[nodiscard]] std::expected<Options, engine_core::Error>
 parseArguments(std::span<const std::string_view> arguments);
 
@@ -55,24 +77,20 @@ inline constexpr double maxTailSeconds = 30.0;
 /// What a finished render did.
 struct Summary {
     std::filesystem::path output;
-    double seconds = 0.0;           ///< the length of the WAV written
-    std::filesystem::path settings; ///< the settings file used; empty: the built-in settings
+    double seconds = 0.0; ///< the length of the WAV written
+    std::string settings; ///< where the settings came from (`GivenSettings::source`)
     std::vector<engine_core::Error> warnings; ///< everything skipped or fixed along the way
 };
 
 /// Reads the input file, renders it until the piano falls silent (at most `maxTailSeconds` after
-/// the last event), and writes the WAV.
+/// the last event), and writes the WAV. The piano uses `options.settings` over the built-in
+/// settings.
 ///
-/// The piano uses the piano sections of `options.settings`, or else of `installSettings` (the
-/// install folder's `settings.toml`) if that file exists, or else the built-in settings.
-///
-/// Problems it can work around (unsupported notation, invalid events, problems in the settings,
-/// an install settings file that can't be read, a render cut off at the cap) become warnings.
-/// Returns an `Error`, having written nothing, when the output names the input file (however
-/// it's spelled), the input can't be read, the `--settings` file can't be read or isn't valid
-/// TOML, the render would be too long for one WAV file (checked before rendering), or the output
-/// can't be written.
-[[nodiscard]] std::expected<Summary, engine_core::Error>
-renderFile(const Options& options, const std::filesystem::path& installSettings);
+/// Problems it can work around (unsupported notation, invalid events, the warnings given with
+/// the settings, a render cut off at the cap) become warnings. Returns an `Error`, having written
+/// nothing, when the output names the input file (however it's spelled), the settings given
+/// aren't valid, the input can't be read, the render would be too long for one WAV file (checked
+/// before rendering), or the output can't be written.
+[[nodiscard]] std::expected<Summary, engine_core::Error> renderFile(const Options& options);
 
 } // namespace pianolab::render

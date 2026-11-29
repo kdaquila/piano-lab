@@ -374,6 +374,8 @@ void flushKeyboard(Rig& rig) {
 /// The devices and what plays through them, for the service's hooks.
 struct Live {
     juce::AudioDeviceManager manager;
+    /// The devices, once `settings.init` has opened them. Hooks other than `restartDevices` and
+    /// `listDevices` are only called after that.
     std::unique_ptr<Rig> rig;
     logging::Log log;
     std::filesystem::path recordingsFolder;
@@ -403,12 +405,22 @@ void changePiano(Live& live, const models::PianoConfig& piano) {
     flushKeyboard(rig);
 }
 
+/// Closes the devices, if they're open.
+void closeRig(Live& live) {
+    if (!live.rig) {
+        return;
+    }
+    stopRig(live.manager, *live.rig, live.log);
+    reportNews(live.rig->monitor, *live.rig->links, live.log); // the audio side's last moments
+    live.rig.reset();
+}
+
 /// See `ServiceHooks::restartDevices`.
 void restartDevices(Live& live, const settings::Settings& settings) {
-    logging::info(live.log, "reopening the devices for the new settings");
-    stopRig(live.manager, *live.rig, live.log);
-    reportNews(live.rig->monitor, *live.rig->links, live.log);
-    live.rig.reset();
+    if (live.rig) {
+        logging::info(live.log, "reopening the devices for the new settings");
+        closeRig(live);
+    }
     live.rig = startRig(live.manager, settings, live.log);
 }
 
@@ -484,8 +496,8 @@ void writeLines(const std::vector<std::string>& lines) {
 }
 
 /// The main thread's loop: answers commands as soon as they arrive (woken by the stdin reader),
-/// and about 30 times a second sends events, saves settings that are due, logs news from the
-/// audio side, and stops once asked to or once stdin ends.
+/// and about 30 times a second sends events, logs news from the audio side, and stops once asked
+/// to or once stdin ends.
 class MainLoop final : public juce::Timer, public juce::AsyncUpdater {
 public:
     /// A loop serving `live` and `state` through `hooks`, with commands from `inbox`.
@@ -508,13 +520,14 @@ public:
     /// About 30 times a second: see the class.
     void timerCallback() override {
         serve();
-        Rig& rig = *live.rig;
-        flushKeyboard(rig);
-        reportNews(rig.monitor, *rig.links, live.log);
-        for (const auto& event : liveEvents(rig.events, *rig.links)) {
-            static_cast<void>(writeLine(pipe::eventLine(event)));
+        if (live.rig) {
+            Rig& rig = *live.rig;
+            flushKeyboard(rig);
+            reportNews(rig.monitor, *rig.links, live.log);
+            for (const auto& event : liveEvents(rig.events, *rig.links)) {
+                static_cast<void>(writeLine(pipe::eventLine(event)));
+            }
         }
-        saveIfDue(state, live.log, Clock::now());
         if (stopRequested.load() || inputClosed(inbox)) {
             stopTimer();
             juce::MessageManager::getInstance()->stopDispatchLoop();
@@ -525,7 +538,7 @@ private:
     /// Answers every line waiting.
     void serve() {
         for (const auto& line : takeLines(inbox)) {
-            writeLines(handleLine(state, hooks, live.log, line, Clock::now()));
+            writeLines(handleLine(state, hooks, live.log, line));
         }
     }
 
@@ -546,12 +559,8 @@ void runService(const ServiceOptions& options, const logging::Log& log,
         Live live;
         live.log = log;
         live.recordingsFolder = options.recordingsFolder;
-        live.rig = startRig(live.manager, options.settings, log);
 
-        ServiceState state{.settings = options.settings,
-                           .settingsFile = options.settingsFile,
-                           .settingsText = options.settingsText,
-                           .saveAt = std::nullopt};
+        ServiceState state{.settings = {}, .started = false};
         const ServiceHooks hooks{
             .playNote = [&live](const engine_core::NoteEvent& event) { playNote(live, event); },
             .changePiano = [&live](const models::PianoConfig& piano) { changePiano(live, piano); },
@@ -568,16 +577,13 @@ void runService(const ServiceOptions& options, const logging::Log& log,
         setWake(*inbox, [&loop] { loop.triggerAsyncUpdate(); });
         startStdinReader(inbox);
         static_cast<void>(writeLine(pipe::eventLine(pipe::Ready{.version = options.version})));
-        logging::info(log, "the piano is ready; press Ctrl+C to stop");
+        logging::info(log, "ready; waiting for settings.init to open the devices");
         loop.startTimer(eventIntervalMs);
         juce::MessageManager::getInstance()->runDispatchLoop();
 
         setWake(*inbox, {}); // the reader may outlive the loop; it mustn't wake it any more
         logging::info(log, "stopping");
-        saveIfDue(state, log, Clock::now(), true);
-        stopRig(live.manager, *live.rig, log);
-        reportNews(live.rig->monitor, *live.rig->links, log); // the audio side's last moments
-        live.rig.reset();
+        closeRig(live);
     }
     juce::MessageManager::deleteInstance();
     logging::info(log, "stopped");

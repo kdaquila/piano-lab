@@ -1,0 +1,56 @@
+// The settings for `piano-lab render`: read with the settings layer and handed to the audio
+// service's renderer on its stdin (`piano-lab-audio render --settings-stdin`), so the renderer
+// never reads the file.
+
+import type { SettingValues } from '@piano-lab/web-api';
+import { displayPath, loadSettings } from './files.ts';
+import type { SettingsSchema } from './schema.ts';
+
+/** What the renderer is given: `RenderSettings` in the audio service's pipe library. */
+export interface RenderSettings {
+    /** Where they came from, for the render's summary; empty for the built-in settings. */
+    source: string;
+    /** Every setting, by name. */
+    values: SettingValues;
+    /** Problems with the settings file that matter to a render, reported with the render's own. */
+    warnings: string[];
+}
+
+/**
+ * The settings to render with: those of `chosen` (the `--settings` file) if given, or else of
+ * `installFile` (the install folder's `settings.toml`) if it exists, or else the built-in ones.
+ *
+ * Only problems a render cares about are kept: those in the piano's sections, and in the file as
+ * a whole, but not in the device sections (`[audio]`, `[midi]`). An install file that can't be
+ * read is a warning, and the built-in settings are used. Returns an error only when the `chosen`
+ * file can't be read or isn't TOML.
+ */
+export async function renderSettings(
+    chosen: string | undefined,
+    installFile: string,
+    schema: SettingsSchema,
+): Promise<RenderSettings | { error: string }> {
+    const builtIn = (warnings: string[]): RenderSettings => ({
+        source: '',
+        values: Object.fromEntries(schema.settings.map((info) => [info.name, info.defaultValue])),
+        warnings,
+    });
+    const file = chosen ?? installFile;
+    const loaded = await loadSettings(file, schema);
+    if ('error' in loaded) {
+        if (chosen !== undefined) {
+            return { error: `--settings: ${loaded.error}` };
+        }
+        return loaded.missing
+            ? builtIn([])
+            : builtIn([`${loaded.error}; using the built-in settings`]);
+    }
+    const devices = new Set(schema.sections.filter((s) => s.devices).map((s) => s.name));
+    return {
+        source: displayPath(file),
+        values: Object.fromEntries(loaded.values),
+        warnings: loaded.problems
+            .filter((problem) => !devices.has(problem.section))
+            .map((problem) => problem.message),
+    };
+}

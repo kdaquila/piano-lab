@@ -14,7 +14,6 @@ import {
     LogLevel,
     RecordingStarted,
     RecordingStopped,
-    SettingInfo,
     SettingValues,
 } from '@piano-lab/web-api';
 
@@ -41,14 +40,14 @@ export const errorCode = {
 const NoParams = Type.Object({}, { additionalProperties: false });
 
 /**
- * Every method that gets a reply: its parameters, and its reply's result. `settings.set`'s
- * parameters are the settings to change, and its result is every setting after the change.
+ * Every method that gets a reply: its parameters, and its reply's result. `settings.init`'s
+ * parameters are the settings to start with (sent once, after `ready`), and `settings.set`'s the
+ * settings to change; both answer with every setting after them.
  */
 export const requests = {
     status: { params: NoParams, result: AudioStatus },
     'devices.list': { params: NoParams, result: Devices },
-    'settings.get': { params: NoParams, result: SettingValues },
-    'settings.schema': { params: NoParams, result: Type.Array(SettingInfo) },
+    'settings.init': { params: SettingValues, result: SettingValues },
     'settings.set': { params: SettingValues, result: SettingValues },
     'recording.start': { params: NoParams, result: RecordingStarted },
     'recording.stop': { params: NoParams, result: RecordingStopped },

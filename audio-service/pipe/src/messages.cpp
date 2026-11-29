@@ -150,8 +150,13 @@ const std::map<std::string, ParamsReader, std::less<>>& methods() {
     static const std::map<std::string, ParamsReader, std::less<>> table{
         {"note.on", paramsAs<NoteOn>()},
         {"note.off", paramsAs<NoteOff>()},
-        {"settings.get", paramsAs<GetSettings>()},
-        {"settings.schema", paramsAs<GetSchema>()},
+        {"settings.init",
+         [](const std::optional<glz::raw_json>& params,
+            std::optional<std::int64_t> id) -> std::expected<Command, RpcError> {
+             return readParams<SettingValues>(params, id).transform([](SettingValues values) {
+                 return Command{InitSettings{.values = std::move(values)}};
+             });
+         }},
         {"settings.set",
          [](const std::optional<glz::raw_json>& params,
             std::optional<std::int64_t> id) -> std::expected<Command, RpcError> {
@@ -226,6 +231,14 @@ std::string errorLine(const RpcError& error) {
 
 std::string schemaText(const SettingsSchema& schema) {
     return toLine(schema);
+}
+
+std::expected<RenderSettings, std::string> readRenderSettings(std::string_view text) {
+    RenderSettings settings{};
+    if (const auto error = glz::read<readOptions>(settings, text)) {
+        return std::unexpected(glz::format_error(error, text));
+    }
+    return settings;
 }
 
 std::string eventLine(const Event& event) {

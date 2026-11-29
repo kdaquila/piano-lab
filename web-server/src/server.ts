@@ -31,13 +31,18 @@ import {
     type NotifyResult,
 } from './audio-service.ts';
 import { publicState, send, type Client, type LiveHub } from './live.ts';
+import { SettingsRefused, type SettingsStore } from './settings/store.ts';
 
 /** What the server needs of the audio service (`AudioService` fits). */
 export type Audio = Pick<AudioService, 'state' | 'request' | 'notify'>;
 
+/** What the server needs of the settings (`SettingsStore` fits). */
+export type Settings = Pick<SettingsStore, 'schema' | 'values' | 'check' | 'change'>;
+
 /** What `buildServer` needs. */
 export interface ServerOptions {
     audio: Audio;
+    settings: Settings;
     hub: LiveHub;
     log: Log;
     /** piano-lab's version, for `GET /api/v0/status`. */
@@ -170,7 +175,7 @@ function notifyProblem(result: NotifyResult): string | undefined {
 
 /** Builds the web server (not yet listening). */
 export async function buildServer(options: ServerOptions): Promise<FastifyInstance> {
-    const { audio, hub, log } = options;
+    const { audio, settings, hub, log } = options;
     const app = Fastify({
         logger: false,
         bodyLimit: maxMessageBytes,
@@ -220,6 +225,9 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         if (error instanceof AudioServiceError) {
             const code = failureCodes[error.kind];
             return reply.code(errorStatus[code]).send(errorReply(code, error.message));
+        }
+        if (error instanceof SettingsRefused) {
+            return reply.code(errorStatus.refused).send(errorReply('refused', error.message));
         }
         const code = fastifyErrorCode(error);
         if (code === 'internal') {
@@ -276,10 +284,12 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     });
 
     app.get(paths.devices, () => audio.request('devices.list', {}));
-    app.get(paths.settings, () => audio.request('settings.get', {}));
-    app.get(paths.settingsSchema, () => audio.request('settings.schema', {}));
+    // The settings come from the settings layer, so they're there even while the audio service
+    // restarts; changes are checked there, then applied by the audio service.
+    app.get(paths.settings, () => settings.values());
+    app.get(paths.settingsSchema, () => settings.schema);
     app.post(paths.settings, { schema: { body: SettingValues } }, (request) =>
-        audio.request('settings.set', request.body),
+        settings.change(request.body),
     );
     app.post(paths.recordingStart, { schema: { body: NoBody } }, () =>
         audio.request('recording.start', {}),
@@ -332,13 +342,20 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
                         );
                     case 'note.off':
                         return notifyProblem(audio.notify('note.off', { key: value.key }));
-                    case 'settings.set':
+                    case 'settings.set': {
+                        // Refused at once, like every other bad command, so the reply comes before
+                        // anything the client sends next is handled.
+                        const problem = settings.check(value.values);
+                        if (problem !== undefined) {
+                            return problem;
+                        }
                         // Success reaches every client as a `settings` event, from the audio service.
-                        audio.request('settings.set', value.values).catch((error: unknown) => {
+                        settings.change(value.values).catch((error: unknown) => {
                             const message = error instanceof Error ? error.message : String(error);
                             send(client, { type: 'error', message });
                         });
                         return undefined;
+                    }
                 }
             }
         },

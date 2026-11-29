@@ -22,10 +22,13 @@ import type { AudioStatus, Event, SettingValues, Status } from '@piano-lab/web-a
 import { AudioService, audioServiceProgram } from '../src/audio-service.ts';
 import { LiveHub } from '../src/live.ts';
 import { buildServer } from '../src/server.ts';
+import { readAudioSchema } from '../src/settings/schema.ts';
+import { SettingsStore } from '../src/settings/store.ts';
 
 let folder = '';
 let app: FastifyInstance;
 let audio: AudioService;
+let settings: SettingsStore;
 let port = 0;
 const logLines: string[] = [];
 
@@ -42,17 +45,26 @@ beforeAll(async () => {
         error: (m: string) => logLines.push(`error: ${m}`),
     };
     const hub = new LiveHub();
+    const schema = await readAudioSchema(copy);
+    if ('problem' in schema) throw new Error(schema.problem);
+    settings = await SettingsStore.open({
+        file: join(folder, 'settings.toml'),
+        schema,
+        log,
+        apply: (changes) => audio.request('settings.set', changes),
+    });
+    hub.setSettings(settings.values());
     audio = new AudioService({
         command: { file: copy, args: ['run'] },
         log,
+        settings: () => settings.values(),
         onEvent: (event) => hub.fromService(event),
         onStateChange: (state) => hub.setState(state),
-        onReady: () =>
-            void audio.request('settings.get', {}).then((values) => hub.setSettings(values)),
     });
     app = await buildServer({
         audio,
         hub,
+        settings,
         log,
         version: 'acceptance',
         onStop: () => {},
@@ -65,6 +77,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await audio?.stop();
+    await settings?.flush();
     await app?.close();
     if (folder !== '') rmSync(folder, { recursive: true, force: true });
 });

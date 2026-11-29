@@ -54,14 +54,17 @@ struct NoteOff {
     int key = 0; ///< MIDI note number
 };
 
-/// `settings.get`: the current value of every setting.
-struct GetSettings {};
+/// `settings.init`: the settings to start with, sent once after `ready`. Only then are the devices
+/// opened; until then, other commands are refused. Settings not named keep their built-in value;
+/// the whole set is rejected if any value is unknown or out of range.
+// std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+struct InitSettings {
+    SettingValues values;
+};
 
-/// `settings.schema`: every setting's description (see `SettingInfo`).
-struct GetSchema {};
-
-/// `settings.set`: change some settings. Applied live and saved to the settings file; the whole
-/// set is rejected if any value is unknown or out of range.
+/// `settings.set`: change some settings, applied live. The whole set is rejected if any value is
+/// unknown or out of range. (The web server's settings layer saves them.)
 // std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
 // NOLINTNEXTLINE(bugprone-exception-escape)
 struct SetSettings {
@@ -81,7 +84,7 @@ struct StopRecording {};
 struct GetStatus {};
 
 /// A command the web server sends.
-using Command = std::variant<NoteOn, NoteOff, GetSettings, GetSchema, SetSettings, ListDevices,
+using Command = std::variant<NoteOn, NoteOff, InitSettings, SetSettings, ListDevices,
                              StartRecording, StopRecording, GetStatus>;
 
 /// A command read from the pipe. With an `id`, the web server waits for a reply carrying the same
@@ -105,7 +108,7 @@ struct RpcError {
 /// line holds.
 [[nodiscard]] std::expected<Request, RpcError> readRequest(std::string_view line);
 
-/// How one setting is described in `settings.schema`.
+/// How one setting is described in the settings schema (see `SettingsSchema`).
 struct SettingInfo {
     std::string name;             ///< e.g. "sine.gain"
     std::string kind;             ///< "number", "text" or "textList"
@@ -136,6 +139,23 @@ struct SettingsSchema {
 
 /// `schema` as JSON text, on one line.
 [[nodiscard]] std::string schemaText(const SettingsSchema& schema);
+
+/// The settings `piano-lab render` gives `piano-lab-audio render --settings-stdin`, as JSON on its
+/// stdin: the web server's settings layer reads the settings file, so the renderer never does.
+// std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+struct RenderSettings {
+    /// Where they came from, for the summary, e.g. "D:/piano-lab/settings.toml"; empty for the
+    /// built-in settings.
+    std::string source;
+    /// Settings by name; those not named keep their built-in value.
+    SettingValues values;
+    /// Problems found in the settings file, reported with the render's own.
+    std::vector<std::string> warnings;
+};
+
+/// Reads `RenderSettings` from JSON `text`, or says why it can't.
+[[nodiscard]] std::expected<RenderSettings, std::string> readRenderSettings(std::string_view text);
 
 /// One kind of audio device and its outputs, for `devices.list`.
 struct AudioDeviceList {
@@ -177,8 +197,8 @@ struct RecordingStopped {
 };
 
 /// A successful reply's content.
-using Result = std::variant<std::monostate, SettingValues, std::vector<SettingInfo>, Devices,
-                            Status, RecordingStarted, RecordingStopped>;
+using Result = std::variant<std::monostate, SettingValues, Devices, Status, RecordingStarted,
+                            RecordingStopped>;
 
 /// The line replying to request `id` with `result` (`std::monostate` writes `null`).
 [[nodiscard]] std::string resultLine(std::int64_t id, const Result& result);

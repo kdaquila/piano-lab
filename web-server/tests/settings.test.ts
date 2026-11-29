@@ -1,5 +1,6 @@
 // The settings layer: reading settings.toml against a schema, writing it, saving over it without
-// losing hand edits, and changing settings by name. The schema is the audio service's own, as
+// losing hand edits, changing settings by name, the store piano-lab runs with, and the settings
+// `piano-lab render` hands the renderer. The schema is the audio service's own, as
 // `piano-lab-audio schema` prints it (fixtures/settings-schema.json, checked against the program
 // by the audio service's tests).
 
@@ -9,12 +10,15 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SettingValue } from '@piano-lab/web-api';
+import type { SettingValue, SettingValues } from '@piano-lab/web-api';
+import { takeSettingsOption } from '../src/commands.ts';
 import { withChanges } from '../src/settings/changes.ts';
 import { displayPath, loadSettings, saveSettings } from '../src/settings/files.ts';
 import { formatNumber, tomlNumber } from '../src/settings/format.ts';
 import { parseSettings, type Loaded } from '../src/settings/reading.ts';
+import { renderSettings } from '../src/settings/render.ts';
 import { builtInValues, parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
+import { SettingsRefused, SettingsStore } from '../src/settings/store.ts';
 import { settingsText, starterSettings } from '../src/settings/writing.ts';
 
 const schema = (() => {
@@ -503,5 +507,226 @@ describe('parseSchema', () => {
         });
         expect('problem' in parseSchema('{')).toBe(true);
         expect('problem' in parseSchema('{"sections":[]}')).toBe(true);
+    });
+});
+
+/** A log that keeps what it's given. */
+function memoryLog() {
+    const lines: string[] = [];
+    return {
+        lines,
+        info: (message: string) => lines.push(`info: ${message}`),
+        warn: (message: string) => lines.push(`warn: ${message}`),
+        error: (message: string) => lines.push(`error: ${message}`),
+    };
+}
+
+describe('SettingsStore', () => {
+    let folder = '';
+    afterEach(async () => {
+        if (folder) {
+            await rm(folder, { recursive: true, force: true });
+        }
+    });
+
+    /** A store on a file in a new folder, applying changes as asked, saving after 20 ms. */
+    async function store(
+        text: string | undefined,
+        apply: (changes: SettingValues) => Promise<SettingValues> = (changes) =>
+            Promise.resolve(changes),
+    ) {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
+        const file = join(folder, 'settings.toml');
+        if (text !== undefined) {
+            await writeFile(file, text);
+        }
+        const log = memoryLog();
+        const opened = await SettingsStore.open({ file, schema, log, apply, saveDelayMs: 20 });
+        return { settings: opened, file, log };
+    }
+
+    it('writes the starter file when there is none, and uses the built-ins', async () => {
+        const { settings, file, log } = await store(undefined);
+        expect(await readFile(file, 'utf8')).toBe(starterSettings(schema));
+        expect(log.lines).toEqual([
+            `info: wrote a settings file listing every setting: ${displayPath(file)}`,
+        ]);
+        expect(settings.values()).toEqual(Object.fromEntries(builtIn));
+    });
+
+    it('reads the file, logging each problem, and gives each part its sections', async () => {
+        const { settings, file, log } = await store(
+            '[sine]\ngain = 0.5\ngian = 1\n[midi]\ninputs = ["Pads"]\n',
+        );
+        expect(log.lines).toEqual([
+            `info: settings: ${displayPath(file)}`,
+            `warn: ${displayPath(file)}:3: unknown setting 'sine.gian'; ignored`,
+        ]);
+        expect(settings.values()['sine.gain']).toBe(0.5);
+        expect(settings.valuesOf(new Set(['midi']))).toEqual({ 'midi.inputs': ['Pads'] });
+        expect(settings.schema).toBe(schema.settings);
+    });
+
+    it("uses the built-ins for a file that can't be read, and keeps it on the first save", async () => {
+        const { settings, file, log } = await store('[sine\n');
+        expect(log.lines).toHaveLength(1);
+        // The parser places an unclosed `[sine` where the file ends.
+        expect(log.lines[0]).toBe(
+            `error: ${displayPath(file)}:2:1: Unterminated table-key; using the built-in settings`,
+        );
+        expect(settings.values()).toEqual(Object.fromEntries(builtIn));
+        await settings.change({ 'sine.gain': 0.5 });
+        await settings.flush();
+        expect(await readFile(`${file}.bak`, 'utf8')).toBe('[sine\n');
+        expect(log.lines.at(-1)).toContain('had changed outside piano-lab; kept it as');
+    });
+
+    it('checks changes first, applies them, and saves them a moment after the last', async () => {
+        const applied: SettingValues[] = [];
+        const { settings, file } = await store(undefined, (changes) => {
+            applied.push(changes);
+            return Promise.resolve({ ...settings.values(), ...changes });
+        });
+        expect(settings.check({ 'sine.gain': 7 })).toBe('sine.gain: 7 is outside 0-1');
+        await expect(settings.change({ 'sine.gain': 7 })).rejects.toBeInstanceOf(SettingsRefused);
+        expect(applied).toEqual([]);
+
+        await settings.change({ 'sine.gain': 0.4 });
+        await settings.change({ 'sine.gain': 0.5 });
+        expect(applied).toEqual([{ 'sine.gain': 0.4 }, { 'sine.gain': 0.5 }]);
+        expect(settings.values()['sine.gain']).toBe(0.5);
+        expect(await readFile(file, 'utf8')).toBe(starterSettings(schema)); // not yet
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const saved = await readFile(file, 'utf8');
+        expect(saved).toContain('\ngain = 0.5\n');
+        // Its own file since, so the next save keeps no copy.
+        await settings.change({ 'sine.gain': 0.6 });
+        await settings.flush();
+        expect(await readFile(file, 'utf8')).toContain('\ngain = 0.6\n');
+        await expect(readFile(`${file}.bak`)).rejects.toThrow('ENOENT');
+    });
+
+    it('changes nothing when the part refuses, and saves nothing', async () => {
+        const { settings, file } = await store(undefined, () =>
+            Promise.reject(new Error('no such device: Speakers 2')),
+        );
+        await expect(settings.change({ 'audio.output': 'Speakers 2' })).rejects.toThrow(
+            'no such device',
+        );
+        expect(settings.values()['audio.output']).toBe('');
+        await settings.flush();
+        expect(await readFile(file, 'utf8')).toBe(starterSettings(schema));
+    });
+
+    it('records only settings it knows, and only real changes', async () => {
+        const { settings, file } = await store(undefined);
+        settings.record({ 'sine.gain': 0.25, 'midi.inputs': [], 'other.thing': 3 });
+        await settings.flush();
+        expect(await readFile(file, 'utf8')).toBe(starterSettings(schema));
+        expect('other.thing' in settings.values()).toBe(false);
+    });
+
+    it('leaves the file alone without a schema, and uses the built-ins', async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
+        const file = join(folder, 'settings.toml');
+        await writeFile(file, '[sine]\ngain = 0.5\n');
+        const settings = await SettingsStore.open({
+            file,
+            schema: undefined,
+            log: memoryLog(),
+            apply: (changes) => Promise.resolve(changes),
+        });
+        expect(settings.values()).toEqual({});
+        settings.record({ 'sine.gain': 0.75 });
+        await settings.flush();
+        expect(await readFile(file, 'utf8')).toBe('[sine]\ngain = 0.5\n');
+    });
+});
+
+describe('renderSettings', () => {
+    let folder = '';
+    afterEach(async () => {
+        if (folder) {
+            await rm(folder, { recursive: true, force: true });
+        }
+    });
+
+    it("uses the install folder's settings, naming the file, without the devices' problems", async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
+        const install = join(folder, 'settings.toml');
+        expect(await renderSettings(undefined, install, schema)).toEqual({
+            source: '',
+            values: Object.fromEntries(builtIn),
+            warnings: [],
+        });
+
+        // The device sections don't matter to a render, so their problems aren't reported.
+        await writeFile(
+            install,
+            '[tuning]\na4Hz = 415\n[audio]\ntype = "ASIO"\nbufferSize = 64.5\n[x]\n',
+        );
+        const tuned = await renderSettings(undefined, install, schema);
+        expect(tuned).toEqual({
+            source: displayPath(install),
+            values: { ...Object.fromEntries(builtIn), 'tuning.a4Hz': 415, 'audio.type': 'ASIO' },
+            warnings: [`${displayPath(install)}:6: unknown section or setting 'x'; ignored`],
+        });
+    });
+
+    it('uses a file named with --settings instead', async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
+        const install = join(folder, 'settings.toml');
+        const quiet = join(folder, 'quiet.toml');
+        await writeFile(install, '[sine]\ngain = 0.5\n');
+        await writeFile(quiet, '[sine]\ngain = 0.01\nloudness = 3\n');
+        const chosen = await renderSettings(quiet, install, schema);
+        expect(chosen).toMatchObject({
+            source: displayPath(quiet),
+            values: { 'sine.gain': 0.01 },
+            warnings: [`${displayPath(quiet)}:3: unknown setting 'sine.loudness'; ignored`],
+        });
+    });
+
+    it("refuses a --settings file that can't be used", async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
+        const install = join(folder, 'settings.toml');
+        const missing = await renderSettings(join(folder, 'missing.toml'), install, schema);
+        expect('error' in missing && missing.error).toMatch(
+            /^--settings: couldn't read .*missing\.toml: it doesn't exist$/,
+        );
+        const broken = join(folder, 'broken.toml');
+        await writeFile(broken, '[sine\n');
+        const notToml = await renderSettings(broken, install, schema);
+        expect('error' in notToml && notToml.error).toBe(
+            `--settings: ${displayPath(broken)}:2:1: Unterminated table-key`,
+        );
+    });
+
+    it('warns of a broken install settings file, and uses the built-ins', async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
+        const install = join(folder, 'settings.toml');
+        await writeFile(install, '[sine\n');
+        const settings = await renderSettings(undefined, install, schema);
+        expect(settings).toMatchObject({ source: '', values: Object.fromEntries(builtIn) });
+        expect('warnings' in settings && settings.warnings).toHaveLength(1);
+        expect('warnings' in settings && settings.warnings[0]).toMatch(
+            /; using the built-in settings$/,
+        );
+    });
+});
+
+describe('takeSettingsOption', () => {
+    it("takes out --settings and its file, leaving the renderer's arguments", () => {
+        expect(takeSettingsOption(['in.mid', '--settings', 'bright.toml', '-o', 'x.wav'])).toEqual({
+            rest: ['in.mid', '-o', 'x.wav'],
+            file: 'bright.toml',
+        });
+        expect(takeSettingsOption(['in.mid'])).toEqual({ rest: ['in.mid'], file: undefined });
+        expect(takeSettingsOption(['in.mid', '--settings'])).toEqual({
+            error: '--settings needs a file name',
+        });
+        expect(takeSettingsOption(['--settings', 'a.toml', '--settings', 'b.toml'])).toEqual({
+            error: '--settings can only be given once',
+        });
     });
 });

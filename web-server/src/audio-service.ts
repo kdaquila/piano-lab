@@ -4,7 +4,7 @@
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import type { ServiceState } from '@piano-lab/web-api';
+import type { ServiceState, SettingValues } from '@piano-lab/web-api';
 import { join } from 'node:path';
 import {
     LineSplitter,
@@ -24,9 +24,12 @@ import {
 export interface Timings {
     /** A request waiting for its reply. */
     replyTimeoutMs: number;
-    /** The audio service reporting it's ready, after each start; if it doesn't, it's restarted. */
+    /**
+     * The audio service being ready after each start: reporting `ready`, then opening its devices
+     * for `settings.init`. If it isn't, it's restarted.
+     */
     readyTimeoutMs: number;
-    /** Stopping once its input ends (it saves its settings first), before it's ended by force. */
+    /** Stopping once its input ends, before it's ended by force. */
     stopTimeoutMs: number;
     /** The pause before the first restart; it doubles with each quick stop. */
     firstRestartDelayMs: number;
@@ -134,6 +137,12 @@ export interface AudioServiceOptions {
     log: Log;
     /** Called with every event but `ready`, in order. */
     onEvent: (event: ServiceEvent) => void;
+    /**
+     * The settings it starts with, asked for at each start (the settings layer's current ones),
+     * and sent as `settings.init` once it reports `ready`. Only once it has taken them is it
+     * running.
+     */
+    settings: () => SettingValues;
     /** Called each time the audio service is ready for requests, with its version. */
     onReady?: (version: string) => void;
     /** Called whenever `state` changes. */
@@ -149,7 +158,8 @@ interface Pending {
     method: RequestMethod;
     resolve: (result: unknown) => void;
     reject: (error: AudioServiceError) => void;
-    timer: NodeJS.Timeout;
+    /** Fails it if no reply comes in time; none for `settings.init` (see `readyTimeoutMs`). */
+    timer: NodeJS.Timeout | undefined;
 }
 
 /** Waiting for the next `ready`. */
@@ -227,14 +237,33 @@ export class AudioService {
                     : "the audio service isn't running right now";
             return Promise.reject(new AudioServiceError('unavailable', message));
         }
+        return this.#send(child, method, params, this.#timings.replyTimeoutMs);
+    }
+
+    /**
+     * Sends a request to `child`, whatever the state, and resolves with its result. Waits at most
+     * `timeoutMs` for the reply; with none, until the reply comes or the audio service stops.
+     */
+    #send<M extends RequestMethod>(
+        child: ChildProcessWithoutNullStreams,
+        method: M,
+        params: RequestParams<M>,
+        timeoutMs: number | undefined,
+    ): Promise<RequestResult<M>> {
         const id = this.#nextId++;
         return new Promise<RequestResult<M>>((resolve, reject) => {
-            const timer = setTimeout(() => {
-                this.#pending.delete(id);
-                reject(
-                    new AudioServiceError('timeout', `the audio service didn't answer ${method}`),
-                );
-            }, this.#timings.replyTimeoutMs);
+            const timer =
+                timeoutMs === undefined
+                    ? undefined
+                    : setTimeout(() => {
+                          this.#pending.delete(id);
+                          reject(
+                              new AudioServiceError(
+                                  'timeout',
+                                  `the audio service didn't answer ${method}`,
+                              ),
+                          );
+                      }, timeoutMs);
             this.#pending.set(id, {
                 method,
                 resolve: (result) => resolve(result as RequestResult<M>),
@@ -268,7 +297,7 @@ export class AudioService {
     }
 
     /**
-     * Stops the audio service: ends its input, so it saves its settings and exits, and kills it
+     * Stops the audio service: ends its input, so it closes its devices and exits, and kills it
      * if it hasn't within `stopTimeoutMs`. It isn't restarted.
      */
     async stop(): Promise<void> {
@@ -415,15 +444,39 @@ export class AudioService {
         return pending;
     }
 
-    /** The audio service is ready for requests. */
+    /**
+     * The audio service reported `ready`: gives it its settings (`settings.init`), which opens its
+     * devices, and once it has taken them, it's ready for requests. If it refuses them, it's ended
+     * (and so restarted); if it takes too long, `readyTimeoutMs` ends it.
+     */
     #onReady(version: string): void {
-        clearTimeout(this.#readyTimer);
-        this.#setState('running');
-        this.#options.log.info(`the audio service ${version} is ready`);
-        for (const waiter of this.#readyWaiters.splice(0)) {
-            waiter.resolve();
+        const child = this.#child;
+        if (child === undefined) {
+            return;
         }
-        this.#options.onReady?.(version);
+        const { log } = this.#options;
+        this.#send(child, 'settings.init', this.#options.settings(), undefined).then(
+            () => {
+                if (this.#child !== child) {
+                    return; // it stopped meanwhile
+                }
+                clearTimeout(this.#readyTimer);
+                this.#setState('running');
+                log.info(`the audio service ${version} is ready`);
+                for (const waiter of this.#readyWaiters.splice(0)) {
+                    waiter.resolve();
+                }
+                this.#options.onReady?.(version);
+            },
+            (error: unknown) => {
+                if (this.#child !== child || this.#stopping) {
+                    return; // it stopped meanwhile, and that's reported already
+                }
+                const message = error instanceof Error ? error.message : String(error);
+                log.error(`the audio service refused its settings (${message}); ending it`);
+                child.kill();
+            },
+        );
     }
 
     /** Fails every waiting request and `ready` waiter with `message`. */

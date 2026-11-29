@@ -5,8 +5,8 @@ add_library(pianolab_render src/render.cpp)
 add_library(pianolab::render ALIAS pianolab_render)
 target_include_directories(pianolab_render PUBLIC include)
 target_link_libraries(pianolab_render
-    PUBLIC pianolab::engine_core
-    PRIVATE pianolab::models pianolab::music_io pianolab::settings
+    PUBLIC pianolab::engine_core pianolab::settings
+    PRIVATE pianolab::models pianolab::music_io
 )
 pianolab_set_warnings(pianolab_render)
 

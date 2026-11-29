@@ -1,8 +1,12 @@
 // Property-based fuzz tests for everything the web server parses (docs/security.md, T16 and the
 // "Fuzz tests" section): HTTP requests, WebSocket commands, and lines from the audio service.
 // fast-check generates arbitrary and near-miss input; each property says what must hold for all
-// of it: no crash and no 500, and nothing reaches the audio service that its schema didn't allow.
+// of it: no crash and no 500, and nothing reaches the audio service that its schema didn't allow
+// (the web API's for the shape, and the settings schema for names, kinds and ranges).
 
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as fc from 'fast-check';
 import type { FastifyInstance } from 'fastify';
 import { Value } from 'typebox/value';
@@ -21,6 +25,22 @@ import {
 import { LineSplitter, readMessage } from '../src/pipe.ts';
 import { LiveHub } from '../src/live.ts';
 import { buildServer, type Audio } from '../src/server.ts';
+import { withChanges } from '../src/settings/changes.ts';
+import { builtInValues, parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
+import { SettingsStore } from '../src/settings/store.ts';
+
+/** The audio service's settings schema, as `piano-lab-audio schema` prints it. */
+const schema = parseSchema(
+    readFileSync(join(import.meta.dirname, 'fixtures', 'settings-schema.json'), 'utf8'),
+) as SettingsSchema;
+
+/** Whether the settings schema accepts `changes`, as the settings layer checks them. */
+function schemaAccepts(changes: unknown): boolean {
+    return (
+        Value.Check(SettingValues, changes) &&
+        'values' in withChanges(builtInValues(schema), changes, schema)
+    );
+}
 
 /** What the stand-in audio service was asked to do. */
 interface Call {
@@ -46,10 +66,19 @@ const audio = {
 
 const log = { info: () => {}, warn: () => {}, error: () => {} };
 let app: FastifyInstance;
+/** A folder for the settings file, which these tests never save (the stand-in changes nothing). */
+const settingsFolder = mkdtempSync(join(tmpdir(), 'piano-lab-fuzz-'));
 
 beforeAll(async () => {
+    const settings = await SettingsStore.open({
+        file: join(settingsFolder, 'settings.toml'),
+        schema,
+        log,
+        apply: (changes) => audio.request('settings.set', changes),
+    });
     app = await buildServer({
         audio,
+        settings,
         hub: new LiveHub(),
         log,
         version: '9.9.9',
@@ -61,6 +90,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await app.close();
+    rmSync(settingsFolder, { recursive: true, force: true });
 });
 
 // --- Generators -----------------------------------------------------------------------------------
@@ -160,7 +190,7 @@ describe('HTTP requests', () => {
         );
     });
 
-    it('pass only valid settings to the audio service', async () => {
+    it('pass only settings the schema accepts to the audio service', async () => {
         await fc.assert(
             fc.asyncProperty(body, async (payload) => {
                 calls.length = 0;
@@ -172,7 +202,7 @@ describe('HTTP requests', () => {
                 });
                 for (const call of calls) {
                     expect(call.method).toBe('settings.set');
-                    expect(Value.Check(SettingValues, call.params)).toBe(true);
+                    expect(schemaAccepts(call.params)).toBe(true);
                 }
             }),
             { numRuns: 500 },
@@ -271,7 +301,10 @@ describe('WebSocket commands', () => {
                     async (text) => {
                         calls.length = 0;
                         const parsed = parseJson(text);
-                        const valid = Value.Check(Command, parsed);
+                        // A setting change must also pass the settings schema.
+                        const valid =
+                            Value.Check(Command, parsed) &&
+                            (parsed.type !== 'settings.set' || schemaAccepts(parsed.values));
                         const received = await exchange(socket, text);
                         expect(received.every((event) => Value.Check(Event, event))).toBe(true);
                         expect({

@@ -52,10 +52,6 @@ TEST_CASE("requests keep their id, and methods without parameters need none") {
     CHECK(status.id == 7);
     CHECK(std::holds_alternative<pipe::GetStatus>(status.command));
 
-    CHECK(std::holds_alternative<pipe::GetSettings>(
-        read(R"({"jsonrpc":"2.0","id":1,"method":"settings.get","params":{}})").command));
-    CHECK(std::holds_alternative<pipe::GetSchema>(
-        read(R"({"jsonrpc":"2.0","id":2,"method":"settings.schema"})").command));
     CHECK(std::holds_alternative<pipe::ListDevices>(
         read(R"({"jsonrpc":"2.0","id":3,"method":"devices.list"})").command));
     CHECK(std::holds_alternative<pipe::StartRecording>(
@@ -75,6 +71,34 @@ TEST_CASE("settings.set reads numbers, texts and lists of texts by name") {
     CHECK(std::get<std::string>(set->values.at("audio.type")) == "ASIO");
     CHECK(std::get<std::vector<std::string>>(set->values.at("midi.inputs")) ==
           std::vector<std::string>{"Digital Piano", "Pads"});
+}
+
+TEST_CASE("settings.init reads the settings to start with, and none is the built-ins") {
+    const auto request =
+        read(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":{"tuning.a4Hz":442}})");
+    const auto* init = std::get_if<pipe::InitSettings>(&request.command);
+    REQUIRE(init != nullptr);
+    CHECK(std::get<double>(init->values.at("tuning.a4Hz")) == 442.0);
+
+    const auto none = read(R"({"jsonrpc":"2.0","id":2,"method":"settings.init"})");
+    REQUIRE(std::holds_alternative<pipe::InitSettings>(none.command));
+    CHECK(std::get<pipe::InitSettings>(none.command).values.empty());
+}
+
+TEST_CASE("the settings for a render are read, all three parts required") {
+    const auto settings = pipe::readRenderSettings(
+        R"({"source":"D:/piano-lab/settings.toml","values":{"sine.gain":0.5},)"
+        R"("warnings":["settings.toml:2: unknown setting 'sine.gian'; ignored"]})"
+        "\n");
+    REQUIRE(settings);
+    CHECK(settings->source == "D:/piano-lab/settings.toml");
+    CHECK(std::get<double>(settings->values.at("sine.gain")) == 0.5);
+    CHECK(settings->warnings ==
+          std::vector<std::string>{"settings.toml:2: unknown setting 'sine.gian'; ignored"});
+
+    CHECK_FALSE(pipe::readRenderSettings(R"({"source":"","values":{}})"));
+    CHECK_FALSE(pipe::readRenderSettings(R"({"source":"","values":{},"warnings":[],"x":1})"));
+    CHECK_FALSE(pipe::readRenderSettings("not json"));
 }
 
 TEST_CASE("text that isn't JSON is a parse error") {
@@ -152,7 +176,8 @@ TEST_CASE("replies are JSON-RPC 2.0 results and errors") {
 }
 
 TEST_CASE("the settings schema leaves out what a setting doesn't have") {
-    const std::vector<pipe::SettingInfo> schema{
+    pipe::SettingsSchema schema;
+    schema.settings = {
         {.name = "sine.gain",
          .kind = "number",
          .min = 0.0,
@@ -172,8 +197,8 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
          .integer = false,
          .restartsDevices = true},
     };
-    CHECK(pipe::resultLine(1, schema) ==
-          R"({"jsonrpc":"2.0","id":1,"result":[)"
+    CHECK(pipe::schemaText(schema) ==
+          R"({"sections":[],"settings":[)"
           R"({"name":"sine.gain","kind":"number","min":0,"max":1,"unit":"",)"
           R"("description":"Peak amplitude","defaultValue":0.25,"integer":false,)"
           R"("restartsDevices":false},)"

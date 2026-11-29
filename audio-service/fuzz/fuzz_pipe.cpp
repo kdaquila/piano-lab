@@ -1,6 +1,7 @@
 // Fuzz target: the service pipe (docs/security.md, T16 and T18). Input is split into lines and
-// read as requests, as the audio service does with its stdin. A `settings.set` the settings accept
-// must survive being saved and read back, since its texts (device names) end up in the file.
+// read as requests, as the audio service does with its stdin. Settings the audio service accepts
+// (`settings.set` or `settings.init`) must be applied exactly as given. Each line is also read as
+// the settings `piano-lab render` sends a render, which must never crash either.
 
 #include "fuzz_support.hpp"
 
@@ -9,24 +10,25 @@
 #include <pianolab/settings/settings.hpp>
 
 #include <cstddef>
-#include <string>
 #include <utility>
 #include <variant>
 
 namespace {
 
-/// Applies a `settings.set` to the built-in settings and checks the result saves and reads back.
-void checkSaved(const pianolab::pipe::SetSettings& set) {
+/// Applies `values` to the built-in settings and checks that, if accepted, each setting now holds
+/// exactly the value given.
+void checkApplied(const pianolab::pipe::SettingValues& values) {
     using namespace pianolab;
-    const auto changed = settings::withChanges(settings::Settings{}, set.values);
+    const auto changed = settings::withChanges(settings::Settings{}, values);
     if (!changed) {
         return;
     }
-    const std::string written = settings::settingsText(*changed);
-    const auto again = settings::parseSettings(written, "fuzz (saved)");
-    fuzzing::check(again.has_value(), "saved settings can be read");
-    fuzzing::check(settings::valuesOf(again->settings) == settings::valuesOf(*changed),
-                   "saved settings read as the same settings");
+    const auto now = settings::valuesOf(*changed);
+    for (const auto& [name, value] : values) {
+        const auto found = now.find(name);
+        fuzzing::check(found != now.end() && found->second == value,
+                       "accepted settings hold the values given");
+    }
 }
 
 } // namespace
@@ -44,12 +46,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     }
     for (const auto& line : lines) {
         fuzzing::check(line.size() <= pipe::maxLineBytes + 1, "lines are cut at the limit");
+        const auto renderSettings = pipe::readRenderSettings(line);
+        fuzzing::check(renderSettings || !renderSettings.error().empty(), "a refusal says why");
         const auto request = pipe::readRequest(line);
         if (!request) {
             continue;
         }
         if (const auto* set = std::get_if<pipe::SetSettings>(&request->command)) {
-            checkSaved(*set);
+            checkApplied(set->values);
+        } else if (const auto* init = std::get_if<pipe::InitSettings>(&request->command)) {
+            checkApplied(init->values);
         }
     }
     return 0;

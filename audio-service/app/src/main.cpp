@@ -19,9 +19,11 @@
 #include <cstddef>
 #include <cstdio>
 #include <exception>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,17 +41,19 @@ The audio service of piano-lab, a physically modelled piano. piano-lab's web ser
 running it yourself is for development and debugging.
 
 commands:
-  run             run the piano until Ctrl+C or until its input ends: plays the audio output
-                  from the MIDI inputs chosen in settings.toml (by default, the default output
-                  from every input), and takes service pipe commands (JSON-RPC 2.0, one per
-                  line) on stdin, answering and reporting on stdout
-  render <input> [-o <output.wav>] [--sample-rate <hz>] [--settings <file>]
-                  render a MIDI or MusicXML file to a WAV file, with no audio device
+  run             run the piano until Ctrl+C or until its input ends: takes service pipe
+                  commands (JSON-RPC 2.0, one per line) on stdin, answering and reporting on
+                  stdout. The first must be settings.init, with the settings to start with
+                  (e.g. {"jsonrpc":"2.0","id":1,"method":"settings.init","params":{}} for the
+                  built-in ones); then it opens the devices and plays from the MIDI inputs
+  render <input> [-o <output.wav>] [--sample-rate <hz>] [--settings-stdin]
+                  render a MIDI or MusicXML file to a WAV file, with no audio device; with
+                  --settings-stdin, the settings come as JSON on stdin (as 'piano-lab render'
+                  sends them), and otherwise it uses the built-in settings
   schema          print the settings it takes (its sections of settings.toml), as JSON
 
-Settings live in settings.toml, next to piano-lab-audio; 'run' writes one listing every
-setting if there isn't one, and saves changes made through the pipe. Logs go to the logs
-folder next to it, recordings to the recordings folder.
+It never reads or writes settings.toml: piano-lab's web server does, and passes the settings
+on. Logs go to the logs folder next to piano-lab-audio, recordings to the recordings folder.
 
 Run 'piano-lab-audio render --help' for more on rendering.
 )";
@@ -63,23 +67,32 @@ extern "C" void requestStop(int /*signal*/) {
     stopRequested.store(true);
 }
 
-/// The folder piano-lab is installed in: the one holding the program. Its settings and logs
-/// live here, so it keeps everything it writes in one place.
+/// The folder piano-lab is installed in: the one holding the program. Its logs and recordings
+/// live here (and its settings, which the web server reads), so everything it writes is in one
+/// place.
 std::filesystem::path installFolder() {
     const juce::File program = juce::File::getSpecialLocation(juce::File::currentExecutableFile);
     const std::string text = program.getParentDirectory().getFullPathName().toStdString();
     return {std::u8string(text.begin(), text.end())};
 }
 
-/// The settings file, `settings.toml` in the install folder.
-std::filesystem::path settingsFile() {
-    return installFolder() / std::string(pianolab::settings::fileName);
+/// The settings `piano-lab render` passes on stdin, or why they can't be read.
+std::expected<pianolab::render::GivenSettings, std::string> settingsFromStdin() {
+    const std::string text{std::istreambuf_iterator<char>(std::cin),
+                           std::istreambuf_iterator<char>()};
+    auto read = pianolab::pipe::readRenderSettings(text);
+    if (!read) {
+        return std::unexpected(std::move(read.error()));
+    }
+    return pianolab::render::GivenSettings{.source = std::move(read->source),
+                                           .values = std::move(read->values),
+                                           .warnings = std::move(read->warnings)};
 }
 
 /// `piano-lab-audio render <arguments>`: renders a file and returns the exit code: 0 when a WAV was
 /// written (warnings on stderr), 1 when nothing was written.
 int runRender(std::span<const std::string_view> arguments) {
-    const auto options = pianolab::render::parseArguments(arguments);
+    auto options = pianolab::render::parseArguments(arguments);
     if (!options) {
         std::cerr << "error: " << options.error().message << "\n\n" << pianolab::render::usage;
         return 1;
@@ -89,7 +102,16 @@ int runRender(std::span<const std::string_view> arguments) {
         return 0;
     }
 
-    const auto summary = pianolab::render::renderFile(*options, settingsFile());
+    if (options->settingsFromStdin) {
+        auto given = settingsFromStdin();
+        if (!given) {
+            std::cerr << "error: --settings-stdin: " << given.error() << '\n';
+            return 1;
+        }
+        options->settings = std::move(*given);
+    }
+
+    const auto summary = pianolab::render::renderFile(*options);
     if (!summary) {
         std::cerr << "error: " << summary.error().message << '\n';
         return 1;
@@ -98,10 +120,8 @@ int runRender(std::span<const std::string_view> arguments) {
         std::cerr << "warning: " << warning.message << '\n';
     }
     const std::size_t issues = summary->warnings.size();
-    const std::string settings =
-        summary->settings.empty()
-            ? std::string("the built-in settings")
-            : "settings from " + pianolab::music_io::displayPath(summary->settings);
+    const std::string settings = summary->settings.empty() ? std::string("the built-in settings")
+                                                           : "settings from " + summary->settings;
     std::cout << std::format("wrote {} ({:.2f} s) with {}; {} issue{} reported\n",
                              pianolab::music_io::displayPath(summary->output), summary->seconds,
                              settings, issues, issues == 1 ? "" : "s");
@@ -111,53 +131,6 @@ int runRender(std::span<const std::string_view> arguments) {
 /// Where the audio service's log file goes: `logs/piano-lab-audio.log` in the install folder.
 std::filesystem::path logFile() {
     return installFolder() / "logs" / "piano-lab-audio.log";
-}
-
-/// The settings the audio service starts with, and the settings file's text as read (or written),
-/// for the `.bak` safety net when saving; nothing when the file couldn't be read.
-struct StartingSettings {
-    pianolab::settings::Settings settings;
-    std::optional<std::string> text;
-};
-
-/// The audio service's settings: `file` merged over the built-ins. When there's no `file`, writes
-/// the starter file there and uses the built-ins. Logs every problem; never fails.
-StartingSettings serverSettings(const std::filesystem::path& file,
-                                const pianolab::logging::Log& log) {
-    namespace settings = pianolab::settings;
-    using pianolab::music_io::displayPath;
-    std::error_code error;
-    const bool exists = std::filesystem::exists(file, error);
-    if (error) {
-        // Never write the starter file over a file that might be there.
-        pianolab::logging::error(log, "can't check for {}: {}; using the built-in settings",
-                                 displayPath(file), error.message());
-        return {};
-    }
-    if (!exists) {
-        const auto written = settings::writeStarterSettings(file);
-        if (!written) {
-            pianolab::logging::warning(log, "{}; using the built-in settings",
-                                       written.error().message);
-            return {};
-        }
-        pianolab::logging::info(log, "wrote a settings file listing every setting: {}",
-                                displayPath(file));
-        return {.settings = {}, .text = settings::starterSettings()};
-    }
-    auto loaded = settings::loadSettings(file);
-    if (!loaded) {
-        pianolab::logging::error(log, "{}; using the built-in settings", loaded.error().message);
-        return {};
-    }
-    pianolab::logging::info(log, "settings: {}", displayPath(file));
-    for (const auto& problem : loaded->warnings) {
-        pianolab::logging::warning(log, "{}", problem.message);
-    }
-    for (const auto& problem : loaded->deviceWarnings) {
-        pianolab::logging::warning(log, "{}", problem.message);
-    }
-    return {.settings = std::move(loaded->settings), .text = std::move(loaded->text)};
 }
 
 /// `piano-lab-audio run`: runs the piano until Ctrl+C or until stdin ends. Returns the exit
@@ -181,13 +154,9 @@ int runAudioService() {
 #ifdef SIGBREAK
     std::signal(SIGBREAK, requestStop); // Ctrl+Break, and closing the console window, on Windows
 #endif
-    auto starting = serverSettings(settingsFile(), log);
-    pianolab::live::runService({.settings = std::move(starting.settings),
-                                .settingsFile = settingsFile(),
-                                .settingsText = std::move(starting.text),
-                                .recordingsFolder = installFolder() / "recordings",
-                                .version = PIANOLAB_VERSION},
-                               log, stopRequested);
+    pianolab::live::runService(
+        {.recordingsFolder = installFolder() / "recordings", .version = PIANOLAB_VERSION}, log,
+        stopRequested);
     return 0;
 }
 

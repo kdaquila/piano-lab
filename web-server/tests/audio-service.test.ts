@@ -32,6 +32,9 @@ afterEach(async () => {
     await Promise.all(started.splice(0).map((service) => service.stop()));
 });
 
+/** The settings the stand-ins start with; a test may change them between starts. */
+let startingSettings: Record<string, number> = { 'tuning.a4Hz': 442 };
+
 /** An `AudioService` running the stand-in in `mode`, with what it logs and every event. */
 function fake(mode: string, overrides: Partial<Timings> = {}, maxQueuedBytes?: number) {
     const log = memoryLog();
@@ -43,6 +46,7 @@ function fake(mode: string, overrides: Partial<Timings> = {}, maxQueuedBytes?: n
             args: [join(import.meta.dirname, 'fake-audio-service.ts'), mode],
         },
         log,
+        settings: () => startingSettings,
         onEvent: (event) => events.push(event),
         onReady: (version) => versions.push(version),
         timings: { ...quick, ...overrides },
@@ -81,6 +85,40 @@ describe('AudioService', () => {
             event: 'keys',
             params: { keys: [60] },
         });
+    });
+
+    it('gives it its settings at each start, and is running only once it has taken them', async () => {
+        startingSettings = { 'tuning.a4Hz': 442 };
+        const { service, events } = fake('crash');
+        const states: string[] = [];
+        const ready = service.start();
+        expect(service.state).toBe('starting');
+        // The state as start() resolves (it crashes soon after, so not later).
+        await ready.then(() => states.push(service.state));
+        const startedWith = () =>
+            events.flatMap((e) => (e.event === 'settings' ? [e.params.values['tuning.a4Hz']] : []));
+        // Its `settings` event follows the reply, maybe a moment later.
+        await until(() => startedWith().length > 0);
+        expect(startedWith()[0]).toBe(442);
+        // The next start (after the crash) asks for the settings again.
+        startingSettings = { 'tuning.a4Hz': 415 };
+        await until(() => startedWith().includes(415));
+        expect(states).toEqual(['running']);
+    });
+
+    it('ends an audio service that refuses its settings, and restarts it', async () => {
+        const { service, log } = fake('refuses', { readyTimeoutMs: 5_000 });
+        // It fails as soon as the refused audio service is ended, before the test awaits it.
+        const ready = service.start();
+        ready.catch(() => {});
+        await until(() => log.lines.some((line) => line.includes('refused its settings')));
+        expect(service.state).not.toBe('running');
+        expect(log.lines.find((line) => line.includes('refused its settings'))).toBe(
+            'error: the audio service refused its settings (sine.gain: 7 is outside 0-1); ending it',
+        );
+        await until(() => log.lines.some((line) => line.includes('stopped unexpectedly')));
+        await service.stop();
+        await expect(ready).rejects.toBeInstanceOf(AudioServiceError);
     });
 
     it('rejects a request the audio service refuses, with its message', async () => {
@@ -169,6 +207,7 @@ describe('AudioService', () => {
         const service = new AudioService({
             command: { file: join(import.meta.dirname, 'no-such-program.exe'), args: [] },
             log,
+            settings: () => ({}),
             onEvent: () => {},
             timings: { ...quick, readyTimeoutMs: 300 },
         });
