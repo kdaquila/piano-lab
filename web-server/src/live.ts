@@ -96,10 +96,13 @@ export class LiveHub {
         this.broadcast(line);
     }
 
-    /** Every setting's value, read from the audio service (e.g. when it's ready). */
+    /**
+     * Settings' new values, from the part that owns them (the audio service's, or the web
+     * server's own): kept over the others, and every setting's value sent to every client.
+     */
     setSettings(values: SettingValues): void {
-        this.#settings = values;
-        this.broadcast({ type: 'settings', values });
+        this.#settings = { ...this.#settings, ...values };
+        this.broadcast({ type: 'settings', values: this.#settings });
     }
 
     /** An event from the audio service: passed on to every client, and remembered. */

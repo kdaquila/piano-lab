@@ -17,8 +17,9 @@ import {
     valuesIn,
     type SettingsSchema,
 } from './settings/schema.ts';
-import { serverSchema, serverSections } from './settings/server-schema.ts';
-import { SettingsStore } from './settings/store.ts';
+import { serverSchema, serverSections, type Listen } from './settings/server-schema.ts';
+import { SettingsRefused, SettingsStore } from './settings/store.ts';
+import { NetworkListener, ownAddresses } from './network.ts';
 import { openBrowser, webUiFolder } from './web-ui.ts';
 
 /** piano-lab's version: the web server package's. */
@@ -26,6 +27,14 @@ function version(): string {
     const file = join(import.meta.dirname, '..', 'package.json');
     const manifest = JSON.parse(readFileSync(file, 'utf8')) as { version: string };
     return manifest.version;
+}
+
+/** Where devices on the network reach piano-lab on `port`: this computer's IPv4 addresses, for people. */
+function networkUrls(port: number): string {
+    const addresses = [...ownAddresses()].filter((address) => !address.startsWith('['));
+    return addresses.length > 0
+        ? addresses.map((address) => `http://${address}:${port}`).join(' or ')
+        : `port ${port} (this computer has no network address right now)`;
 }
 
 /** How `runWebServer` runs; the defaults are piano-lab's own. */
@@ -89,12 +98,16 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         apply: async (changes) => {
             const forAudio = valuesIn(changes, audioSections);
             const forServer = valuesIn(changes, serverSections);
-            return {
-                ...(Object.keys(forAudio).length > 0
+            const applied =
+                Object.keys(forAudio).length > 0
                     ? await audio.request('settings.set', forAudio)
-                    : {}),
-                ...forServer,
-            };
+                    : {};
+            const listen = forServer['server.listen'];
+            if (listen !== undefined) {
+                await switchNetwork(listen as Listen);
+                hub.setSettings(forServer);
+            }
+            return { ...applied, ...forServer };
         },
     });
     hub.setSettings(settings.values());
@@ -116,12 +129,29 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         onReady: (_version, started) => settings.record(started),
     });
 
+    /** Turns network mode on or off, logging it; refuses the change, saying why, if it can't. */
+    const switchNetwork = async (listen: Listen): Promise<void> => {
+        try {
+            await network.set(listen);
+        } catch (error) {
+            throw new SettingsRefused(
+                `couldn't listen on the network on port ${port}: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        }
+        log.info(
+            listen === 'network'
+                ? `network mode is on: devices on the network can pair at ${networkUrls(port)}`
+                : 'network mode is off: only this computer can reach piano-lab',
+        );
+    };
+
     let stopping: Promise<void> | undefined;
     const stop = () => {
         stopping ??= (async () => {
             log.info('piano-lab is stopping');
             await audio.stop();
             await settings.flush();
+            await network.set('local');
             await app.close();
             log.info('piano-lab has stopped');
         })();
@@ -136,7 +166,9 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         version: version(),
         onStop: () => void stop(),
         webUi,
+        ownAddresses: () => (network.listening ? ownAddresses() : new Set()),
     });
+    const network = new NetworkListener(app, port);
     try {
         await app.listen({ host: 'localhost', port });
     } catch (error) {
@@ -150,6 +182,17 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
     }
     const url = `http://localhost:${port}`;
     log.info(`piano-lab ${version()} is listening on ${url}`);
+    if (settings.values()['server.listen'] === 'network') {
+        // As the audio service does with a setting it can't use: piano-lab runs without it, and
+        // the settings record what it really runs with.
+        await switchNetwork('network').catch((error: unknown) => {
+            shared.error(
+                `${error instanceof Error ? error.message : String(error)}; network mode is off`,
+            );
+            settings.record({ 'server.listen': 'local' });
+            hub.setSettings({ 'server.listen': 'local' });
+        });
+    }
     if (browser && 'folder' in webUi) {
         openBrowser(url, (problem) => log.warn(problem));
     }

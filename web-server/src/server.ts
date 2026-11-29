@@ -31,6 +31,7 @@ import {
     type NotifyResult,
 } from './audio-service.ts';
 import { publicState, send, type Client, type LiveHub } from './live.ts';
+import { isLoopback } from './network.ts';
 import { SettingsRefused, type SettingsStore } from './settings/store.ts';
 
 /** What the server needs of the audio service (`AudioService` fits). */
@@ -51,6 +52,11 @@ export interface ServerOptions {
     onStop: () => void;
     /** The built web UI's folder, served at `/`; or why there's none, answered at `/`. */
     webUi: { folder: string } | { problem: string };
+    /**
+     * The addresses requests may be addressed to besides localhost: this computer's own, while
+     * network mode is on; none otherwise (and by default).
+     */
+    ownAddresses?: () => ReadonlySet<string>;
 }
 
 /**
@@ -80,28 +86,44 @@ export const replyHeaders: Readonly<Record<string, string>> = {
 /** The host names a request may be addressed to: this computer only (see `allowedHost`). */
 const localHostNames = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** Whether `hostname` (as a URL gives it) is this computer: localhost, or one of `own` addresses. */
+function isThisComputer(hostname: string, own: ReadonlySet<string>): boolean {
+    return localHostNames.has(hostname) || own.has(hostname);
+}
+
 /**
- * True when a `Host` header names this computer. Anything else may be DNS rebinding: a website
- * whose name the browser was tricked into resolving to this computer.
+ * True when a `Host` header names this computer: localhost, or (in network mode) one of its own
+ * addresses, `own`, but never a name. Anything else may be DNS rebinding: a website whose name
+ * the browser was tricked into resolving to this computer.
  */
-export function allowedHost(host: string | undefined): boolean {
+export function allowedHost(
+    host: string | undefined,
+    own: ReadonlySet<string> = noAddresses,
+): boolean {
     if (host === undefined) {
         return false;
     }
     try {
         const url = new URL(`http://${host}`);
-        return localHostNames.has(url.hostname) && url.pathname === '/' && url.username === '';
+        return isThisComputer(url.hostname, own) && url.pathname === '/' && url.username === '';
     } catch {
         return false;
     }
 }
 
+/** No addresses besides localhost: network mode is off. */
+const noAddresses: ReadonlySet<string> = new Set();
+
 /**
- * True when an `Origin` header is one of piano-lab's own pages on `port`, or there's none (a
- * script or `curl`, not a browser page). Browsers send it on every cross-site `POST` and
- * WebSocket handshake, so other websites are refused.
+ * True when an `Origin` header is one of piano-lab's own pages on `port` (at any address `Host`
+ * may name, `own` included), or there's none (a script or `curl`, not a browser page). Browsers
+ * send it on every cross-site `POST` and WebSocket handshake, so other websites are refused.
  */
-export function allowedOrigin(origin: string | undefined, port: number): boolean {
+export function allowedOrigin(
+    origin: string | undefined,
+    port: number,
+    own: ReadonlySet<string> = noAddresses,
+): boolean {
     if (origin === undefined) {
         return true;
     }
@@ -109,7 +131,7 @@ export function allowedOrigin(origin: string | undefined, port: number): boolean
         const url = new URL(origin);
         return (
             url.protocol === 'http:' &&
-            localHostNames.has(url.hostname) &&
+            isThisComputer(url.hostname, own) &&
             url.port === String(port) &&
             url.origin === origin
         );
@@ -150,11 +172,24 @@ function fastifyErrorCode(error: FastifyError): ErrorCode {
     }
 }
 
+/**
+ * Whether a request comes from this computer, by its connection's address (never a header):
+ * clients here are trusted without pairing (docs/security.md, T7).
+ */
+export function fromThisComputer(request: FastifyRequest): boolean {
+    // A request injected in tests (Fastify's injectWS) has no socket: it's in-process.
+    const address = request.socket?.remoteAddress;
+    return address === undefined || isLoopback(address);
+}
+
 /** The port a request arrived on. */
 function localPort(request: FastifyRequest): number {
     // Optional: a request injected in tests (Fastify's injectWS) has no socket.
     return request.socket?.localPort ?? 0;
 }
+
+/** The routes that answer devices on the network before they pair: the web UI's files. */
+const openRoutes: ReadonlySet<string> = new Set(['/', '/*']);
 
 /** A checker for WebSocket commands. */
 const commandChecker = Compile(Command);
@@ -200,23 +235,47 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
         for (const [name, value] of Object.entries(replyHeaders)) {
             reply.header(name, value);
         }
-        if (!allowedHost(request.headers.host)) {
+        const own = options.ownAddresses?.() ?? noAddresses;
+        if (!allowedHost(request.headers.host, own)) {
             return reply
                 .code(403)
-                .send(errorReply('forbidden', 'requests must be addressed to localhost'));
+                .send(
+                    errorReply(
+                        'forbidden',
+                        own.size > 0
+                            ? "requests must be addressed to localhost or this computer's own address"
+                            : 'requests must be addressed to localhost',
+                    ),
+                );
         }
         const changes = request.method !== 'GET' && request.method !== 'HEAD';
         const websocket = request.headers.upgrade !== undefined;
-        if ((changes || websocket) && !allowedOrigin(request.headers.origin, localPort(request))) {
+        /** Refuses a WebSocket handshake for good: its socket is closed once answered. */
+        const endHandshake = () => {
             if (websocket) {
-                // A refused handshake never becomes a connection: close its socket once answered.
                 const socket = request.raw.socket;
                 reply.raw.once('finish', () => socket.end());
             }
+        };
+        if (
+            (changes || websocket) &&
+            !allowedOrigin(request.headers.origin, localPort(request), own)
+        ) {
+            endHandshake();
             return reply
                 .code(403)
                 .header('connection', 'close')
                 .send(errorReply('forbidden', 'requests from other websites are refused'));
+        }
+        // Devices on the network see only the web UI's files until they pair (T10).
+        // By the route matched, not the URL as sent, so no spelling of a path gets past it.
+        if (!fromThisComputer(request) && !openRoutes.has(request.routeOptions.url ?? '')) {
+            endHandshake();
+            return reply
+                .code(errorStatus['not-paired'])
+                .header('www-authenticate', 'Bearer')
+                .header('connection', websocket ? 'close' : 'keep-alive')
+                .send(errorReply('not-paired', 'pair this device with piano-lab first'));
         }
         return undefined;
     });

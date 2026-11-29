@@ -57,6 +57,8 @@ export type Status = Type.Static<typeof Status>;
 export const ErrorCode = Type.Union([
     /** 400: the request doesn't match the API (its message says where). */
     Type.Literal('invalid-request'),
+    /** 401: from another device on the network, which hasn't paired (or whose token is unknown). */
+    Type.Literal('not-paired'),
     /** 403: refused by the browser protections (Host or Origin). */
     Type.Literal('forbidden'),
     /** 404: no such path (or not with this method). */
@@ -89,6 +91,7 @@ export type ErrorReply = Type.Static<typeof ErrorReply>;
 /** The HTTP status each error code is sent with. */
 export const errorStatus: Record<ErrorCode, number> = {
     'invalid-request': 400,
+    'not-paired': 401,
     forbidden: 403,
     'not-found': 404,
     'too-large': 413,

@@ -2,12 +2,13 @@
 
 piano-lab's web API is how every client talks to the piano, piano-lab's own web UI included. It's public and versioned, and written for other people's frontends, scripts and AI tools. Its schemas live in [`web-api/`](../web-api/src) as TypeBox definitions; this page describes them in prose.
 
-- **Where:** `http://localhost:4440`, while piano-lab runs (`npm start`, or `piano-lab start`). It answers on this computer only. piano-lab's own web UI is served from the same address, at `/`.
+- **Where:** `http://localhost:4440`, while piano-lab runs (`npm start`, or `piano-lab start`). It answers on this computer only, unless network mode is on (`[server] listen = "network"`): then devices on the network reach it at this computer's address too, e.g. `http://192.168.1.23:4440`, once paired. piano-lab's own web UI is served from the same address, at `/`.
 - **Two halves:** JSON over HTTP for everything that waits for its own answer, and one WebSocket for live traffic (notes, live setting changes, and events sent to every client).
 - **Version:** every path starts with `/api/v0`. A breaking change gets a new version, `/api/v1`, and both can be served side by side. v0 may still change while piano-lab is in its first milestones.
 
 ## Ground rules
-- **Requests must be addressed to `localhost`**, `127.0.0.1` or `[::1]` (the `Host` header). Anything else is refused with 403, so a website can't reach piano-lab by pointing its own name at this computer (DNS rebinding).
+- **Requests must be addressed to `localhost`**, `127.0.0.1` or `[::1]` (the `Host` header), or in network mode to one of this computer's own IP addresses, never a name. Anything else is refused with 403, so a website can't reach piano-lab by pointing its own name at this computer (DNS rebinding).
+- **Devices on the network pair first.** Clients on this computer (connecting from `127.0.0.1` or `::1`) never need to. Any other client gets only the web UI's files until it has paired: every API request, the WebSocket included, gets a 401 `not-paired`.
 - **Pages from other websites are refused.** A `POST`, or a WebSocket handshake, whose `Origin` isn't one of piano-lab's own pages gets a 403. Scripts and command-line tools send no `Origin`, and aren't affected.
 - **Bodies are JSON.** A `POST` with a body must send `Content-Type: application/json`; anything else gets a 415. Bodies and WebSocket messages are at most 1 MiB. A `POST` that takes nothing (stop, and starting or stopping a recording) takes no body, or `{}`.
 - **Input is checked before anything runs:** unknown fields, wrong types and oversized values are refused with a message saying where.
@@ -21,6 +22,7 @@ Every failed request answers with the same shape, and an HTTP status that matche
 | `code` | Status | Meaning |
 |---|---|---|
 | `invalid-request` | 400 | The request doesn't match the API; the message says where |
+| `not-paired` | 401 | From a device on the network that hasn't paired |
 | `forbidden` | 403 | Refused by the ground rules above (`Host` or `Origin`) |
 | `not-found` | 404 | No such path, or not with this method |
 | `too-large` | 413 | The body is over 1 MiB |
