@@ -59,6 +59,12 @@ TEST_CASE("the audio callback's work never allocates") {
             live::receiveMidi(*links, 0, off, 2.0);
         }
 
+        // An input that keeps track of its keys, then goes away with keys down.
+        const std::array<std::uint8_t, 3> on60{0x90, 60, 100};
+        live::HeldKeys held{};
+        live::receiveMidi(*links, 1, held, on60, 3.0);
+        live::releaseKeys(*links, 1, held, 3.0);
+
         // The audio thread's side: blocks until the recording queue is full and overflows.
         for (int index = 0; index < 600; ++index) {
             live::processBlock(state, *links, block);

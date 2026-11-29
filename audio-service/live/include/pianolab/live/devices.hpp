@@ -50,4 +50,39 @@ struct MidiChoice {
 [[nodiscard]] MidiChoice chooseMidiInputs(const settings::MidiSettings& settings,
                                           const std::vector<std::string>& available);
 
+/// A MIDI input the system has.
+struct MidiInputInfo {
+    std::string id;   ///< the system's identifier for it, unique even when names are the same
+    std::string name; ///< as the system names it
+    friend bool operator==(const MidiInputInfo&, const MidiInputInfo&) = default;
+};
+
+/// A MIDI input that is open, and the input queue (slot) its notes go to.
+struct OpenMidiInput {
+    MidiInputInfo device;
+    std::size_t slot = 0;
+    friend bool operator==(const OpenMidiInput&, const OpenMidiInput&) = default;
+};
+
+/// How to go from the MIDI inputs open now to the ones that should be.
+struct MidiPlan {
+    std::vector<OpenMidiInput> close; ///< open inputs to stop: gone, or no longer chosen
+    std::vector<OpenMidiInput> open;  ///< inputs to open, each with a free slot
+    /// Chosen inputs left closed because every slot is taken.
+    std::vector<MidiInputInfo> noSlot;
+    std::vector<engine_core::Error> warnings; ///< from `chooseMidiInputs`
+};
+
+/// Plans the MIDI inputs for `settings` (chosen as `chooseMidiInputs` does, by name) out of the
+/// `available` inputs, given those already `open`, with `slotCount` slots numbered from 0.
+///
+/// Inputs are told apart by `id`. An open input that is still chosen stays open in its slot, so
+/// plugging in or unplugging one keyboard never disturbs another. The rest of the open inputs
+/// close, and their slots are free for the inputs that open, which take the lowest free slots in
+/// the order of `available`. Closing comes first: a slot may be closed and reopened in one plan.
+[[nodiscard]] MidiPlan planMidiInputs(const settings::MidiSettings& settings,
+                                      const std::vector<MidiInputInfo>& available,
+                                      const std::vector<OpenMidiInput>& open,
+                                      std::size_t slotCount);
+
 } // namespace pianolab::live

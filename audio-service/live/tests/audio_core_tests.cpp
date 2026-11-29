@@ -424,6 +424,24 @@ TEST_CASE("the keys held down are published as they change") {
     CHECK(live::heldKeys(*links) == live::HeldKeys{0, std::uint64_t{1} << (87U - 64U)});
 }
 
+TEST_CASE("an input that goes away lets go of the keys it held, and only those") {
+    auto links = live::makeAudioLinks(2);
+    auto state = live::makeAudioState(testConfig());
+    live::HeldKeys unplugged{};
+    live::HeldKeys other{};
+    live::receiveMidi(*links, 0, unplugged, noteOnBytes(60, 100), 0.0);
+    live::receiveMidi(*links, 0, unplugged, noteOnBytes(64, 100), 0.1);
+    live::receiveMidi(*links, 0, unplugged, noteOffBytes(64), 0.2);
+    live::receiveMidi(*links, 1, other, noteOnBytes(67, 100), 0.3);
+    static_cast<void>(play(state, *links, 1));
+    CHECK(unplugged == live::HeldKeys{std::uint64_t{1} << 39U, 0}); // C4 only
+
+    live::releaseKeys(*links, 0, unplugged, 1.0);
+    CHECK(unplugged == live::HeldKeys{});
+    static_cast<void>(play(state, *links, 1));
+    CHECK(live::heldKeys(*links) == other); // G4 still held, from the other input
+}
+
 TEST_CASE("the peak is the loudest sample since it was last taken") {
     auto links = live::makeAudioLinks(1);
     auto state = live::makeAudioState(testConfig());

@@ -129,15 +129,35 @@ void receiveNote(AudioLinks& links, std::size_t input, const engine_core::NoteEv
 
 void receiveMidi(AudioLinks& links, std::size_t input, std::span<const std::uint8_t> bytes,
                  double arrivedSeconds) noexcept {
+    HeldKeys unused{};
+    receiveMidi(links, input, unused, bytes, arrivedSeconds);
+}
+
+void receiveMidi(AudioLinks& links, std::size_t input, HeldKeys& held,
+                 std::span<const std::uint8_t> bytes, double arrivedSeconds) noexcept {
     if (input >= links.inputs.size()) {
         return;
     }
     const MidiMeaning meaning = readMidiMessage(bytes);
     if (const auto* event = std::get_if<engine_core::NoteEvent>(&meaning)) {
+        updateHeld(held, *event);
         receiveNote(links, input, *event, arrivedSeconds);
     } else if (std::holds_alternative<UnsupportedPedal>(meaning)) {
         links.pedalMessages.fetch_add(1, std::memory_order_relaxed);
     }
+}
+
+void releaseKeys(AudioLinks& links, std::size_t input, HeldKeys& held,
+                 double arrivedSeconds) noexcept {
+    for (std::size_t key = 0; key < engine_core::keyCount; ++key) {
+        if ((held.at(key / 64) >> (key % 64) & 1U) != 0) {
+            receiveNote(
+                links, input,
+                engine_core::NoteOff{.note = engine_core::lowestNote + static_cast<int>(key)},
+                arrivedSeconds);
+        }
+    }
+    held = {};
 }
 
 AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config) {

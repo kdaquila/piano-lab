@@ -20,6 +20,9 @@
 /// Free of JUCE and devices, so tests drive it block by block exactly as a sound card would.
 namespace pianolab::live {
 
+/// How many MIDI inputs can be open at once. Their queues are made up front, so inputs can come
+/// and go (keyboards plugged in or out) while audio plays; one more queue is for the screen.
+inline constexpr std::size_t maxMidiInputs = 16;
 /// How many events each live input's queue holds: far more than a pianist can play between
 /// two audio blocks.
 inline constexpr std::size_t liveEventQueueCapacity = 1024;
@@ -99,6 +102,17 @@ void timeBlock(AudioLinks& links, std::size_t samples, double sampleRate, double
 /// thread, stamped with `arrivedSeconds`. Pedals are counted; a full queue drops the note and
 /// counts it. Never blocks or allocates. Inputs past the end of `links.inputs` are ignored.
 void receiveMidi(AudioLinks& links, std::size_t input, std::span<const std::uint8_t> bytes,
+                 double arrivedSeconds) noexcept;
+
+/// Like `receiveMidi` above, also keeping `held` (the keys this input holds down) up to date on
+/// the same thread, so they can be let go if the input goes away (`releaseKeys`).
+void receiveMidi(AudioLinks& links, std::size_t input, HeldKeys& held,
+                 std::span<const std::uint8_t> bytes, double arrivedSeconds) noexcept;
+
+/// Lets go of every key in `held` through input `input`, stamped `arrivedSeconds`, and clears
+/// `held`: for an input that has gone (e.g. a keyboard unplugged with keys down). Call on the
+/// input's producer thread, or once its producer has stopped. Never blocks or allocates.
+void releaseKeys(AudioLinks& links, std::size_t input, HeldKeys& held,
                  double arrivedSeconds) noexcept;
 
 /// On input `input`'s producer thread: passes `event` on to the audio thread, stamped with

@@ -1,4 +1,5 @@
 #include <pianolab/engine_core/error.hpp>
+#include <pianolab/live/audio_core.hpp>
 #include <pianolab/live/devices.hpp>
 #include <pianolab/settings/settings.hpp>
 
@@ -156,4 +157,82 @@ TEST_CASE("a listed MIDI input that isn't there is reported") {
     CHECK(nothingPlugged.inputs.empty());
     CHECK(messages(nothingPlugged.warnings) ==
           std::vector<std::string>{"midi.inputs: \"Organ\" isn't connected (inputs: none)"});
+}
+
+namespace {
+
+/// A MIDI input with identifier `id` and name `name`.
+live::MidiInputInfo input(std::string id, std::string name) {
+    return {.id = std::move(id), .name = std::move(name)};
+}
+
+} // namespace
+
+TEST_CASE("at start, every chosen MIDI input opens in the lowest free slots") {
+    const auto plan = live::planMidiInputs({}, {input("1", "Digital Piano"), input("2", "Pads")},
+                                           {}, live::maxMidiInputs);
+    CHECK(plan.close.empty());
+    CHECK(plan.open ==
+          std::vector<live::OpenMidiInput>{{.device = input("1", "Digital Piano"), .slot = 0},
+                                           {.device = input("2", "Pads"), .slot = 1}});
+    CHECK(plan.noSlot.empty());
+    CHECK(plan.warnings.empty());
+}
+
+TEST_CASE("a MIDI input plugged in opens without disturbing those already open") {
+    const std::vector<live::OpenMidiInput> open{{.device = input("1", "Digital Piano"), .slot = 0},
+                                                {.device = input("2", "Pads"), .slot = 1}};
+    // Pads was unplugged, freeing slot 1, and an organ plugged in: it takes the free slot.
+    const auto replaced = live::planMidiInputs(
+        {}, {input("1", "Digital Piano"), input("3", "Organ")}, open, live::maxMidiInputs);
+    CHECK(replaced.close ==
+          std::vector<live::OpenMidiInput>{{.device = input("2", "Pads"), .slot = 1}});
+    CHECK(replaced.open ==
+          std::vector<live::OpenMidiInput>{{.device = input("3", "Organ"), .slot = 1}});
+
+    // Nothing changed: nothing to do.
+    const auto same = live::planMidiInputs({}, {input("1", "Digital Piano"), input("2", "Pads")},
+                                           open, live::maxMidiInputs);
+    CHECK(same.close.empty());
+    CHECK(same.open.empty());
+}
+
+TEST_CASE("a MIDI input that isn't listed shows up but stays closed") {
+    const settings::MidiSettings piano{.inputs = {"Digital Piano"}};
+    const std::vector<live::OpenMidiInput> open{{.device = input("1", "Digital Piano"), .slot = 0}};
+    const auto plan = live::planMidiInputs(piano, {input("1", "Digital Piano"), input("2", "Pads")},
+                                           open, live::maxMidiInputs);
+    CHECK(plan.close.empty());
+    CHECK(plan.open.empty());
+
+    // Unplugging the listed one opens every input, as at start, so the other keyboard plays.
+    const auto unplugged =
+        live::planMidiInputs(piano, {input("2", "Pads")}, open, live::maxMidiInputs);
+    CHECK(unplugged.close == open);
+    CHECK(unplugged.open ==
+          std::vector<live::OpenMidiInput>{{.device = input("2", "Pads"), .slot = 0}});
+    CHECK(unplugged.warnings.size() == 2);
+
+    // Plugging it back in closes the other again.
+    const std::vector<live::OpenMidiInput> padsOpen{{.device = input("2", "Pads"), .slot = 0}};
+    const auto back = live::planMidiInputs(piano, {input("1", "Digital Piano"), input("2", "Pads")},
+                                           padsOpen, live::maxMidiInputs);
+    CHECK(back.close == padsOpen);
+    CHECK(back.open ==
+          std::vector<live::OpenMidiInput>{{.device = input("1", "Digital Piano"), .slot = 0}});
+}
+
+TEST_CASE("MIDI inputs with the same name are told apart by identifier") {
+    const std::vector<live::OpenMidiInput> open{{.device = input("a", "USB MIDI"), .slot = 0}};
+    const auto plan = live::planMidiInputs({}, {input("b", "USB MIDI")}, open, live::maxMidiInputs);
+    CHECK(plan.close == open);
+    CHECK(plan.open ==
+          std::vector<live::OpenMidiInput>{{.device = input("b", "USB MIDI"), .slot = 0}});
+}
+
+TEST_CASE("MIDI inputs past the last slot are left closed and reported") {
+    const auto plan = live::planMidiInputs(
+        {}, {input("1", "Digital Piano"), input("2", "Pads"), input("3", "Organ")}, {}, 2);
+    CHECK(plan.open.size() == 2);
+    CHECK(plan.noSlot == std::vector<live::MidiInputInfo>{input("3", "Organ")});
 }

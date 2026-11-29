@@ -156,6 +156,9 @@ export class Live {
             case 'settings':
                 store.setSettings(value.values);
                 return;
+            case 'devices':
+                store.setDevices(value.devices);
+                return;
             case 'keys':
                 store.setHeldKeys(value.keys);
                 return;
