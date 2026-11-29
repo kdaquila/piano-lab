@@ -25,10 +25,17 @@ import {
 } from '@piano-lab/web-api';
 import { LineSplitter, readMessage } from '../src/pipe.ts';
 import { LiveHub } from '../src/live.ts';
+import { Pairing } from '../src/pairing.ts';
 import { buildServer, type Audio } from '../src/server.ts';
 import { withChanges } from '../src/settings/changes.ts';
 import { parseSettings } from '../src/settings/reading.ts';
-import { builtInValues, parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
+import {
+    builtInValues,
+    combineSchemas,
+    parseSchema,
+    type SettingsSchema,
+} from '../src/settings/schema.ts';
+import { serverSchema } from '../src/settings/server-schema.ts';
 import { SettingsStore } from '../src/settings/store.ts';
 import { settingsText, starterSettings } from '../src/settings/writing.ts';
 
@@ -69,6 +76,7 @@ const audio = {
 
 const log = { info: () => {}, warn: () => {}, error: () => {} };
 let app: FastifyInstance;
+let pairing: Pairing;
 /** A folder for the settings file, which these tests never save (the stand-in changes nothing). */
 const settingsFolder = mkdtempSync(join(tmpdir(), 'piano-lab-fuzz-'));
 
@@ -79,10 +87,12 @@ beforeAll(async () => {
         log,
         apply: (changes) => audio.request('settings.set', changes),
     });
+    pairing = await Pairing.open({ log });
     app = await buildServer({
         audio,
         settings,
         hub: new LiveHub(),
+        pairing,
         log,
         version: '9.9.9',
         onStop: () => {},
@@ -141,9 +151,45 @@ const command = fc.oneof(
     fc.jsonValue({ maxDepth: 3 }),
 );
 
+/** Pairing codes: well-formed, near misses, and anything. */
+const pairingCode = fc.oneof(
+    fc.stringMatching(/^[0-9]{8}$/),
+    fc.stringMatching(/^[0-9]{6,10}$/),
+    fc.string({ maxLength: 12 }),
+);
+
+/** Pairing and unpairing bodies: mostly well-formed, some not. */
+const pairingBody = fc.oneof(
+    fc.record(
+        {
+            code: pairingCode,
+            name: fc.oneof(fc.string({ maxLength: 80 }), fc.constant('Chrome on Android')),
+            extra: fc.jsonValue(),
+        },
+        { requiredKeys: [] },
+    ),
+    fc.record({ id: fc.oneof(fc.string({ maxLength: 40 }), fc.base64String()) }),
+);
+
+/** Tokens as sent: well-formed and not, as a cookie, a Bearer header, or something like them. */
+const tokenHeaders = fc.record(
+    {
+        cookie: fc.oneof(
+            fc.base64String({ maxLength: 60 }).map((token) => `piano-lab-token=${token}`),
+            fc.string({ maxLength: 80 }),
+        ),
+        authorization: fc.oneof(
+            fc.base64String({ maxLength: 60 }).map((token) => `Bearer ${token}`),
+            fc.string({ maxLength: 80 }),
+        ),
+    },
+    { requiredKeys: [] },
+);
+
 /** A request body as sent: JSON for a near-valid value, or any text at all. */
 const body = fc.oneof(
     settings.map((value) => JSON.stringify(value)),
+    pairingBody.map((value) => JSON.stringify(value)),
     fc.string({ maxLength: 200 }),
     fc.constant(''),
 );
@@ -209,6 +255,63 @@ describe('HTTP requests', () => {
                 }
             }),
             { numRuns: 500 },
+        );
+    });
+});
+
+// --- From the network -----------------------------------------------------------------------------
+
+describe('requests from devices on the network', () => {
+    /** Where a device on the network sends from. */
+    const device = '192.168.1.50';
+
+    it("get nothing but the web UI's files and pairing until they pair, and reach nothing", async () => {
+        await fc.assert(
+            fc.asyncProperty(
+                fc.constantFrom('GET', 'POST', 'PUT', 'DELETE', 'HEAD'),
+                path,
+                body,
+                tokenHeaders,
+                async (method, url, payload, headers) => {
+                    calls.length = 0;
+                    const sendsBody = method !== 'GET' && method !== 'HEAD' && payload !== '';
+                    const reply = await app.inject({
+                        method: method as 'GET',
+                        url,
+                        remoteAddress: device,
+                        headers: {
+                            ...headers,
+                            ...(sendsBody ? { 'content-type': 'application/json' } : {}),
+                        },
+                        ...(sendsBody ? { payload } : {}),
+                    });
+                    expect(reply.statusCode).not.toBe(500);
+                    // Nothing succeeds: pairing is refused (no code has been shown), the web UI's
+                    // files aren't there in this test, and everything else is 401.
+                    expect(reply.statusCode, `${method} ${url}`).toBeGreaterThanOrEqual(400);
+                    expect(calls).toEqual([]);
+                },
+            ),
+            { numRuns: 500 },
+        );
+    });
+
+    it('pair only with the code shown', async () => {
+        await fc.assert(
+            fc.asyncProperty(pairingCode, fc.boolean(), async (guess, useRight) => {
+                const { code } = pairing.newCode();
+                const sent = useRight ? code : guess;
+                const reply = await app.inject({
+                    method: 'POST',
+                    url: paths.pair,
+                    remoteAddress: device,
+                    payload: { code: sent, name: 'fuzz' },
+                });
+                expect(reply.statusCode).toBe(
+                    sent === code ? 200 : sent.length === 8 && /^[0-9]+$/.test(sent) ? 403 : 400,
+                );
+            }),
+            { numRuns: 300 },
         );
     });
 });
@@ -393,15 +496,19 @@ describe('lines from the audio service', () => {
 
 describe('settings files', () => {
     it('write back what they set: reading the written file gives the same settings, cleanly', () => {
-        const sectionNames = schema.sections.map((section) => section.name);
+        // Every part's settings, as piano-lab reads the file: the web server's, then the audio service's.
+        const everyPart = combineSchemas(serverSchema, schema);
+        const sectionNames = everyPart.sections.map((section) => section.name);
         const keys = [
-            ...schema.settings.map((info) => info.name.slice(info.name.indexOf('.') + 1)),
+            ...everyPart.settings.map((info) => info.name.slice(info.name.indexOf('.') + 1)),
             'sampleRate',
             'nonsense',
         ];
         const text = fc.oneof(
             fc.string({ maxLength: 12 }).map((t) => JSON.stringify(t)),
             fc.string({ maxLength: 12 }).map((t) => `'${t.replaceAll(/['\r\n]/g, '')}'`),
+            // The choices of a setting that has them (server.listen).
+            fc.constantFrom('"local"', '"network"'),
         );
         const value = fc.oneof(
             fc.double().map(String),
@@ -426,7 +533,7 @@ describe('settings files', () => {
             { weight: 1, arbitrary: fc.constantFrom('', '# a comment', '[[audio]]') },
         );
         // The starter file with every setting uncommented: a file that sets everything.
-        const everything = starterSettings(schema).replaceAll('\n# ', '\n');
+        const everything = starterSettings(everyPart).replaceAll('\n# ', '\n');
         const file = fc.oneof(
             { weight: 9, arbitrary: fc.array(line, { maxLength: 12 }).map((l) => l.join('\n')) },
             // ...cut off somewhere, with lines of its own added.
@@ -442,15 +549,15 @@ describe('settings files', () => {
         let read = 0;
         fc.assert(
             fc.property(file, (given) => {
-                const loaded = parseSettings(given, 'fuzz', schema);
+                const loaded = parseSettings(given, 'fuzz', everyPart);
                 if ('error' in loaded) return;
                 read += 1;
-                const written = settingsText(loaded.values, schema);
-                const again = parseSettings(written, 'fuzz (written back)', schema);
+                const written = settingsText(loaded.values, everyPart);
+                const again = parseSettings(written, 'fuzz (written back)', everyPart);
                 expect('error' in again ? again.error : again.problems).toEqual([]);
                 if ('error' in again) return;
                 expect(again.values).toEqual(loaded.values);
-                expect(settingsText(again.values, schema)).toBe(written);
+                expect(settingsText(again.values, everyPart)).toBe(written);
             }),
             { numRuns: 3000 },
         );

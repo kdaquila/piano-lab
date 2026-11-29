@@ -40,10 +40,23 @@ class FakeSocket extends EventTarget {
     }
 }
 
-/** A fetch that answers the schema and devices requests. */
+/** Whether piano-lab answers that this page must pair first. */
+let unpaired = false;
+
+/** A fetch that answers who this page is, and the schema and devices requests. */
 function fakeFetch() {
     return vi.fn<typeof fetch>(async (url) => {
         const path = String(url);
+        if (path.endsWith('/client')) {
+            return unpaired
+                ? new Response(
+                      JSON.stringify({
+                          error: { code: 'not-paired', message: 'pair this device first' },
+                      }),
+                      { status: 401 },
+                  )
+                : new Response(JSON.stringify({ thisComputer: true }), { status: 200 });
+        }
         const body = path.endsWith('/settings/schema')
             ? []
             : {
@@ -59,7 +72,8 @@ let fetched: ReturnType<typeof fakeFetch>;
 let store = createPianoStore();
 let live: Live;
 
-beforeEach(() => {
+beforeEach(async () => {
+    unpaired = false;
     sockets = [];
     store = createPianoStore();
     live = new Live({
@@ -73,6 +87,10 @@ beforeEach(() => {
         fetch: (fetched = fakeFetch()),
     });
     live.start();
+    // It asks who this page is before opening the WebSocket.
+    await vi.waitFor(() => {
+        if (sockets.length !== 1) throw new Error('no WebSocket yet');
+    });
 });
 
 afterEach(() => {
@@ -137,7 +155,8 @@ describe('the link to piano-lab', () => {
         const socket = sockets[0];
         socket?.open(); // starts reading the devices
         socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
-        await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(2));
+        // Who this page is, then the schema and the devices.
+        await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(3));
         await new Promise((resolve) => setTimeout(resolve, 20)); // the read's answer has landed
         expect(store.getState().devices).toEqual({ audio: [], midi: ['Pads'] });
     });
@@ -147,14 +166,15 @@ describe('the link to piano-lab', () => {
         socket?.open();
         socket?.receive({ type: 'service', state: 'running' });
         await vi.waitFor(() => expect(store.getState().devices).toBeDefined());
-        // One read of the schema and one of the devices: opening the link did it.
-        expect(fetched).toHaveBeenCalledTimes(2);
+        // Who this page is, then one read of the schema and one of the devices: opening the
+        // link did it.
+        expect(fetched).toHaveBeenCalledTimes(3);
         socket?.receive({ type: 'service', state: 'restarting' });
         socket?.receive({ type: 'service', state: 'running' });
-        expect(fetched).toHaveBeenCalledTimes(4);
+        expect(fetched).toHaveBeenCalledTimes(5);
     });
 
-    it('keeps the page’s own log lines over a reconnection, while piano-lab resends its own', () => {
+    it('keeps the page’s own log lines over a reconnection, while piano-lab resends its own', async () => {
         vi.useFakeTimers();
         sockets[0]?.open();
         sockets[0]?.receive({
@@ -165,7 +185,7 @@ describe('the link to piano-lab', () => {
         });
         sockets[0]?.receive({ type: 'error', message: 'sine.gain: 7 is out of range' });
         sockets[0]?.drop();
-        vi.advanceTimersByTime(firstRetryMs);
+        await vi.advanceTimersByTimeAsync(firstRetryMs);
         sockets[1]?.open();
         sockets[1]?.receive({
             type: 'log',
@@ -180,7 +200,7 @@ describe('the link to piano-lab', () => {
         ]);
     });
 
-    it('reopens a dropped link, waiting longer each time it fails', () => {
+    it('reopens a dropped link, waiting longer each time it fails', async () => {
         vi.useFakeTimers();
         sockets[0]?.open();
         sockets[0]?.receive({ type: 'keys', keys: [60] });
@@ -188,15 +208,55 @@ describe('the link to piano-lab', () => {
         expect(store.getState().connection).toBe('connecting');
         expect(store.getState().heldKeys).toEqual({});
 
-        vi.advanceTimersByTime(firstRetryMs);
+        await vi.advanceTimersByTimeAsync(firstRetryMs);
         expect(sockets).toHaveLength(2);
         sockets[1]?.drop();
-        vi.advanceTimersByTime(firstRetryMs);
+        await vi.advanceTimersByTimeAsync(firstRetryMs);
         expect(sockets).toHaveLength(2);
-        vi.advanceTimersByTime(firstRetryMs);
+        await vi.advanceTimersByTimeAsync(firstRetryMs);
         expect(sockets).toHaveLength(3);
 
         sockets[2]?.open();
         expect(store.getState().connection).toBe('open');
+    });
+
+    it('says who this page is', () => {
+        expect(store.getState().client).toEqual({ thisComputer: true });
+    });
+
+    it('opens no link for a device that must pair, and opens one once it has', async () => {
+        live.stop();
+        unpaired = true;
+        sockets = [];
+        store = createPianoStore();
+        live = new Live({
+            store,
+            origin: 'http://192.168.1.23:4440',
+            openSocket: (url) => {
+                const socket = new FakeSocket(url);
+                sockets.push(socket);
+                return socket as unknown as WebSocket;
+            },
+            fetch: fakeFetch(),
+        });
+        live.start();
+        await vi.waitFor(() => expect(store.getState().client).toBe('unpaired'));
+        expect(sockets).toEqual([]);
+
+        unpaired = false;
+        live.start();
+        await vi.waitFor(() => expect(sockets).toHaveLength(1));
+        expect(store.getState().client).toEqual({ thisComputer: true });
+    });
+
+    it('finds out, when the link drops, that this device was unpaired', async () => {
+        vi.useFakeTimers();
+        sockets[0]?.open();
+        unpaired = true;
+        sockets[0]?.drop();
+        await vi.advanceTimersByTimeAsync(firstRetryMs);
+        expect(store.getState().client).toBe('unpaired');
+        await vi.advanceTimersByTimeAsync(10 * firstRetryMs);
+        expect(sockets).toHaveLength(1);
     });
 });

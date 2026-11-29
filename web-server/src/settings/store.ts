@@ -17,7 +17,7 @@ import {
     writeSafely,
 } from './files.ts';
 import { sameValue } from './format.ts';
-import { builtInValues, splitName, type SettingsSchema } from './schema.ts';
+import { builtInValues, valuesIn, type SettingsSchema } from './schema.ts';
 import { starterSettings } from './writing.ts';
 
 /** Where the store logs: the web server's log. */
@@ -136,9 +136,7 @@ export class SettingsStore {
 
     /** The values of the settings in `sections`, by name: one part's settings, for `settings.init`. */
     valuesOf(sections: ReadonlySet<string>): SettingValues {
-        return Object.fromEntries(
-            [...this.#values].filter(([name]) => sections.has(splitName(name).section)),
-        );
+        return valuesIn(this.values(), sections);
     }
 
     /** What's wrong with `changes` by the schema, or nothing: see `change`. Checks at once. */

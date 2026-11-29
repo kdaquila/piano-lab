@@ -60,7 +60,9 @@ std::vector<pipe::SettingInfo> schema() {
                          .description = std::move(info.description),
                          .defaultValue = std::move(info.defaultValue),
                          .integer = info.integer,
-                         .restartsDevices = info.restartsDevices});
+                         .restartsDevices = info.restartsDevices,
+                         // Every one of the audio service's settings can change while it runs.
+                         .startupOnly = false});
     }
     return infos;
 }

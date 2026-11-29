@@ -4,4 +4,5 @@
 export * from './audio.ts';
 export * from './http.ts';
 export * from './live.ts';
+export * from './pairing.ts';
 export * from './settings.ts';

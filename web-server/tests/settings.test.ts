@@ -24,7 +24,13 @@ import {
 import { formatNumber, tomlNumber } from '../src/settings/format.ts';
 import { parseSettings, type Loaded } from '../src/settings/reading.ts';
 import { renderSettings } from '../src/settings/render.ts';
-import { builtInValues, parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
+import {
+    builtInValues,
+    combineSchemas,
+    parseSchema,
+    type SettingsSchema,
+} from '../src/settings/schema.ts';
+import { portInFile, serverSchema } from '../src/settings/server-schema.ts';
 import { noSchema, SettingsRefused, SettingsStore } from '../src/settings/store.ts';
 import { settingsText, starterSettings } from '../src/settings/writing.ts';
 
@@ -868,6 +874,81 @@ describe('renderSettings', () => {
         expect('warnings' in settings && settings.warnings[0]).toMatch(
             /; using the built-in settings$/,
         );
+    });
+});
+
+describe("the web server's settings", () => {
+    const everyPart = combineSchemas(serverSchema, schema);
+    let folder = '';
+    afterEach(async () => {
+        if (folder) {
+            await rm(folder, { recursive: true, force: true });
+        }
+    });
+
+    it("are read from [server], keeping the built-in value for one that isn't a choice", () => {
+        const loaded = parseSettings(
+            '[server]\nlisten = "network"\nport = 5000\n',
+            'settings.toml',
+            everyPart,
+        );
+        expect('values' in loaded && loaded.values.get('server.listen')).toBe('network');
+        expect('values' in loaded && loaded.values.get('server.port')).toBe(5000);
+
+        const odd = parseSettings('[server]\nlisten = "lan"\n', 'settings.toml', everyPart);
+        expect('values' in odd && odd.values.get('server.listen')).toBe('local');
+        expect('problems' in odd && odd.problems.map((problem) => problem.message)).toEqual([
+            `settings.toml:2: server.listen: "lan" isn't "local" or "network"; using the built-in value "local"`,
+        ]);
+    });
+
+    it('come first in the starter file, with their choices', () => {
+        const starter = starterSettings(everyPart);
+        expect(starter.indexOf('[server]')).toBeLessThan(starter.indexOf('[sine]'));
+        expect(starter).toContain('("local" or "network")\n# listen = "local"\n');
+        expect(starter).toContain('(1-65535)\n# port = 4440\n');
+    });
+
+    it('change by name, but the port only in the file', () => {
+        expect(withChanges(new Map(), { 'server.listen': 'network' }, everyPart)).toEqual({
+            values: new Map([['server.listen', 'network']]),
+        });
+        expect(
+            withChanges(new Map(), { 'server.listen': 'lan', 'server.port': 5000 }, everyPart),
+        ).toEqual({
+            errors: [
+                `server.listen: "lan" isn't "local" or "network"`,
+                'server.port is read when piano-lab starts: change it in settings.toml while piano-lab is stopped',
+            ],
+        });
+    });
+
+    it('give `stop` and `status` the port, quietly', async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-port-'));
+        const file = join(folder, 'settings.toml');
+        expect(await portInFile(file)).toBe(4440);
+        await writeFile(file, '[server]\nport = 5000\n[sine]\nloudness = 3\n');
+        expect(await portInFile(file)).toBe(5000);
+        await writeFile(file, '[server]\nport = 0\n');
+        expect(await portInFile(file)).toBe(4440);
+        await writeFile(file, '[server\n');
+        expect(await portInFile(file)).toBe(4440);
+        // A save that was cut off is read from its copy, as piano-lab's next start would.
+        const whole = settingsText(new Map([['server.port', 5001]]), everyPart);
+        await writeFile(file, whole.slice(0, 40));
+        await writeFile(file + pendingSuffix, whole + pendingEnd);
+        expect(await portInFile(file)).toBe(5001);
+    });
+
+    it("aren't a render's: neither passed to it nor warned of", async () => {
+        folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
+        const install = join(folder, 'settings.toml');
+        await writeFile(install, '[server]\nlisten = "lan"\nport = 0\n[sine]\ngain = 0.5\n');
+        expect(await renderSettings(undefined, install, schema)).toEqual({
+            source: displayPath(install),
+            values: { ...Object.fromEntries(builtIn), 'sine.gain': 0.5 },
+            warnings: [],
+        });
     });
 });
 

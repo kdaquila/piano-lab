@@ -173,6 +173,24 @@ export function outOfRange(info: SettingInfo, value: number): string {
     return `${info.name}: ${numberText(info, value)}${unit} is outside ${min}-${max}${unit}`;
 }
 
+/** A setting's choices, for people: `"local" or "network"`. */
+export function choicesText(choices: readonly string[]): string {
+    const quoted = choices.map((choice) => JSON.stringify(choice));
+    return quoted.length > 1
+        ? `${quoted.slice(0, -1).join(', ')} or ${quoted.at(-1) ?? ''}`
+        : quoted.join('');
+}
+
+/** Says that `value` isn't one of the setting's choices, e.g. `server.listen: "lan" isn't "local" or "network"`. */
+export function notAChoice(info: SettingInfo, value: string): string {
+    return `${info.name}: ${JSON.stringify(value)} isn't ${choicesText(info.choices ?? [])}`;
+}
+
+/** Whether `value` is one of the setting's choices, when it has some. */
+export function isAChoice(info: SettingInfo, value: string): boolean {
+    return info.choices === undefined || info.choices.includes(value);
+}
+
 /** Whether `value` is in the setting's range (never NaN). */
 export function inRange(info: SettingInfo, value: number): boolean {
     return value >= (info.min ?? -Infinity) && value <= (info.max ?? Infinity);
@@ -193,6 +211,9 @@ function problemWithValue(info: SettingInfo, value: SettingValue): string | unde
             return `${outOfRange(info, value)}; using the built-in value${fallback}`;
         }
         return undefined;
+    }
+    if (typeof value === 'string' && !isAChoice(info, value)) {
+        return `${notAChoice(info, value)}; using the built-in value ${JSON.stringify(info.defaultValue)}`;
     }
     const texts = typeof value === 'string' ? [value] : value;
     if (texts.some((text) => text.length > maxSettingTextLength)) {

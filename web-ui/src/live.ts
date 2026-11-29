@@ -14,6 +14,7 @@ import {
 } from '@piano-lab/web-api';
 import { Type, type TSchema } from 'typebox';
 import { Value } from 'typebox/value';
+import { Api } from './api.ts';
 import type { PianoStoreApi } from './store.ts';
 
 /** The pause before the first reconnection attempt, in milliseconds; it doubles each time. */
@@ -46,6 +47,7 @@ export class Live {
     readonly #origin: string;
     readonly #openSocket: (url: string) => WebSocket;
     readonly #fetch: typeof fetch;
+    readonly #api: Api;
     #socket: WebSocket | undefined;
     #retryMs = firstRetryMs;
     #retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -58,12 +60,17 @@ export class Live {
         this.#origin = options.origin;
         this.#openSocket = options.openSocket ?? ((url) => new WebSocket(url));
         this.#fetch = options.fetch ?? ((...args) => fetch(...args));
+        this.#api = new Api(options.origin, this.#fetch);
     }
 
-    /** Opens the link, and reopens it whenever it drops. */
+    /**
+     * Opens the link, and reopens it whenever it drops. A device that isn't paired (or no longer
+     * is) gets no link: the store says so, and `start` is called again once it has paired.
+     */
     start(): void {
+        if (!this.#stopped) return;
         this.#stopped = false;
-        this.#connect();
+        void this.#attempt();
     }
 
     /** Closes the link for good. */
@@ -102,9 +109,31 @@ export class Live {
         }
     }
 
+    /** Asks piano-lab who this page is, then opens the WebSocket; or tries again later. */
+    async #attempt(): Promise<void> {
+        this.#store.getState().setConnection('connecting');
+        const client = await this.#api.client();
+        if (this.#stopped) return;
+        if (client === 'unpaired') {
+            this.#stopped = true;
+            this.#store.getState().setClient('unpaired');
+            return;
+        }
+        if (client === undefined) {
+            this.#retry();
+            return;
+        }
+        this.#store.getState().setClient(client);
+        this.#connect();
+    }
+
+    /** Tries again after a pause that grows while piano-lab stays away. */
+    #retry(): void {
+        this.#retryTimer = setTimeout(() => void this.#attempt(), this.#retryMs);
+        this.#retryMs = Math.min(this.#retryMs * 2, maxRetryMs);
+    }
+
     #connect(): void {
-        const store = this.#store.getState();
-        store.setConnection('connecting');
         const url = `${this.#origin.replace(/^http/, 'ws')}${paths.live}`;
         const socket = this.#openSocket(url);
         this.#socket = socket;
@@ -124,8 +153,8 @@ export class Live {
             this.#socket = undefined;
             if (this.#stopped) return;
             this.#store.getState().setConnection('connecting');
-            this.#retryTimer = setTimeout(() => this.#connect(), this.#retryMs);
-            this.#retryMs = Math.min(this.#retryMs * 2, maxRetryMs);
+            // Asked again first: the device may have been unpaired.
+            this.#retry();
         });
     }
 

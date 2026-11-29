@@ -186,7 +186,8 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
          .description = "Peak amplitude",
          .defaultValue = 0.25,
          .integer = false,
-         .restartsDevices = false},
+         .restartsDevices = false,
+         .startupOnly = false},
         {.name = "audio.output",
          .kind = "text",
          .min = {},
@@ -195,15 +196,16 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
          .description = "Output device",
          .defaultValue = std::string(),
          .integer = false,
-         .restartsDevices = true},
+         .restartsDevices = true,
+         .startupOnly = false},
     };
     CHECK(pipe::schemaText(schema) ==
           R"({"sections":[],"settings":[)"
           R"({"name":"sine.gain","kind":"number","min":0,"max":1,"unit":"",)"
           R"("description":"Peak amplitude","defaultValue":0.25,"integer":false,)"
-          R"("restartsDevices":false},)"
+          R"("restartsDevices":false,"startupOnly":false},)"
           R"({"name":"audio.output","kind":"text","unit":"","description":"Output device",)"
-          R"("defaultValue":"","integer":false,"restartsDevices":true}]})");
+          R"("defaultValue":"","integer":false,"restartsDevices":true,"startupOnly":false}]})");
 }
 
 TEST_CASE("the schema for the settings layer has the sections and the settings") {
@@ -221,14 +223,15 @@ TEST_CASE("the schema for the settings layer has the sections and the settings")
                       .description = "Longest block",
                       .defaultValue = 512.0,
                       .integer = true,
-                      .restartsDevices = false}},
+                      .restartsDevices = false,
+                      .startupOnly = false}},
     };
     CHECK(pipe::schemaText(schema) ==
           R"({"sections":[{"name":"render","about":"How the engine renders","devices":false,)"
           R"("notSettable":"sampleRate","notSettableReason":"the device decides it"}],)"
           R"("settings":[{"name":"render.maxBlock","kind":"number","min":1,"max":8192,)"
           R"("unit":"samples","description":"Longest block","defaultValue":512,"integer":true,)"
-          R"("restartsDevices":false}]})");
+          R"("restartsDevices":false,"startupOnly":false}]})");
 }
 
 TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {

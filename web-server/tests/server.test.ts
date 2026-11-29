@@ -13,6 +13,7 @@ import { WebSocket } from 'ws';
 import { maxMessageBytes, type Event } from '@piano-lab/web-api';
 import { AudioService, AudioServiceError } from '../src/audio-service.ts';
 import { LiveHub } from '../src/live.ts';
+import { Pairing } from '../src/pairing.ts';
 import { describeStatus, runCli } from '../src/commands.ts';
 import {
     allowedHost,
@@ -66,6 +67,7 @@ beforeAll(async () => {
         audio,
         settings,
         hub,
+        pairing: await Pairing.open({ log }),
         log,
         version: '9.9.9',
         onStop: () => (stops += 1),
@@ -335,6 +337,7 @@ describe('the requests', () => {
             audio,
             settings: refusing,
             hub: new LiveHub(),
+            pairing: await Pairing.open({ log }),
             log,
             version: '9.9.9',
             onStop: () => {},
@@ -388,6 +391,7 @@ describe('the requests', () => {
             audio: stuck,
             settings,
             hub: new LiveHub(),
+            pairing: await Pairing.open({ log }),
             log,
             version: '9.9.9',
             onStop: () => {},

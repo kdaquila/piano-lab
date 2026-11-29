@@ -3,7 +3,7 @@
 
 import type { SettingInfo, SettingValue } from '@piano-lab/web-api';
 import { sameValue, tomlValue } from './format.ts';
-import { numberText, unitSuffix } from './reading.ts';
+import { choicesText, numberText, unitSuffix } from './reading.ts';
 import { builtInValues, splitName, type SettingsSchema } from './schema.ts';
 
 /** The settings file's opening comment. */
@@ -18,8 +18,11 @@ const introduction = `# piano-lab settings
 # file holds something piano-lab didn't write, it first copies it to settings.toml.bak.
 `;
 
-/** The comment describing a setting: what it is, and for a number its range. */
+/** The comment describing a setting: what it is, and its range or choices. */
 function aboutLine(info: SettingInfo): string {
+    if (info.choices !== undefined) {
+        return `# ${info.description} (${choicesText(info.choices)})\n`;
+    }
     if (info.kind !== 'number') {
         return `# ${info.description}\n`;
     }

@@ -2,7 +2,7 @@
 // either all of them apply or none do.
 
 import type { SettingInfo, SettingValue } from '@piano-lab/web-api';
-import { numberText, inRange, outOfRange } from './reading.ts';
+import { inRange, isAChoice, notAChoice, numberText, outOfRange } from './reading.ts';
 import type { SettingsSchema } from './schema.ts';
 
 /** What kind of value `value` is, as people would say it. */
@@ -15,6 +15,9 @@ function kindOf(value: SettingValue): string {
 
 /** What's wrong with setting `info` to `value`, or nothing. */
 function problemWith(info: SettingInfo, value: SettingValue): string | undefined {
+    if (info.startupOnly) {
+        return `${info.name} is read when piano-lab starts: change it in settings.toml while piano-lab is stopped`;
+    }
     switch (info.kind) {
         case 'number': {
             if (typeof value !== 'number') {
@@ -26,9 +29,10 @@ function problemWith(info: SettingInfo, value: SettingValue): string | undefined
             return inRange(info, value) ? undefined : outOfRange(info, value);
         }
         case 'text':
-            return typeof value === 'string'
-                ? undefined
-                : `${info.name}: expected text, found ${kindOf(value)}`;
+            if (typeof value !== 'string') {
+                return `${info.name}: expected text, found ${kindOf(value)}`;
+            }
+            return isAChoice(info, value) ? undefined : notAChoice(info, value);
         case 'textList':
             return Array.isArray(value)
                 ? undefined
@@ -39,7 +43,8 @@ function problemWith(info: SettingInfo, value: SettingValue): string | undefined
 /**
  * `current` with `changes` applied, or every problem with them: an unknown name ("unknown setting
  * 'sine.gian'"), a value of the wrong kind ("sine.gain: expected a number, found text") or out of
- * range ("sine.gain: 2 is outside 0-1"). Problems come in the schema's order, then unknown names
+ * range ("sine.gain: 2 is outside 0-1"), a text that isn't one of the setting's choices, or a
+ * setting read only at start-up (`startupOnly`). Problems come in the schema's order, then unknown names
  * in alphabetical order. Unlike the file, which falls back to the built-in value, a bad change is
  * refused, so nothing changes unless all of `changes` are valid.
  */

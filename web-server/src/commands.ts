@@ -15,6 +15,7 @@ import { runWebServer } from './main.ts';
 import { settingsFileName } from './settings/files.ts';
 import { renderSettings } from './settings/render.ts';
 import { readAudioSchema } from './settings/schema.ts';
+import { portInFile } from './settings/server-schema.ts';
 
 /** The command's help text. */
 export const usage = `usage: piano-lab <command> [options]
@@ -23,8 +24,8 @@ piano-lab, a physically modelled piano.
 
 commands:
   start           run piano-lab until Ctrl+C or 'piano-lab stop': plays the piano from your MIDI
-                  keyboard, serves the web UI and the web API on http://localhost:${defaultPort},
-                  and opens the web UI in your browser
+                  keyboard, serves the web UI and the web API on http://localhost:${defaultPort}
+                  (or the port in settings.toml), and opens the web UI in your browser
   stop            stop the piano-lab that's running
   status          show what the running piano-lab has open
   render <input> [-o <output.wav>] [--sample-rate <hz>] [--settings <file>]
@@ -192,11 +193,19 @@ async function render(args: readonly string[]): Promise<number> {
     });
 }
 
+/** The port settings.toml says piano-lab listens on (`[server] port`), or the built-in one. */
+async function settingsPort(): Promise<number> {
+    const program = audioServiceProgram();
+    return 'problem' in program
+        ? defaultPort
+        : portInFile(join(dirname(program.file), settingsFileName));
+}
+
 /**
  * Runs the command line (without the program's name) and returns the exit code. `port` is where
- * piano-lab listens (tests use another).
+ * piano-lab listens; by default, the port in settings.toml (tests give another).
  */
-export async function runCli(args: readonly string[], port: number = defaultPort): Promise<number> {
+export async function runCli(args: readonly string[], port?: number): Promise<number> {
     const [command, ...rest] = args;
     const noArguments = (run: () => Promise<number>) => {
         if (rest.length > 0) {
@@ -207,11 +216,11 @@ export async function runCli(args: readonly string[], port: number = defaultPort
     };
     switch (command) {
         case 'start':
-            return noArguments(() => runWebServer({ port }));
+            return noArguments(() => runWebServer(port === undefined ? {} : { port }));
         case 'stop':
-            return noArguments(() => stop(port));
+            return noArguments(async () => stop(port ?? (await settingsPort())));
         case 'status':
-            return noArguments(() => showStatus(port));
+            return noArguments(async () => showStatus(port ?? (await settingsPort())));
         case 'render':
             return render(rest);
         case 'help':

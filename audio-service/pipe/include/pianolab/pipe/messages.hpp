@@ -121,6 +121,7 @@ struct SettingInfo {
     SettingValue defaultValue;    ///< the built-in value
     bool integer = false;         ///< numbers only: whole numbers only
     bool restartsDevices = false; ///< changing it reopens the audio or MIDI devices
+    bool startupOnly = false;     ///< read only when piano-lab starts, never changed while it runs
 };
 
 /// One section of the settings file, as the web server's settings layer reads and writes it.
