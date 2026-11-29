@@ -1,6 +1,8 @@
-// Headless acceptance tests for the sine key model (Milestone 0, step 0.2), ported from the Rust
-// prototype. Every test renders through the real keyboard, built from a validated configuration
-// by the test harness, and also checks that the engine had nothing to recover from.
+// Engine-correctness tests for the sine key model (Milestone 0, step 0.2), ported from the Rust
+// prototype: timing, clicks, determinism, silence and settings. How it sounds is measured by the
+// sound-quality tests in analysis/tests/test_sound.py (step 1.1). Every test renders through the
+// real keyboard, built from a validated configuration by the test harness, and also checks that the
+// engine had nothing to recover from.
 
 #include "harness.hpp"
 
@@ -8,7 +10,6 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/engine_core/render_offline.hpp>
-#include <pianolab/engine_core/tuning.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/sine_key.hpp>
 
@@ -31,7 +32,6 @@ namespace ec = pianolab::engine_core;
 namespace models = pianolab::models;
 using Catch::Matchers::WithinAbs;
 
-using models::testing::blockSize;
 using models::testing::sampleRate;
 constexpr int a4 = 69;
 
@@ -52,11 +52,6 @@ float peak(std::span<const float> samples) {
         result = std::max(result, std::abs(sample));
     }
     return result;
-}
-
-/// An amplitude in decibels relative to full scale (1.0 = 0 dB).
-double decibels(float amplitude) {
-    return 20.0 * std::log10(static_cast<double>(amplitude));
 }
 
 /// Frequency from the spacing of rising zero crossings, interpolated between samples for
@@ -83,64 +78,15 @@ const models::SineKey& sineKey(const models::PianoKeyboard& keyboard, int note) 
 
 } // namespace
 
-TEST_CASE("A4 plays at 440 Hz") {
-    auto keyboard = makeKeyboard();
-    const std::array events{ec::noteOn(0, a4, 1.0F)};
-    const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
-
-    // Skip the first 10 ms so the attack has settled.
-    const double hz = measureFrequency(std::span(out).subspan(seconds(0.01)));
-    CHECK_THAT(hz, WithinAbs(440.0, 0.1));
-    CHECK(keyboard.diagnostics.total == 0);
-}
-
-TEST_CASE("every key plays its own pitch") {
-    // A0 (27.5 Hz), middle C and C8 (4186 Hz): the extremes and the middle.
-    for (const int note : {21, 60, 108}) {
-        CAPTURE(note);
-        const double expected = ec::equalTemperament(note, ec::TuningConfig{}.a4Hz);
-        auto keyboard = makeKeyboard();
-        const std::array events{ec::noteOn(0, note, 1.0F)};
-        const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
-
-        const double hz = measureFrequency(std::span(out).subspan(seconds(0.05)));
-        CHECK_THAT(hz, WithinAbs(expected, expected * 1e-4));
-        CHECK(keyboard.diagnostics.total == 0);
-    }
-}
-
-TEST_CASE("output is neither silent nor clipping") {
-    auto keyboard = makeKeyboard();
-    const std::array events{ec::noteOn(0, a4, 1.0F)};
-    const auto out = ec::renderOffline(keyboard, events, seconds(0.5));
-
-    const float level = peak(out);
-    CHECK(level > 0.1F);
-    CHECK(level < 1.0F);
-    CHECK(keyboard.diagnostics.total == 0);
-}
-
-TEST_CASE("velocity scales loudness") {
-    const auto loudness = [](float velocity) {
-        auto keyboard = makeKeyboard();
-        const std::array events{ec::noteOn(0, a4, velocity)};
-        return peak(ec::renderOffline(keyboard, events, seconds(0.2)));
-    };
-    const float soft = loudness(0.25F);
-    const float loud = loudness(1.0F);
-    CHECK(soft > 0.0F);
-    CHECK(soft < loud * 0.5F);
-}
-
-TEST_CASE("release decays to silence") {
+TEST_CASE("a released key falls silent and stops") {
+    // How it sounds on the way (pitch, loudness, the release's fall) is checked by the
+    // sound-quality tests, in analysis/tests/test_sound.py.
     auto keyboard = makeKeyboard();
     const std::size_t releaseAt = seconds(0.5);
     const std::array events{ec::noteOn(0, a4, 1.0F), ec::noteOff(releaseAt, a4)};
     const auto out = ec::renderOffline(keyboard, events, seconds(1.5));
 
-    // Release T60 is 0.25 s, so one second after release it's long gone.
-    const auto tail = std::span(out).subspan(releaseAt + seconds(1.0) - blockSize);
-    CHECK(decibels(peak(tail)) < -90.0);
+    CHECK(out.back() == 0.0F);
     CHECK(models::isSilent(sineKey(keyboard, a4)));
     CHECK(keyboard.diagnostics.total == 0);
 }
