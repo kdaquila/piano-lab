@@ -5,15 +5,20 @@
 <title>Piano cabinet concept (three.js)</title>
 <style>
   html, body { margin: 0; height: 100%; background: #8d9198; overflow: hidden; font-family: system-ui, sans-serif; }
-  #ui { position: fixed; left: 12px; top: 10px; background: rgba(255,255,255,.75); padding: 8px 12px; border-radius: 6px; font-size: 13px; color: #222; }
+  /* The left panel: a fixed width (so it doesn't jump as the status changes), in sections that
+     fold, scrolling when it is taller than the window. */
+  #ui { position: fixed; left: 12px; top: 10px; width: 380px; box-sizing: border-box; max-height: calc(100% - 52px); overflow-y: auto; background: rgba(255,255,255,.75); padding: 2px 12px 6px; border-radius: 6px; font-size: 13px; color: #222; }
   #ui label { display: block; margin: 2px 0; cursor: pointer; }
-  #report { position: fixed; left: 12px; top: 176px; max-height: calc(100% - 218px); overflow: auto; background: rgba(255,255,255,.75); padding: 6px 12px 8px; border-radius: 6px; font-size: 12px; color: #222; }
-  #report h4 { margin: 6px 0 2px; font-size: 12px; }
-  #report table { border-collapse: collapse; }
-  #report td { padding: 1px 0; }
-  #report td.v { text-align: right; padding-left: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  #report .bad td { color: #b3121b; font-weight: 600; }
-  #report .want { opacity: .6; padding-left: 8px; white-space: nowrap; }
+  #ui summary { font-weight: 600; cursor: pointer; padding: 5px 0; user-select: none; }
+  #ui details { padding-bottom: 4px; }
+  #ui details + details { border-top: 1px solid rgba(0,0,0,.12); }
+  #ui summary .bad { color: #b3121b; }
+  .report { font-size: 12px; }
+  .report table { border-collapse: collapse; width: 100%; }
+  .report td { padding: 1px 0; vertical-align: top; }
+  .report td.v { text-align: right; padding-left: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .report .bad td { color: #b3121b; font-weight: 600; }
+  .report .want { opacity: .6; padding-left: 8px; white-space: nowrap; }
   #ptbar { margin-top: 4px; font-variant-numeric: tabular-nums; }
   #ptbar button { font-size: 12px; margin-left: 6px; }
   #ptbar label { display: inline; margin-right: 8px; }
@@ -26,7 +31,7 @@
   #ptcanvas, #ptsnap { pointer-events: none; }
   /* three.js gives its canvases an inline display: block, which would beat the hidden attribute. */
   #ptcanvas[hidden], #ptsnap[hidden] { display: none !important; }
-  #ui, #report, #hint, #toast { z-index: 1; }
+  #ui, #hint, #toast { z-index: 1; }
   /* While the path-traced still is on, a pane over the canvases (below the panels) takes the
      mouse, which then zooms and pans the picture instead of moving the camera. */
   #lens { position: fixed; inset: 0; z-index: 0; cursor: grab; }
@@ -54,6 +59,8 @@
 </head>
 <body>
 <div id="ui">
+ <details id="sec-view" open>
+  <summary>View</summary>
   <label><input type="checkbox" id="xray"> X-ray (see inside)</label>
   <label><input type="checkbox" id="wall" checked> Show wall</label>
   <label>Finish:
@@ -78,8 +85,11 @@
       <option value="50">50%</option>
     </select>
   </label>
-  <label id="ptlabel" hidden><input type="checkbox" id="pathtrace"> Path-traced still</label>
   <button id="resetview">Reset view</button>
+ </details>
+ <details id="sec-pt" open hidden>
+  <summary>Path-traced still</summary>
+  <label><input type="checkbox" id="pathtrace"> Render (locks the view)</label>
   <div id="ptbar" hidden>
     <label>Samples:
       <select id="ptsamples">
@@ -93,8 +103,16 @@
     <div><span id="ptstatus"></span> <button id="ptsave">Save PNG</button></div>
     <div id="ptshown" hidden></div>
   </div>
+ </details>
+ <details id="sec-derived" class="report" open>
+  <summary>Derived (no sliders)</summary>
+  <table id="derived"></table>
+ </details>
+ <details id="sec-checks" class="report" open>
+  <summary id="checks-title">Checks (margin)</summary>
+  <table id="checks"></table>
+ </details>
 </div>
-<div id="report"></div>
 <div id="hint">Drag to orbit around the point under the cursor · scroll to zoom towards it · right- or middle-drag to pan · gear sizes are rough placeholders</div>
 <div id="toast"></div>
 <script type="module">
@@ -1287,23 +1305,30 @@ function measure(P, m) {
   return { derived, checks };
 }
 
-const reportEl = document.getElementById('report');
-// The report sits just below the panel, which grows when the path-traced still's options show.
-const uiEl = document.getElementById('ui');
-new ResizeObserver(() => {
-  const top = uiEl.getBoundingClientRect().bottom + 8;
-  reportEl.style.top = `${top}px`;
-  reportEl.style.maxHeight = `calc(100% - ${top + 42}px)`;
-}).observe(uiEl);
+// The report: the derived dimensions and the checks, each in its own section of the left panel.
+// The checks' heading counts the failures, so they show even with the section folded.
 const fmt = v => `${v.toFixed(1)} cm`;
 function renderReport({ derived, checks }) {
   const rows = (list, f) => list.map(f).join('');
-  reportEl.innerHTML =
-    `<h4>Derived (no sliders)</h4><table>${rows(derived, ([l, v]) => `<tr><td>${l}</td><td class="v">${fmt(v)}</td></tr>`)}</table>` +
-    `<h4>Checks (margin)</h4><table>${rows(checks, ([l, v, min]) =>
-      `<tr class="${v >= min - 1e-9 ? '' : 'bad'}"><td>${v >= min - 1e-9 ? '✓' : '✗'} ${l}</td><td class="v">${fmt(v)}</td>` +
-      `<td class="want">≥ ${min} cm</td></tr>`)}</table>`;
+  const ok = ([, v, min]) => v >= min - 1e-9;
+  document.getElementById('derived').innerHTML = rows(derived, ([l, v]) => `<tr><td>${l}</td><td class="v">${fmt(v)}</td></tr>`);
+  document.getElementById('checks').innerHTML = rows(checks, c => {
+    const [l, v, min] = c;
+    return `<tr class="${ok(c) ? '' : 'bad'}"><td>${ok(c) ? '✓' : '✗'} ${l}</td><td class="v">${fmt(v)}</td><td class="want">≥ ${min} cm</td></tr>`;
+  });
+  const failing = checks.filter(c => !ok(c)).length;
+  document.getElementById('checks-title').innerHTML =
+    `Checks (margin) ${failing ? `<span class="bad">· ${failing} failing</span>` : '· all pass'}`;
 }
+// Which sections are open is kept in the browser across reloads.
+const SECTIONS_KEY = 'piano-cabinet-sections';
+const sections = [...document.querySelectorAll('#ui details')];
+try {
+  const open = JSON.parse(localStorage.getItem(SECTIONS_KEY)) ?? {};
+  for (const d of sections) if (typeof open[d.id] === 'boolean') d.open = open[d.id];
+} catch { /* nothing saved: all open */ }
+for (const d of sections) d.addEventListener('toggle', () =>
+  localStorage.setItem(SECTIONS_KEY, JSON.stringify(Object.fromEntries(sections.map(e => [e.id, e.open])))));
 
 // ---------- Build, and rebuild when a slider moves ----------
 let current = null;
@@ -1504,7 +1529,7 @@ async function startPathTracer() {
 }
 // The switch stays hidden unless the browser has a WebGPU adapter, since the still can't run without one.
 (async () => {
-  try { if (navigator.gpu && await navigator.gpu.requestAdapter()) document.getElementById('ptlabel').hidden = false; }
+  try { if (navigator.gpu && await navigator.gpu.requestAdapter()) document.getElementById('sec-pt').hidden = false; }
   catch (err) { console.warn('WebGPU check failed', err); }
 })();
 ptBox.addEventListener('change', async () => {
