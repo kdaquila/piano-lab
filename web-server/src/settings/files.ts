@@ -119,9 +119,10 @@ async function writeDurably(path: string, data: string | Uint8Array): Promise<vo
 /**
  * Writes `text` to the settings file at `path` so that a crash or power cut at any moment leaves
  * either the old settings or the new ones: first to `path` + `pendingSuffix`, then over the file
- * itself, in place, and then the copy is deleted. (In place rather than renaming the copy over
- * it, since Windows refuses to replace a file that other programs are reading far more often
- * than it refuses to write one.) If it stops partway, `readPendingSave` finds the copy.
+ * itself, in place, and then the copy is deleted. The copy ends with `pendingEnd`, so a copy
+ * that was itself cut off can be told apart. (In place rather than renaming the copy over it,
+ * since Windows refuses to replace a file that other programs are reading far more often than it
+ * refuses to write one.) If it stops partway, `readPendingSave` finds the copy.
  *
  * Returns why not, if it couldn't. The copy is then left, so the save isn't lost: the next try,
  * or the next start (`readPendingSave`), finishes it.
@@ -132,7 +133,7 @@ export async function writeSafely(
 ): Promise<{ error: string } | undefined> {
     const pending = path + pendingSuffix;
     try {
-        await writeDurably(pending, text);
+        await writeDurably(pending, text + pendingEnd);
     } catch (error) {
         await rm(pending, { force: true }).catch(() => {});
         return { error: `couldn't write ${displayPath(pending)}: ${String(error)}` };
@@ -147,25 +148,51 @@ export async function writeSafely(
 }
 
 /**
- * The settings of a save that was cut off (see `writeSafely`): what `path` + `pendingSuffix`
- * holds, when that copy is whole, i.e. exactly what piano-lab writes for the settings it holds.
- * Nothing when there's no copy, or only a broken one (cut off itself, before the settings file
- * was touched).
+ * The line that ends a whole copy of a save in progress (`writeSafely`). A copy without it was
+ * cut off itself. It says nothing about the settings, so a copy written by another version of
+ * piano-lab is recognised as whole too.
+ */
+export const pendingEnd = '\n# piano-lab: the end of a whole save\n';
+
+/** A save that was cut off: the text it was writing, and its settings read from it. */
+export interface PendingSave {
+    /** The settings file's text it was writing, as it was to be written. */
+    text: string;
+    /** That text read with `schema`. */
+    loaded: Loaded;
+}
+
+/**
+ * The save that was cut off at `path` (see `writeSafely`): the text of `path` + `pendingSuffix`
+ * when that copy is whole. Nothing when there's no copy, or only one cut off itself (before the
+ * settings file was touched).
  */
 export async function readPendingSave(
     path: string,
     schema: SettingsSchema,
-): Promise<Loaded | undefined> {
+): Promise<PendingSave | undefined> {
     const read = await readBytes(path + pendingSuffix);
-    const text = 'bytes' in read ? asText(read.bytes) : undefined;
-    if (text === undefined) {
+    const whole = 'bytes' in read ? asText(read.bytes) : undefined;
+    if (whole === undefined || !whole.endsWith(pendingEnd)) {
         return undefined;
     }
+    const text = whole.slice(0, -pendingEnd.length);
     const loaded = parseSettings(text, displayPath(path + pendingSuffix), schema);
-    if ('error' in loaded || settingsText(loaded.values, schema) !== text) {
+    if ('error' in loaded) {
         return undefined;
     }
-    return loaded;
+    return { text, loaded };
+}
+
+/**
+ * Whether `onDisk`, the settings file's text, is the start of the save in progress, which was
+ * cut off while writing the file: the copy `writeSafely` left, cut off itself or not, begins with
+ * it.
+ */
+async function isCutOffSave(path: string, onDisk: string): Promise<boolean> {
+    const read = await readBytes(path + pendingSuffix);
+    const pending = 'bytes' in read ? asText(read.bytes) : undefined;
+    return pending !== undefined && pending.startsWith(onDisk);
 }
 
 /** What `saveSettings` did. */
@@ -194,28 +221,43 @@ function isOwnFile(
 }
 
 /**
- * Writes `settingsText(values)` to `path`, safely (see `writeSafely`).
- *
- * piano-lab owns the file while it runs, but someone may still edit it. So unless the file on
- * disk is exactly `lastKnown` (the text last read from or written to it) and exactly what
- * piano-lab would write for it, it's first copied to `path` + `backupSuffix`, replacing any older
- * copy. That keeps hand edits, comments and unknown settings, which the new file drops.
- *
- * Returns why not if the file can't be read, copied or written; then it's left as it was.
+ * Writes `settingsText(values)` to `path`, safely (see `saveText`).
  */
-export async function saveSettings(
+export function saveSettings(
     path: string,
     values: ReadonlyMap<string, SettingValue>,
     schema: SettingsSchema,
     lastKnown: string | undefined,
 ): Promise<Saved | { error: string }> {
-    const text = settingsText(values, schema);
+    return saveText(path, settingsText(values, schema), schema, lastKnown);
+}
+
+/**
+ * Writes `text` to `path`, safely (see `writeSafely`).
+ *
+ * piano-lab owns the file while it runs, but someone may still edit it. So unless the file on
+ * disk is exactly `lastKnown` (the text last read from or written to it) and exactly what
+ * piano-lab would write for it, it's first copied to `path` + `backupSuffix`, replacing any older
+ * copy. That keeps hand edits, comments and unknown settings, which the new file drops. A file
+ * that's the start of the save in progress (`readPendingSave`) is piano-lab's own save, cut off:
+ * there's nothing in it to keep, so it isn't copied over an older `.bak` that may hold hand edits.
+ *
+ * Returns why not if the file can't be read, copied or written; then it's left as it was.
+ */
+export async function saveText(
+    path: string,
+    text: string,
+    schema: SettingsSchema,
+    lastKnown: string | undefined,
+): Promise<Saved | { error: string }> {
     const saved: Saved = { text };
     const current = await readBytes(path);
     if ('error' in current && !current.missing) {
         return { error: `didn't save ${displayPath(path)}: ${current.error}` };
     }
-    if ('bytes' in current && !isOwnFile(asText(current.bytes), lastKnown, schema)) {
+    const onDisk = 'bytes' in current ? asText(current.bytes) : undefined;
+    const cutOff = onDisk !== undefined && (await isCutOffSave(path, onDisk));
+    if ('bytes' in current && !cutOff && !isOwnFile(onDisk, lastKnown, schema)) {
         const backup = path + backupSuffix;
         // The bytes as they are, so a copy is exact even of a file that isn't UTF-8. Written in
         // place: if this is cut off, the settings file itself hasn't been touched yet.

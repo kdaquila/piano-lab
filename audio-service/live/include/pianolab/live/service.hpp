@@ -57,7 +57,9 @@ struct ServiceState {
 /// (which has no one to reply to) is logged instead.
 ///
 /// `settings.init` comes first: it sets the settings over the built-in ones and opens the
-/// devices. Until then every other command is refused, and afterwards `settings.init` is.
+/// devices. A value it can't use keeps its built-in value, with a warning in the log, so the piano
+/// always starts; the reply says what it started with. Until then every other command is refused,
+/// and afterwards `settings.init` is.
 /// `settings.set` applies valid changes at once: device settings reopen the devices, and the rest
 /// go to the playing piano. Invalid settings are rejected whole, with the reasons in the error's
 /// message. Saving them is the web server's job.

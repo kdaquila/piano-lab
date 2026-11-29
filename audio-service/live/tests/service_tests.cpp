@@ -179,14 +179,27 @@ TEST_CASE("until settings.init, nothing else is done and no device is opened") {
     CHECK(service.calls.notes.empty());
     REQUIRE(service.logged.size() == 1);
     CHECK(service.logged[0].message.contains("waiting for settings.init"));
+}
 
-    // Bad settings don't start it either.
-    const auto bad = service.send(
-        R"({"jsonrpc":"2.0","id":2,"method":"settings.init","params":{"sine.gain":2}})");
-    REQUIRE(bad.size() == 1);
-    CHECK(bad[0].contains(R"("message":"sine.gain: 2 is outside 0-1")"));
-    CHECK_FALSE(service.state.started);
-    CHECK(service.calls.restarts.empty());
+TEST_CASE("settings.init keeps the built-in value for one it can't use, and starts anyway") {
+    Service service(false);
+    const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
+                                    R"({"sine.gain":2,"tuning.a4Hz":442,"sine.gian":1}})");
+    REQUIRE(lines.size() == 2);
+    CHECK(lines[0].contains(R"("sine.gain":0.25)")); // the built-in value
+    CHECK(lines[0].contains(R"("tuning.a4Hz":442)"));
+    CHECK(service.state.started);
+    REQUIRE(service.calls.restarts.size() == 1);
+    CHECK(service.calls.restarts[0].piano.tuning.a4Hz == 442.0);
+    std::vector<std::string> warnings;
+    for (const auto& line : service.logged) {
+        if (line.level == lg::LogLevel::Warning) {
+            warnings.push_back(line.message);
+        }
+    }
+    CHECK(warnings == std::vector<std::string>{
+                          "settings.init: sine.gain: 2 is outside 0-1; using the built-in value",
+                          "settings.init: unknown setting 'sine.gian'; using the built-in value"});
 }
 
 TEST_CASE("a piano setting changes the playing piano") {

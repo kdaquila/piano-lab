@@ -75,14 +75,21 @@ std::string joined(const std::vector<engine_core::Error>& errors) {
 }
 
 /// Starts with `values` over the built-in settings (see `handleLine`): opens the devices, and adds
-/// a `settings` event to `lines`.
-Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const settings::Values& values,
-                     std::vector<std::string>& lines) {
-    auto initial = settings::withChanges(settings::Settings{}, values);
-    if (!initial) {
-        return std::unexpected(joined(initial.error()));
+/// a `settings` event to `lines`. A value it can't use keeps the built-in one, with a warning: the
+/// piano always starts.
+Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const logging::Log& log,
+                     const settings::Values& values, std::vector<std::string>& lines) {
+    settings::Settings initial;
+    for (const auto& [name, value] : values) {
+        auto with = settings::withChanges(initial, settings::Values{{name, value}});
+        if (with) {
+            initial = std::move(*with);
+        } else {
+            logging::warning(log, "settings.init: {}; using the built-in value",
+                             joined(with.error()));
+        }
     }
-    state.settings = std::move(*initial);
+    state.settings = std::move(initial);
     state.started = true;
     hooks.restartDevices(state.settings);
     settings::Values after = settings::valuesOf(state.settings);
@@ -121,13 +128,13 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
 }
 
 /// Carries out `command`.
-Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const pipe::Command& command,
-                 std::vector<std::string>& lines) {
+Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const logging::Log& log,
+                 const pipe::Command& command, std::vector<std::string>& lines) {
     if (const auto* init = std::get_if<pipe::InitSettings>(&command)) {
         if (state.started) {
             return std::unexpected(Failure("already started: settings.init comes only once"));
         }
-        return initSettings(state, hooks, init->values, lines);
+        return initSettings(state, hooks, log, init->values, lines);
     }
     if (!state.started) {
         return std::unexpected(Failure("not started yet: waiting for settings.init"));
@@ -196,7 +203,7 @@ std::vector<std::string> handleLine(ServiceState& state, const ServiceHooks& hoo
     }
 
     std::vector<std::string> events;
-    const Outcome outcome = carryOut(state, hooks, request->command, events);
+    const Outcome outcome = carryOut(state, hooks, log, request->command, events);
     if (request->id) {
         lines.push_back(outcome ? pipe::resultLine(*request->id, *outcome)
                                 : pipe::errorLine({.id = request->id,

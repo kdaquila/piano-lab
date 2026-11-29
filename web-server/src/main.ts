@@ -91,6 +91,9 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
             hub.fromService(event);
         },
         onStateChange: (state) => hub.setState(state),
+        // It keeps the built-in value for any setting it can't use: the settings layer keeps
+        // what it really started with, so the file is saved with that.
+        onReady: (_version, started) => settings.record(started),
     });
 
     let stopping: Promise<void> | undefined;
@@ -131,7 +134,8 @@ export async function runWebServer(options: RunOptions = {}): Promise<number> {
         openBrowser(url, (problem) => log.warn(problem));
     }
 
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
+    // SIGHUP is closing the console window, on Windows: there's a moment to save before it ends.
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP'] as const) {
         process.on(signal, () => void stop());
     }
     // A start that fails is logged by the audio service, and retried; one cut short by stopping

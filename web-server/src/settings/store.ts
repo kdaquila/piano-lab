@@ -4,7 +4,7 @@
 // (the audio service; from 0.9 the web server too) get their values from here, and never touch
 // the file.
 
-import { rm } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import type { SettingInfo, SettingValue, SettingValues } from '@piano-lab/web-api';
 import { withChanges } from './changes.ts';
 import {
@@ -13,6 +13,7 @@ import {
     pendingSuffix,
     readPendingSave,
     saveSettings,
+    saveText,
     writeSafely,
 } from './files.ts';
 import { sameValue } from './format.ts';
@@ -28,6 +29,10 @@ export interface SettingsLog {
 
 /** How long after the last change the file is saved, so a slider drag is one write. */
 export const saveDelayMs = 1000;
+
+/** Why every change is refused when the audio service's settings schema couldn't be read. */
+export const noSchema =
+    "settings can't be changed: piano-lab couldn't read the audio service's settings (see the log); restart piano-lab to try again";
 
 /** How long after a failed save it's tried again. */
 export const retryDelayMs = 5000;
@@ -138,6 +143,9 @@ export class SettingsStore {
 
     /** What's wrong with `changes` by the schema, or nothing: see `change`. Checks at once. */
     check(changes: SettingValues): string | undefined {
+        if (this.#options.schema === undefined) {
+            return noSchema;
+        }
         const checked = withChanges(this.#values, changes, this.#schema);
         return 'errors' in checked ? checked.errors.join('; ') : undefined;
     }
@@ -229,9 +237,10 @@ export class SettingsStore {
 
 /**
  * Finishes a save that was cut off: when `file` + `pendingSuffix` holds a whole save that the
- * file doesn't, saves it again, keeping whatever the file holds as `.bak` (it may be half
- * written, or edited by hand since). A broken copy (cut off itself, before the file was touched)
- * is just removed.
+ * file doesn't, writes that text again, exactly (it may be from another version of piano-lab; the
+ * file is then read as usual). A file edited by hand since is kept as `.bak` first; one that's
+ * just the save's start isn't. A broken copy (cut off itself, before the file was touched) is
+ * removed.
  */
 async function finishCutOffSave(
     file: string,
@@ -244,12 +253,12 @@ async function finishCutOffSave(
         await rm(pending, { force: true }).catch(() => {});
         return;
     }
-    const onDisk = await loadSettings(file, schema);
-    if ('text' in onDisk && onDisk.text === cutOff.text) {
+    const onDisk = await readFile(file, 'utf8').catch(() => undefined);
+    if (onDisk === cutOff.text) {
         await rm(pending, { force: true }).catch(() => {});
         return;
     }
-    const saved = await saveSettings(file, cutOff.values, schema, undefined);
+    const saved = await saveText(file, cutOff.text, schema, undefined);
     if ('error' in saved) {
         log.error(`couldn't finish the save that was cut off last time: ${saved.error}`);
         return;

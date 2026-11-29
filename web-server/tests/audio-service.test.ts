@@ -4,6 +4,7 @@
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AudioService, AudioServiceError, type Log, type Timings } from '../src/audio-service.ts';
+import type { SettingValues } from '@piano-lab/web-api';
 import type { ServiceEvent } from '../src/pipe.ts';
 
 /** Short timings, so the tests are quick. */
@@ -40,6 +41,7 @@ function fake(mode: string, overrides: Partial<Timings> = {}, maxQueuedBytes?: n
     const log = memoryLog();
     const events: ServiceEvent[] = [];
     const versions: string[] = [];
+    const startedWith: SettingValues[] = [];
     const service = new AudioService({
         command: {
             file: process.execPath,
@@ -48,12 +50,15 @@ function fake(mode: string, overrides: Partial<Timings> = {}, maxQueuedBytes?: n
         log,
         settings: () => startingSettings,
         onEvent: (event) => events.push(event),
-        onReady: (version) => versions.push(version),
+        onReady: (version, values) => {
+            versions.push(version);
+            startedWith.push(values);
+        },
         timings: { ...quick, ...overrides },
         ...(maxQueuedBytes === undefined ? {} : { maxQueuedBytes }),
     });
     started.push(service);
-    return { service, log, events, versions };
+    return { service, log, events, versions, startedWith };
 }
 
 /** Resolves once `condition` holds, checking every 10 ms; fails the test after `ms`. */
@@ -67,10 +72,12 @@ async function until(condition: () => boolean, ms = 2_000): Promise<void> {
 
 describe('AudioService', () => {
     it('starts, answers requests, and passes events on', async () => {
-        const { service, events, versions } = fake('normal');
+        const { service, events, versions, startedWith } = fake('normal');
         await service.start();
         expect(service.state).toBe('running');
         expect(versions).toEqual(['0.0.0-test']);
+        // What it started with, from its reply to settings.init.
+        expect(startedWith[0]?.['tuning.a4Hz']).toBe(442);
         expect(events[0]).toEqual({ event: 'log', params: { level: 'info', message: 'starting' } });
 
         const status = await service.request('status', {});

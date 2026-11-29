@@ -40,7 +40,7 @@ export async function renderSettings(
     });
     const cutOff = chosen === undefined ? await readPendingSave(installFile, schema) : undefined;
     const file = cutOff === undefined ? (chosen ?? installFile) : installFile + pendingSuffix;
-    const loaded = cutOff ?? (await loadSettings(file, schema));
+    const loaded = cutOff?.loaded ?? (await loadSettings(file, schema));
     if ('error' in loaded) {
         if (chosen !== undefined) {
             return { error: `--settings: ${loaded.error}` };

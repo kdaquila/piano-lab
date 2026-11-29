@@ -143,8 +143,12 @@ export interface AudioServiceOptions {
      * running.
      */
     settings: () => SettingValues;
-    /** Called each time the audio service is ready for requests, with its version. */
-    onReady?: (version: string) => void;
+    /**
+     * Called each time the audio service is ready for requests, with its version and the settings
+     * it started with: those given, but with the built-in value for any it couldn't use (it logs
+     * each).
+     */
+    onReady?: (version: string, settings: SettingValues) => void;
     /** Called whenever `state` changes. */
     onStateChange?: (state: RunState) => void;
     /** Shorter timings, for tests. */
@@ -456,7 +460,7 @@ export class AudioService {
         }
         const { log } = this.#options;
         this.#send(child, 'settings.init', this.#options.settings(), undefined).then(
-            () => {
+            (started) => {
                 if (this.#child !== child) {
                     return; // it stopped meanwhile
                 }
@@ -466,7 +470,7 @@ export class AudioService {
                 for (const waiter of this.#readyWaiters.splice(0)) {
                     waiter.resolve();
                 }
-                this.#options.onReady?.(version);
+                this.#options.onReady?.(version, started);
             },
             (error: unknown) => {
                 if (this.#child !== child || this.#stopping) {

@@ -159,7 +159,9 @@ async function render(args: readonly string[]): Promise<number> {
         return 1;
     }
     let input = '';
-    let renderArgs = [...args];
+    // The renderer's help describes piano-lab render's own options, --settings included; asked
+    // for alongside them, only the help is shown.
+    let renderArgs = help ? ['--help'] : [...args];
     if (!help && 'rest' in taken) {
         const schema = await readAudioSchema(program.file);
         if ('problem' in schema) {

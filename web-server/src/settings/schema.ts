@@ -84,21 +84,48 @@ export function combineSchemas(...schemas: readonly SettingsSchema[]): SettingsS
 /** How long `piano-lab-audio schema` may take, in milliseconds. It prints and exits at once. */
 const schemaTimeoutMs = 10_000;
 
-/** The audio service's schema, from `<program> schema`, or why it couldn't be had. */
-export function readAudioSchema(program: string): Promise<SettingsSchema | { problem: string }> {
+/** How many times `piano-lab-audio schema` is tried before giving up. */
+const schemaTries = 3;
+
+/**
+ * The audio service's schema, from `<program> schema`, or why it couldn't be had. Tried up to
+ * `schemaTries` times: a first run can be slow while antivirus checks the new program.
+ */
+export async function readAudioSchema(
+    program: string,
+): Promise<SettingsSchema | { problem: string }> {
+    let result = await readAudioSchemaOnce(program);
+    for (let tried = 1; tried < schemaTries && 'problem' in result; tried++) {
+        result = await readAudioSchemaOnce(program);
+    }
+    return result;
+}
+
+/** One try of `readAudioSchema`. */
+function readAudioSchemaOnce(program: string): Promise<SettingsSchema | { problem: string }> {
     return new Promise((resolve) => {
         const child = spawn(program, ['schema'], { stdio: ['ignore', 'pipe', 'pipe'] });
         const out: Buffer[] = [];
         const err: Buffer[] = [];
         child.stdout.on('data', (chunk: Buffer) => out.push(chunk));
         child.stderr.on('data', (chunk: Buffer) => err.push(chunk));
-        const timer = setTimeout(() => child.kill(), schemaTimeoutMs);
+        let timedOut = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            child.kill();
+        }, schemaTimeoutMs);
         child.on('error', (error) => {
             clearTimeout(timer);
             resolve({ problem: `couldn't run ${program}: ${error.message}` });
         });
         child.on('close', (code) => {
             clearTimeout(timer);
+            if (timedOut) {
+                resolve({
+                    problem: `${program} schema didn't answer within ${String(schemaTimeoutMs / 1000)} s`,
+                });
+                return;
+            }
             if (code !== 0) {
                 const stderr = Buffer.concat(err).toString('utf8').trim();
                 resolve({
