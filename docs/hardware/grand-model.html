@@ -112,6 +112,24 @@
      <option value="music">Sheet music</option>
     </select>
    </label>
+   <label class="row"><span>Fallboard</span>
+    <select id="fallboard">
+     <option value="open" selected>Open</option>
+     <option value="closed">Closed</option>
+    </select>
+   </label>
+   <label class="row"><span>Lid</span>
+    <select id="lidpos">
+     <option value="closed" selected>Closed</option>
+     <option value="open">Open on its prop</option>
+    </select>
+   </label>
+   <label class="row"><span>Music desk</span>
+    <select id="desk">
+     <option value="up" selected>Up</option>
+     <option value="down">Folded down</option>
+    </select>
+   </label>
    <label class="row"><span>Frame</span>
     <select id="frame">
      <option value="100" selected>Full window</option>
@@ -167,61 +185,68 @@ import { EXRLoader } from 'three/addons/loaders/EXRLoader.js';
 // [folder, key, label, default, min, max, step, unit]
 const SCHEMA = [
   ['Case', 'width', 'Width', 148, 135, 170, 0.1, 'cm'],
-  ['Case', 'totalDepth', 'Total depth (keybed front to back)', 61, 50, 91.4, 0.1, 'cm'],
-  ['Case', 'rimAboveKeys', 'Rim top above the key tops', 24, 12, 40, 0.1, 'cm'],
+  ['Case', 'totalDepth', 'Total depth (arm fronts to back)', 61, 50, 91.4, 0.1, 'cm'],
+  ['Case', 'rimAboveKeys', 'Rim top above the key tops', 24.8, 15, 40, 0.1, 'cm'],
   ['Case', 'rimThickness', 'Rim thickness', 2.5, 1.5, 6, 0.1, 'cm'],
   ['Case', 'keybedThickness', 'Keybed and bottom thickness', 2.5, 1.5, 5, 0.1, 'cm'],
   ['Case', 'wallGap', 'Gap to the wall', 7.6, 0, 40, 0.1, 'cm'],
 
-  ['Bent side', 'bendStart', 'Straight part behind the nameboard', 21, 0, 30, 0.1, 'cm'],
+  ['Bent side', 'bendStart', 'Straight part behind the case front', 19.5, 0, 40, 0.1, 'cm'],
   ['Bent side', 'bentInset', 'How far it bends in (at the back)', 22, 0, 70, 0.1, 'cm'],
   ['Bent side', 'bentCurve', 'Curve fullness', 45, 10, 90, 1, '%'],
   ['Bent side', 'tailRadius', 'Back corner radius', 12, 3, 40, 0.1, 'cm'],
 
+  ['Arms and keyslip', 'armDepth', 'Arms reach out in front of the case by', 17.5, 8, 30, 0.1, 'cm'],
+  ['Arms and keyslip', 'cheekWidth', 'Arm width', 6.5, 3, 12, 0.1, 'cm'],
+  ['Arms and keyslip', 'armRise', 'Arm top above the key tops', 2.5, 0, 8, 0.1, 'cm'],
+  ['Arms and keyslip', 'armRound', 'Arm front rounding (radius)', 3, 0.2, 6, 0.1, 'cm'],
+  ['Arms and keyslip', 'armCove', 'Curve where the arm meets the case front', 5, 0.5, 12, 0.1, 'cm'],
+  ['Arms and keyslip', 'keyslipThickness', 'Keyslip thickness', 1.8, 1, 3, 0.1, 'cm'],
+  ['Arms and keyslip', 'keyslipBelowKeys', 'Keyslip top below the key tops', 0.8, 0, 3, 0.1, 'cm'],
+
+  ['Fallboard', 'fallboardThickness', 'Board thickness', 1.8, 1, 3, 0.1, 'cm'],
+  ['Fallboard', 'fallboardFlapThickness', 'Front flap thickness', 1.5, 0.8, 3, 0.1, 'cm'],
+  ['Fallboard', 'fallboardClearance', 'Clearance over the black keys', 1, 0.3, 4, 0.1, 'cm'],
+  ['Fallboard', 'fallboardBackGap', 'Gap behind the key backs (open)', 0.5, 0, 4, 0.1, 'cm'],
+
   ['Lid', 'lidThickness', 'Thickness', 2.2, 1, 5, 0.1, 'cm'],
   ['Lid', 'lidOverhang', 'Overhang at the sides and back', 0.8, 0, 4, 0.1, 'cm'],
-  ['Lid', 'lidOverhangFront', 'Overhang at the front', 0.8, 0, 4, 0.1, 'cm'],
+  ['Lid', 'lidDeskGap', 'Front edge: gap behind the music desk', 1, 0, 10, 0.1, 'cm'],
+  ['Lid', 'lidOpenAngle', 'Opening on its prop', 32, 10, 50, 0.5, '°'],
 
-  ['Nameboard and desk ledge', 'nameboardHeight', 'Nameboard top above the key tops', 11, 4, 25, 0.1, 'cm'],
-  ['Nameboard and desk ledge', 'nameboardThickness', 'Nameboard thickness', 2.5, 1, 6, 0.1, 'cm'],
-  ['Nameboard and desk ledge', 'nameboardOverhang', 'Nameboard overhang over the key backs', 1, 0, 5, 0.1, 'cm'],
-  ['Nameboard and desk ledge', 'nameboardClearance', 'Nameboard clearance over the black keys', 1, 0.3, 4, 0.1, 'cm'],
-  ['Nameboard and desk ledge', 'deskLedgeDepth', 'Desk ledge depth (nameboard to lid)', 14, 6, 30, 0.1, 'cm'],
-  ['Nameboard and desk ledge', 'deskLedgeThickness', 'Desk ledge thickness', 1.8, 1, 4, 0.1, 'cm'],
-
-  ['Music desk', 'deskWidth', 'Width', 76, 40, 120, 0.1, 'cm'],
-  ['Music desk', 'deskHeight', 'Height', 30, 15, 45, 0.1, 'cm'],
+  ['Music desk', 'deskShelfHeight', 'Desk shelf top above the key tops', 17, 8, 24, 0.1, 'cm'],
+  ['Music desk', 'deskShelfThickness', 'Desk shelf thickness', 1.8, 1, 3, 0.1, 'cm'],
+  ['Music desk', 'deskWidth', 'Width', 84, 40, 120, 0.1, 'cm'],
+  ['Music desk', 'deskHeight', 'Height', 22, 15, 40, 0.1, 'cm'],
   ['Music desk', 'deskThickness', 'Thickness', 2, 1, 4, 0.1, 'cm'],
   ['Music desk', 'deskSlant', 'Lean-back', 14, 0, 30, 0.5, '°'],
-  ['Music desk', 'deskSetback', 'Set back from the nameboard', 1.5, 0, 10, 0.1, 'cm'],
-  ['Music desk', 'deskLipHeight', 'Lip height', 2, 0.5, 5, 0.1, 'cm'],
-  ['Music desk', 'deskLipDepth', 'Lip depth', 3.5, 1, 8, 0.1, 'cm'],
+  ['Music desk', 'deskSetback', 'Set back behind the fallboard', 1, 0, 10, 0.1, 'cm'],
+  ['Music desk', 'deskLipHeight', 'Music shelf (lip) height', 2, 0.5, 5, 0.1, 'cm'],
+  ['Music desk', 'deskLipDepth', 'Music shelf (lip) depth', 3, 1, 8, 0.1, 'cm'],
 
-  ['Cheek blocks', 'cheekWidth', 'Width', 6, 2, 12, 0.1, 'cm'],
-  ['Cheek blocks', 'cheekRise', 'Front height above the keys', 3, 0, 10, 0.1, 'cm'],
-
-  ['Legs and casters', 'legTop', 'Leg size at the top', 8.5, 4, 15, 0.1, 'cm'],
-  ['Legs and casters', 'legBottom', 'Leg size at the bottom', 5.5, 3, 15, 0.1, 'cm'],
-  ['Legs and casters', 'frontLegInset', 'Front legs: centre in from the sides', 5, 3, 20, 0.1, 'cm'],
-  ['Legs and casters', 'frontLegSetback', 'Front legs: centre behind the front', 7, 3, 30, 0.1, 'cm'],
-  ['Legs and casters', 'rearLegX', 'Rear leg: centre from the middle (+ treble)', -15, -60, 40, 0.1, 'cm'],
-  ['Legs and casters', 'rearLegInset', 'Rear leg: centre in from the back', 9, 4, 30, 0.1, 'cm'],
+  ['Legs and casters', 'legBlockSize', 'Leg block size', 13, 6, 20, 0.1, 'cm'],
+  ['Legs and casters', 'legBlockHeight', 'Leg block height', 6, 0, 12, 0.1, 'cm'],
+  ['Legs and casters', 'legTop', 'Leg size at the top', 10, 4, 16, 0.1, 'cm'],
+  ['Legs and casters', 'legBottom', 'Leg size at the bottom', 6, 3, 15, 0.1, 'cm'],
+  ['Legs and casters', 'frontLegInset', 'Front legs: centre in from the sides', 9, 3, 25, 0.1, 'cm'],
+  ['Legs and casters', 'frontLegSetback', 'Front legs: centre behind the arm fronts', 19, 3, 40, 0.1, 'cm'],
+  ['Legs and casters', 'rearLegX', 'Rear leg: centre from the middle (+ treble)', -10, -60, 40, 0.1, 'cm'],
+  ['Legs and casters', 'rearLegInset', 'Rear leg: centre in from the back', 8, 4, 30, 0.1, 'cm'],
   ['Legs and casters', 'casterDiameter', 'Caster wheel diameter', 4.4, 1, 8, 0.1, 'cm'],
   ['Legs and casters', 'casterWheelWidth', 'Caster wheels width (both)', 5.1, 0.4, 8, 0.1, 'cm'],
 
-  ['Lyre', 'lyreSetback', 'Pedal box front behind the keybed front', 10, 0, 30, 0.1, 'cm'],
-  ['Lyre', 'lyreBoxWidth', 'Pedal box width', 30, 20, 50, 0.1, 'cm'],
-  ['Lyre', 'lyreBoxHeight', 'Pedal box height', 7, 4, 12, 0.1, 'cm'],
-  ['Lyre', 'lyreBoxDepth', 'Pedal box depth', 14, 8, 25, 0.1, 'cm'],
+  ['Lyre', 'lyreSetback', 'Pedal box front behind the arm fronts', 24, 0, 45, 0.1, 'cm'],
+  ['Lyre', 'lyreBoxWidth', 'Pedal box width', 26, 20, 50, 0.1, 'cm'],
+  ['Lyre', 'lyreBoxHeight', 'Pedal box height', 6, 4, 12, 0.1, 'cm'],
+  ['Lyre', 'lyreBoxDepth', 'Pedal box depth', 12, 8, 25, 0.1, 'cm'],
   ['Lyre', 'lyreBoxLift', 'Pedal box height off the floor', 2, 0, 6, 0.1, 'cm'],
-  ['Lyre', 'lyreTopWidth', 'Width at the top (outside)', 24, 10, 50, 0.1, 'cm'],
-  ['Lyre', 'lyreArmWidth', 'Arm width', 3.5, 1.5, 8, 0.1, 'cm'],
-  ['Lyre', 'lyreArmDepth', 'Arm depth', 3, 1.5, 8, 0.1, 'cm'],
-  ['Lyre', 'lyreBulge', 'Arms bow outwards by', 3, 0, 10, 0.1, 'cm'],
-  ['Lyre', 'braceReach', 'Braces reach back by', 25, 5, 45, 0.1, 'cm'],
+  ['Lyre', 'lyrePostSpacing', 'Posts: outside width', 20, 10, 45, 0.1, 'cm'],
+  ['Lyre', 'lyrePostWidth', 'Post width', 3.5, 1.5, 8, 0.1, 'cm'],
+  ['Lyre', 'lyrePostDepth', 'Post depth', 3, 1.5, 8, 0.1, 'cm'],
+  ['Lyre', 'braceReach', 'Brace reaches back by', 15, 5, 40, 0.1, 'cm'],
 
   ['Pedals', 'pedalSpacing', 'Spacing (centre to centre)', 9.1, 4, 12, 0.1, 'cm'],
-  ['Pedals', 'pedalHeight', 'Height above the floor', 6, 2, 12, 0.1, 'cm'],
+  ['Pedals', 'pedalHeight', 'Height above the floor', 5.5, 2, 12, 0.1, 'cm'],
   ['Pedals', 'pedalSetback', 'Lever start (behind the box front)', 1.2, 0, 5, 0.1, 'cm'],
   ['Pedals', 'pedalTilt', 'Tilt (pad up)', 3.9, 0, 15, 0.1, '°'],
   ['Pedals', 'pedalLength', 'Length', 11.1, 8, 20, 0.1, 'cm'],
@@ -239,12 +264,12 @@ const SCHEMA = [
   ['Pedals', 'pedalSlotWidth', 'Slot width', 21, 10, 40, 0.1, 'cm'],
   ['Pedals', 'pedalSlotHeight', 'Slot height', 2.5, 1, 6, 0.1, 'cm'],
 
-  ['Keyboard (controller)', 'keyTop', 'Key top height', 74, 65, 85, 0.1, 'cm'],
+  ['Keyboard (controller)', 'keyTop', 'Key top height', 72, 65, 85, 0.1, 'cm'],
   ['Keyboard (controller)', 'keyboardHeight', 'Height (keybed to key tops)', 8, 4, 15, 0.1, 'cm'],
   ['Keyboard (controller)', 'controllerWidth', 'Body width', 132, 120, 145, 0.1, 'cm'],
   ['Keyboard (controller)', 'controllerDepth', 'Body depth', 34, 20, 45, 0.1, 'cm'],
   ['Keyboard (controller)', 'keyRangeWidth', 'Width of the 88 keys', 122, 115, 130, 0.1, 'cm'],
-  ['Keyboard (controller)', 'keySetback', 'Key fronts behind the keybed front', 2, 0, 20, 0.1, 'cm'],
+  ['Keyboard (controller)', 'keySetback', 'Key fronts behind the arm fronts', 2.2, 0, 20, 0.1, 'cm'],
   ['Keyboard (controller)', 'whiteKeyLength', 'White key length', 15, 10, 18, 0.1, 'cm'],
   ['Keyboard (controller)', 'whiteKeyHeight', 'White key height', 2.2, 1, 3, 0.1, 'cm'],
   ['Keyboard (controller)', 'blackKeyLength', 'Black key length', 9.5, 6, 12, 0.1, 'cm'],
@@ -253,7 +278,7 @@ const SCHEMA = [
 
   ['Speakers (firing down)', 'speakerWidth', 'Width', 20, 10, 35, 0.1, 'cm'],
   ['Speakers (firing down)', 'speakerDepth', 'Depth (front to back)', 18, 10, 35, 0.1, 'cm'],
-  ['Speakers (firing down)', 'speakerHeight', 'Height', 24, 10, 32, 0.1, 'cm'],
+  ['Speakers (firing down)', 'speakerHeight', 'Height', 20, 10, 32, 0.1, 'cm'],
   ['Speakers (firing down)', 'speakerLeftX', 'Left one: centre from the middle', -50, -70, 0, 0.1, 'cm'],
   ['Speakers (firing down)', 'speakerRightX', 'Right one: centre from the middle', 14, 0, 70, 0.1, 'cm'],
   ['Speakers (firing down)', 'speakerBack', 'Gap from the back', 1, 0, 30, 0.1, 'cm'],
@@ -267,7 +292,7 @@ const SCHEMA = [
   ['Electronics', 'ampLeft', 'Amp left edge (from the centre)', -36, -75, 70, 0.1, 'cm'],
   ['Electronics', 'ampWidth', 'Amp width', 13, 5, 30, 0.1, 'cm'],
   ['Electronics', 'ampHeight', 'Amp height', 4, 1, 15, 0.1, 'cm'],
-  ['Electronics', 'ampDepth', 'Amp depth', 13, 5, 30, 0.1, 'cm'],
+  ['Electronics', 'ampDepth', 'Amp depth', 12.5, 5, 30, 0.1, 'cm'],
   ['Electronics', 'ampBack', 'Amp gap from the back', 9, 0, 40, 0.1, 'cm'],
   ['Electronics', 'interfaceLeft', 'Interface left edge (from the centre)', -20, -75, 70, 0.1, 'cm'],
   ['Electronics', 'interfaceWidth', 'Interface width', 18, 5, 30, 0.1, 'cm'],
@@ -786,7 +811,7 @@ scene.add(wall);
 
 // ---------- The piano, built from the parameters ----------
 // Axes: x = width (bass on the left), y = up, z = towards the player.
-// Positions are in metres; the front of the keybed and the cheek blocks sits at z = FRONT.
+// Positions are in metres; the front of the arms and the keyslip sits at z = FRONT.
 const FRONT = 0.3;
 const SLOT_GAP = 0.008; // the pedal slot starts this far below the pedals' underside
 
@@ -931,48 +956,41 @@ function build(P) {
   const CHEEK = P.cheekWidth;
   const KEY_FRONT = FRONT - P.keySetback;
   const KEY_BACK = KEY_FRONT - P.whiteKeyLength;
-  // The nameboard: a fixed board standing just behind the keys, over the keyboard's back, which
-  // slides in and out under it. Its top is the desk ledge, where the music desk stands.
-  const NB_FRONT = KEY_BACK + P.nameboardOverhang;
-  const NB_BACK = NB_FRONT - P.nameboardThickness;
-  const NB_BOTTOM = KEY_Y + P.blackKeyRise + P.nameboardClearance;
-  const DESK_Y = KEY_Y + P.nameboardHeight;  // top of the desk ledge (= top of the nameboard)
-  const LID_FRONT = NB_BACK - P.deskLedgeDepth; // front face of the lid's front board
-  const LF_BACK = LID_FRONT - P.nameboardThickness;
+  const CASE_FRONT = FRONT - P.armDepth;     // the case's front edge, above the arms
+  const ARM_TOP = KEY_Y + P.armRise;
+  const KS_TOP = KEY_Y - P.keyslipBelowKeys; // the keyslip: a strip along the front of the keys
+  const KS_BACK = FRONT - P.keyslipThickness;
+
+  // The fallboard: a board hinged at its back, just above the black keys, with a flap hinged to
+  // its front. Closed, the board lies over the keys and the flap hangs down onto the keyslip.
+  // Open, the flap folds onto the board and the board swings up to stand behind the keys.
+  const FB_T = P.fallboardThickness, FL_T = P.fallboardFlapThickness;
+  const FB_Y = KEY_Y + P.blackKeyRise + P.fallboardClearance; // the hinge line, the board's underside
+  const FB_Z = KEY_BACK - P.fallboardBackGap;                 // the open board's front face
+  const FL_Z = FRONT - P.keyslipThickness / 2 - FL_T / 2;     // the closed flap's back face
+  const FB_LEN = FL_Z - FB_Z;                                 // the board, hinge to flap
+  const FL_LEN = FB_Y + FB_T - KS_TOP;                        // the flap, board to keyslip
+  const FB_TOP_OPEN = FB_Y + FB_LEN;
+  const CHEEK_BACK = FB_Z - FB_T - FL_T - 0.003;              // the arms end just behind the open fallboard
+  const DS_TOP = KEY_Y + P.deskShelfHeight;                   // the desk shelf, hidden behind the open fallboard
 
   wall.position.z = BACK - P.wallGap;
 
   // ---------- The case in plan ----------
   // The rim's outline seen from above: the bass side runs straight back (as a grand's spine),
   // the back is cut off straight, and the treble side bends in like a grand's bent side, in an
-  // S-curve that rounds into the back. The rim starts at the nameboard; in front of it are the
-  // cheek blocks and the keybed.
+  // S-curve that rounds into the back. In front of the rim are the arms, the keybed and the keys.
   const XR = W2 - P.bentInset;               // where the bent side ends, at the back corner
   const TAIL_R = Math.min(P.tailRadius, P.totalDepth * 0.6, Math.max(0.03, XR + W2 - 0.05));
-  const Z_BEND = NB_FRONT - P.bendStart;     // where the treble side starts to bend
+  const Z_BEND = Math.min(CASE_FRONT - P.bendStart, CHEEK_BACK); // where the treble side starts to bend
   const L = { W2, BACK, Z_BEND, XR, TAIL_R };
-  const outer = caseOutline(P, L, 0, NB_FRONT);
-  const inner = caseOutline(P, L, T, NB_FRONT);
+  const outer = caseOutline(P, L, 0, CHEEK_BACK);
+  const inner = caseOutline(P, L, T, CHEEK_BACK);
 
   const cabinet = new THREE.Group(); cabinet.name = 'case'; piano.add(cabinet);
 
   // The rim: one band around the outline, open at the front, from the case bottom to the lid.
   slab('rim', skin.wood, outer.concat([...inner].reverse()), KB_BOTTOM, RIM_TOP, cabinet);
-
-  // The lid: flat and closed for good, so things can stand on it. It covers the case from the
-  // desk ledge back, overhanging a little.
-  const lidOutline = clipZ(caseOutline(P, L, -P.lidOverhang, NB_FRONT), LID_FRONT + P.lidOverhangFront, true);
-  slab('lid', skin.wood, lidOutline, RIM_TOP, RIM_TOP + P.lidThickness, cabinet);
-
-  // The lid's front board: from the desk ledge up to the lid, across the inside of the rim.
-  if (RIM_TOP - DESK_Y > 0.002) {
-    slab('lid-front', skin.wood, clipZ(clipZ(inner, LID_FRONT, true), LF_BACK, false), DESK_Y - P.deskLedgeThickness, RIM_TOP, cabinet);
-  }
-  // The desk ledge: from the nameboard back to the lid's front board.
-  slab('desk-ledge', mat.wood, clipZ(clipZ(inner, NB_BACK, true), LF_BACK, false), DESK_Y - P.deskLedgeThickness, DESK_Y, cabinet);
-  // The nameboard, between the rim's sides.
-  const nbRange = xRangeAt(inner, NB_FRONT - 0.001);
-  box('nameboard', skin.wood, [nbRange[0], NB_BOTTOM, NB_BACK], [nbRange[1], DESK_Y, NB_FRONT], cabinet);
 
   // The case bottom (the keybed runs on under it): the speakers fire down through round
   // openings in it, each covered by acoustically transparent fabric.
@@ -993,16 +1011,25 @@ function build(P) {
     f.name = 'speaker-fabric'; f.receiveShadow = true;
     cabinet.add(f);
   }
-  // The keybed in front of the rim, between the cheek blocks.
-  box('keybed', mat.wood, [-W2 + CHEEK, KB_BOTTOM, NB_FRONT], [W2 - CHEEK, SHELF_TOP, FRONT], cabinet);
+  // The keybed between the arms, and the keyslip along its front edge. (The keyslip lifts off,
+  // as on a real piano, to slide the keyboard out.)
+  box('keybed', mat.wood, [-W2 + CHEEK, KB_BOTTOM, CHEEK_BACK], [W2 - CHEEK, SHELF_TOP, FRONT], cabinet);
+  box('keyslip', mat.wood, [-W2 + CHEEK, SHELF_TOP, KS_BACK], [W2 - CHEEK, KS_TOP, FRONT], cabinet);
 
-  // Cheek blocks: low at the front, sweeping up in a curve to the top of the rim, as on a grand.
-  const ARM_LOW = KEY_Y + P.cheekRise, ARM_DY = RIM_TOP - ARM_LOW, DROP = FRONT - NB_FRONT;
+  // The arms (side view): a block at key level reaching out in front of the case, rounded at the
+  // front, meeting the case's upright front edge in a hollow curve, as on a grand. Above the arm
+  // the case runs up to the lid, as deep as the fallboard, which closes between the two.
+  const ARM_R = Math.min(P.armRound, (ARM_TOP - KB_BOTTOM) * 0.45, (FRONT - CASE_FRONT) * 0.45);
+  const COVE = Math.min(P.armCove, (FRONT - CASE_FRONT) - ARM_R - 0.005, (RIM_TOP - ARM_TOP) * 0.8);
   const armShape = new THREE.Shape();      // shape coords: (u = z, v = y)
-  armShape.moveTo(NB_FRONT, KB_BOTTOM);
+  armShape.moveTo(CHEEK_BACK, KB_BOTTOM);
   armShape.lineTo(FRONT, KB_BOTTOM);
-  armShape.lineTo(FRONT, ARM_LOW);
-  armShape.bezierCurveTo(FRONT - 0.35 * DROP, ARM_LOW, NB_FRONT + 0.15 * DROP, RIM_TOP - 0.45 * ARM_DY, NB_FRONT, RIM_TOP);
+  armShape.lineTo(FRONT, ARM_TOP - ARM_R);
+  armShape.absarc(FRONT - ARM_R, ARM_TOP - ARM_R, ARM_R, 0, Math.PI / 2, false);
+  armShape.lineTo(CASE_FRONT + COVE, ARM_TOP);
+  armShape.absarc(CASE_FRONT + COVE, ARM_TOP + COVE, COVE, -Math.PI / 2, -Math.PI, true);
+  armShape.lineTo(CASE_FRONT, RIM_TOP);
+  armShape.lineTo(CHEEK_BACK, RIM_TOP);
   armShape.closePath();
   for (const [s, n] of [[-1, 'left'], [1, 'right']]) {
     const x0 = s < 0 ? -W2 : W2 - CHEEK, x1 = s < 0 ? -W2 + CHEEK : W2;
@@ -1010,31 +1037,56 @@ function build(P) {
     const arm = new THREE.Mesh(new THREE.ExtrudeGeometry(armShape, {
       depth: x1 - x0 - 2 * BEV, curveSegments: 24,
       bevelEnabled: true, bevelThickness: BEV, bevelSize: BEV, bevelOffset: -BEV, bevelSegments: 2,
-    }), mat.wood);
+    }), skin.wood);
     arm.geometry.translate(0, 0, BEV);
     arm.userData.profileUV = true;
     arm.rotation.y = -Math.PI / 2;         // shape u -> world z, extrusion -> world -x
     arm.position.x = x1;
-    arm.name = `cheek-${n}`;
+    arm.name = `arm-${n}`;
     arm.castShadow = arm.receiveShadow = true;
     cabinet.add(arm);
   }
 
-  // ---------- Music desk ----------
-  // A large, sturdy desk standing on the ledge behind the nameboard, leaning back, with a lip
-  // along its foot for music, a phone or a tablet.
-  const DESK_Z = NB_BACK - P.deskSetback;  // the desk board's front face, at its foot
+  // ---------- Fallboard ----------
+  const FBW = W2 - CHEEK - 0.002;
+  const fallboard = new THREE.Group(); fallboard.name = 'fallboard';
+  fallboard.position.set(0, FB_Y, FB_Z);   // turns about its hinge line
+  cabinet.add(fallboard);
+  box('fallboard-board', skin.wood, [-FBW, 0, 0], [FBW, FB_T, FB_LEN], fallboard);
+  const flapClosed = box('fallboard-flap', skin.wood, [-FBW, FB_T - FL_LEN, FB_LEN], [FBW, FB_T, FB_LEN + FL_T], fallboard);
+  const flapOpen = box('fallboard-flap', skin.wood, [-FBW, FB_T, FB_LEN - FL_LEN], [FBW, FB_T + FL_T, FB_LEN], fallboard);
+
+  // ---------- Desk shelf and music desk ----------
+  // The desk stands on a shelf behind the fallboard, leaning back, with a music shelf (lip) along
+  // its foot for music, a phone or a tablet. It is hinged along its back edge: it folds back to
+  // lie flat on the shelf, under the lid, as a grand's music desk does.
+  const DESK_Z = CHEEK_BACK - P.deskSetback - P.deskLipDepth - P.deskThickness; // the hinge, at the board's back
+  const SHELF_BACK = DESK_Z - P.deskHeight - 0.01;
+  slab('desk-shelf', mat.wood, clipZ(clipZ(inner, CHEEK_BACK, true), SHELF_BACK, false), DS_TOP - P.deskShelfThickness, DS_TOP, cabinet);
+  // Under the shelf's front edge, a dark panel closes off the inside, hidden behind the open
+  // fallboard. With the fallboard closed it's what shows above it, where a grand shows its
+  // action; the keyboard's back slides in underneath.
+  const cavity = xRangeAt(inner, CHEEK_BACK - 0.005);
+  box('key-cavity-back', mat.woodDark, [cavity[0], FB_Y, CHEEK_BACK - 0.012], [cavity[1], DS_TOP - P.deskShelfThickness, CHEEK_BACK], cabinet);
   const desk = new THREE.Group(); desk.name = 'music-desk';
-  desk.position.set(0, DESK_Y, DESK_Z);
-  desk.rotation.x = -P.deskSlant;
+  desk.position.set(0, DS_TOP, DESK_Z);
   cabinet.add(desk);
-  box('desk-board', mat.wood, [-P.deskWidth / 2, 0, -P.deskThickness], [P.deskWidth / 2, P.deskHeight, 0], desk);
-  box('desk-lip', mat.wood, [-P.deskWidth / 2, 0, 0], [P.deskWidth / 2, P.deskLipHeight, P.deskLipDepth], desk);
+  box('desk-board', mat.wood, [-P.deskWidth / 2, 0, 0], [P.deskWidth / 2, P.deskHeight, P.deskThickness], desk);
+  box('desk-lip', mat.wood, [-P.deskWidth / 2, 0, P.deskThickness], [P.deskWidth / 2, P.deskLipHeight, P.deskThickness + P.deskLipDepth], desk);
+  // The desk's support: a bar on its back, braced against the shelf while the desk is up.
+  const SUP_H = P.deskHeight * 0.55;
+  const supTop = [SUP_H * Math.cos(P.deskSlant), -SUP_H * Math.sin(P.deskSlant)];
+  const deskSupport = new THREE.Group(); deskSupport.name = 'desk-support'; cabinet.add(deskSupport);
+  for (const s of [-1, 1]) {
+    const x = s * P.deskWidth * 0.32;
+    rod('desk-support', mat.wood, 0.006, [x, DS_TOP + supTop[0], DESK_Z + supTop[1]], [x, DS_TOP + 0.006, DESK_Z + supTop[1] - SUP_H * 0.45], deskSupport);
+  }
 
   // On the desk: phone, tablet or sheet music, standing on the lip and leaning on the desk.
+  const DEV_Z = P.deskThickness + 0.002;
   function device(name, w, h, bezel, screenMat) {
     const d = new THREE.Group(); d.name = name;
-    d.position.set(0, P.deskLipHeight, 0.002);
+    d.position.set(0, P.deskLipHeight, DEV_Z);
     desk.add(d);
     box(`${name}-body`, mat.phone, [-w / 2, 0, 0], [w / 2, h, 0.008], d);
     box(`${name}-screen`, screenMat, [-w / 2 + bezel, bezel, 0.008], [w / 2 - bezel, h - bezel, 0.0085], d);
@@ -1043,7 +1095,7 @@ function build(P) {
   const phone  = device('phone', P.phoneWidth, P.phoneHeight, 0.003, phoneScreenMat);
   const tablet = device('tablet', P.tabletWidth, P.tabletHeight, 0.008, tabletScreenMat);
   const music = new THREE.Group(); music.name = 'sheet-music';
-  music.position.set(0, P.deskLipHeight, 0.002);
+  music.position.set(0, P.deskLipHeight, DEV_Z);
   desk.add(music);
   [-1, 1].forEach((s, i) => {
     const hinge = new THREE.Group();
@@ -1057,9 +1109,29 @@ function build(P) {
     hinge.add(page);
   });
 
+  // ---------- Lid ----------
+  // One piece, hinged along the spine (the bass side) as on a grand, and opening on a prop that
+  // stands on the treble side of the rim. Closed, it's flat, so things can stand on it. Its front
+  // edge is just behind the music desk (where the desk passes the lid's top), so the desk stands
+  // up in front of it, in an open recess behind the fallboard.
+  const LID_T = P.lidThickness;
+  const hDesk = THREE.MathUtils.clamp((RIM_TOP + LID_T - DS_TOP) / Math.cos(P.deskSlant), 0, P.deskHeight);
+  const LID_FRONT = DESK_Z - hDesk * Math.sin(P.deskSlant) - P.lidDeskGap;
+  const lidOutline = clipZ(caseOutline(P, L, -P.lidOverhang, CHEEK_BACK), LID_FRONT, true);
+  const HX = -W2 - P.lidOverhang;          // the lid's hinge line, along the spine
+  const lid = new THREE.Group(); lid.name = 'lid'; lid.position.set(HX, RIM_TOP, 0); cabinet.add(lid);
+  const lidBody = new THREE.Group(); lidBody.position.set(-HX, -RIM_TOP, 0); lid.add(lidBody);
+  slab('lid', skin.wood, lidOutline, RIM_TOP, RIM_TOP + LID_T, lidBody);
+  // The prop: on the treble side of the rim, near the lid's front.
+  const PROP_Z = LID_FRONT - 0.08;
+  const propX = xRangeAt(outer, PROP_Z)[1] - T / 2;
+  const propD = propX - HX - 0.03;         // where it meets the lid, measured from the hinge
+  const propTip = [HX + propD * Math.cos(P.lidOpenAngle), RIM_TOP + propD * Math.sin(P.lidOpenAngle)];
+  const prop = rod('lid-prop', mat.wood, 0.011, [propX, RIM_TOP, PROP_Z], [propTip[0], propTip[1], PROP_Z], cabinet);
+
   // ---------- Legs and casters ----------
-  // Three tapered square legs, as on a grand: two under the cheek blocks and one at the back,
-  // each on a brass twin-wheel caster.
+  // Three tapered square legs, as on a grand, each under a leg block: two under the arms, set
+  // back, and one at the back, each on a brass twin-wheel caster.
   const D = P.casterDiameter, WW = P.casterWheelWidth;
   const FORK_T = 0.0015, FORK_GAP = 0.0005, TOP_GAP = 0.0015, BRIDGE_T = 0.0025, SWIVEL_H = 0.0008, PLATE_T = 0.002;
   const CASTER_H = D + TOP_GAP + BRIDGE_T + SWIVEL_H + PLATE_T;
@@ -1068,13 +1140,16 @@ function build(P) {
     { name: 'leg-front-right', x: W2 - P.frontLegInset, z: FRONT - P.frontLegSetback },
     { name: 'leg-back', x: P.rearLegX, z: BACK + P.rearLegInset },
   ];
-  const legH = KB_BOTTOM - CASTER_H;
+  const LEG_TOP_Y = KB_BOTTOM - P.legBlockHeight;
+  const legH = LEG_TOP_Y - CASTER_H;
   const legGeo = new THREE.CylinderGeometry(P.legTop / Math.SQRT2, P.legBottom / Math.SQRT2, legH, 4, 1).rotateY(Math.PI / 4);
+  const BS = P.legBlockSize / 2;
   for (const l of legs) {
     const m = new THREE.Mesh(legGeo, mat.wood);
     m.position.set(l.x, CASTER_H + legH / 2, l.z);
     m.name = l.name; m.castShadow = m.receiveShadow = true;
     cabinet.add(m);
+    if (P.legBlockHeight > 0.002) box('leg-block', mat.wood, [l.x - BS, LEG_TOP_Y, l.z - BS], [l.x + BS, KB_BOTTOM, l.z + BS], cabinet);
   }
   // Casters (as on the upright model): two wheels side by side, a horn-shaped fork whose axle
   // trails behind the swivel, domed axle caps, a swivel race and a plate under the leg.
@@ -1128,37 +1203,22 @@ function build(P) {
   }
 
   // ---------- Lyre and pedals ----------
-  // A traditional grand-piano lyre: a pedal box near the floor, two arms bowing outwards up to
-  // the keybed, and two braces running back up to the case bottom.
+  // A modern, simple lyre: a pedal box near the floor, two straight posts up to a block under the
+  // keybed, and a brace running back up to the case bottom.
   const lyre = new THREE.Group(); lyre.name = 'lyre'; piano.add(lyre);
   const BOX_FRONT = FRONT - P.lyreSetback, BOX_BACK = BOX_FRONT - P.lyreBoxDepth;
   const BOX_Y0 = P.lyreBoxLift, BOX_Y1 = BOX_Y0 + P.lyreBoxHeight;
+  const BOX_MID = (BOX_FRONT + BOX_BACK) / 2;
   box('pedal-box', mat.wood, [-P.lyreBoxWidth / 2, BOX_Y0, BOX_BACK], [P.lyreBoxWidth / 2, BOX_Y1, BOX_FRONT], lyre);
-  const TOP_BLOCK = 0.03;                  // the block under the keybed the arms meet
-  box('lyre-top', mat.wood, [-P.lyreTopWidth / 2 - 0.01, KB_BOTTOM - TOP_BLOCK, BOX_BACK + P.lyreBoxDepth / 2 - P.lyreArmDepth / 2 - 0.01],
-      [P.lyreTopWidth / 2 + 0.01, KB_BOTTOM, BOX_BACK + P.lyreBoxDepth / 2 + P.lyreArmDepth / 2 + 0.01], lyre);
-  const ARM_W = P.lyreArmWidth, armY0 = BOX_Y1, armY1 = KB_BOTTOM - TOP_BLOCK;
-  const xBottom = P.lyreBoxWidth / 2 - ARM_W / 2 - 0.015, xTop = P.lyreTopWidth / 2 - ARM_W / 2;
+  const TOP_BLOCK = 0.025;                 // the block under the keybed the posts meet
+  const PW = P.lyrePostWidth, PD = P.lyrePostDepth, PX = P.lyrePostSpacing / 2;
+  box('lyre-top', mat.wood, [-PX - 0.01, KB_BOTTOM - TOP_BLOCK, BOX_MID - PD / 2 - 0.01], [PX + 0.01, KB_BOTTOM, BOX_MID + PD / 2 + 0.01], lyre);
   for (const s of [-1, 1]) {
-    // Front view: a curved band, its centre line bowing outwards between the box and the top.
-    const N = 32, outerEdge = [], innerEdge = [];
-    for (let k = 0; k <= N; k++) {
-      const t = k / N, y = armY0 + (armY1 - armY0) * t;
-      const xc = s * (xBottom + (xTop - xBottom) * t + P.lyreBulge * Math.sin(Math.PI * t));
-      outerEdge.push(new THREE.Vector2(xc + s * ARM_W / 2, y));
-      innerEdge.push(new THREE.Vector2(xc - s * ARM_W / 2, y));
-    }
-    const shape = new THREE.Shape(outerEdge.concat(innerEdge.reverse()));
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: P.lyreArmDepth, bevelEnabled: false });
-    geo.translate(0, 0, BOX_BACK + P.lyreBoxDepth / 2 - P.lyreArmDepth / 2);
-    const m = new THREE.Mesh(geo, mat.wood); m.name = `lyre-arm-${s < 0 ? 'left' : 'right'}`;
-    m.castShadow = m.receiveShadow = true;
-    lyre.add(m);
+    const xa = s * (PX - PW), xb = s * PX;
+    box(`lyre-post-${s < 0 ? 'left' : 'right'}`, mat.wood, [Math.min(xa, xb), BOX_Y1, BOX_MID - PD / 2],
+        [Math.max(xa, xb), KB_BOTTOM - TOP_BLOCK, BOX_MID + PD / 2], lyre);
   }
-  for (const s of [-1, 1]) {
-    const x = s * (P.lyreBoxWidth / 2 - 0.04);
-    rod('lyre-brace', mat.wood, 0.008, [x, BOX_Y1 - 0.01, BOX_BACK + 0.01], [x, KB_BOTTOM, BOX_BACK - P.braceReach], lyre);
-  }
+  rod('lyre-brace', mat.wood, 0.008, [0, BOX_Y1 - 0.01, BOX_BACK + 0.01], [0, KB_BOTTOM, BOX_BACK - P.braceReach], lyre);
   // The pedals come out of a dark slot in the box's front.
   const pedals = new THREE.Group(); pedals.name = 'pedals'; piano.add(pedals);
   const pedalGeo = pedalGeometry(P);
@@ -1186,19 +1246,20 @@ function build(P) {
     gear.add(cone);
   }
 
-  // Keyboard controller on the keybed: body + 88 keys. Its back slides under the nameboard.
+  // Keyboard controller on the keybed: body + 88 keys. Its back slides under the fallboard.
   const KEYS_W = P.keyRangeWidth;
   const WHITE_LEN = P.whiteKeyLength, WHITE_H = P.whiteKeyHeight;
   const BLACK_LEN = P.blackKeyLength, BLACK_H = P.blackKeyRise;
   const CTRL_W = P.controllerWidth;
   const CTRL_TOP = KEY_Y + P.controllerBackRise;
   const LIP_TOP = KEY_Y - WHITE_H - 0.004;
-  const ctrlBackZ = KEY_FRONT + 0.005 - P.controllerDepth;
+  const CTRL_FRONT = KEY_FRONT + 0.003;
+  const ctrlBackZ = CTRL_FRONT - P.controllerDepth;
   const controller = new THREE.Group(); controller.name = 'controller'; gear.add(controller);
-  box('controller-base', mat.controller, [-CTRL_W/2, SHELF_TOP, ctrlBackZ], [CTRL_W/2, LIP_TOP, KEY_FRONT + 0.005], controller);
+  box('controller-base', mat.controller, [-CTRL_W/2, SHELF_TOP, ctrlBackZ], [CTRL_W/2, LIP_TOP, CTRL_FRONT], controller);
   box('controller-back', mat.controller, [-CTRL_W/2, LIP_TOP, ctrlBackZ], [CTRL_W/2, CTRL_TOP, KEY_FRONT - WHITE_LEN], controller);
-  box('controller-cheek-l', mat.controller, [-CTRL_W/2, LIP_TOP, KEY_FRONT - WHITE_LEN], [-KEYS_W/2, CTRL_TOP, KEY_FRONT + 0.005], controller);
-  box('controller-cheek-r', mat.controller, [KEYS_W/2, LIP_TOP, KEY_FRONT - WHITE_LEN], [CTRL_W/2, CTRL_TOP, KEY_FRONT + 0.005], controller);
+  box('controller-cheek-l', mat.controller, [-CTRL_W/2, LIP_TOP, KEY_FRONT - WHITE_LEN], [-KEYS_W/2, CTRL_TOP, CTRL_FRONT], controller);
+  box('controller-cheek-r', mat.controller, [KEYS_W/2, LIP_TOP, KEY_FRONT - WHITE_LEN], [CTRL_W/2, CTRL_TOP, CTRL_FRONT], controller);
   const keys = new Map();
   const ww = KEYS_W / 52;
   const isBlack = m => [1, 3, 6, 8, 10].includes(m % 12);
@@ -1235,9 +1296,11 @@ function build(P) {
 
   return {
     piano, keys, gear, pedals, phone, tablet, music,
+    moving: { fallboard, flapClosed, flapOpen, desk, deskSupport, devices: [phone, tablet, music], lid, prop, openAngle: P.lidOpenAngle, slant: P.deskSlant },
     m: {
-      W2, T, BACK, KEY_Y, SHELF_TOP, KB_BOTTOM, RIM_TOP, KEY_FRONT, KEY_BACK, NB_FRONT, NB_BACK, NB_BOTTOM,
-      DESK_Y, DESK_Z, LID_FRONT, LF_BACK, CTRL_W, CTRL_TOP, ctrlBackZ, CHEEK, outer, inner, legs, CASTER_H,
+      W2, T, BACK, KEY_Y, SHELF_TOP, KB_BOTTOM, RIM_TOP, KEY_FRONT, KEY_BACK, CASE_FRONT, CHEEK_BACK, ARM_TOP,
+      KS_TOP, KS_BACK, LIP_TOP, CTRL_FRONT, FB_Y, FB_Z, FL_Z, FB_LEN, FB_TOP_OPEN, DS_TOP, DESK_Z, SHELF_BACK,
+      LID_FRONT, CTRL_W, CTRL_TOP, ctrlBackZ, CHEEK, outer, inner, legs, CASTER_H, LEG_TOP_Y,
       gearRects, L, BOX_FRONT, BOX_Y0, BOX_Y1, Z_BEND, TAIL_R, XR,
     },
   };
@@ -1360,50 +1423,53 @@ function measure(P, m) {
     const a = g[i], b = g[j];
     gaps.push(Math.max(Math.max(a.x0, b.x0) - Math.min(a.x1, b.x1), Math.max(a.z0, b.z0) - Math.min(a.z1, b.z1)));
   }
-  // Under the desk ledge the ceiling is lower than under the lid.
-  const ceiling = it => it.z1 > m.LF_BACK ? m.DESK_Y - P.deskLedgeThickness : m.RIM_TOP;
-  // The music desk's back face, where it passes the height of the lid: it mustn't reach the
-  // lid's front board below that.
-  const s = P.deskSlant, t = P.deskThickness;
-  const hAtRim = THREE.MathUtils.clamp((m.RIM_TOP - m.DESK_Y + t * Math.sin(s)) / Math.cos(s), 0, P.deskHeight);
-  const deskBackAtRim = m.DESK_Z - hAtRim * Math.sin(s) - t * Math.cos(s);
+  // Under the desk shelf the ceiling is lower than under the lid.
+  const ceiling = it => (it.z1 > m.SHELF_BACK && it.z0 < m.CHEEK_BACK) ? m.DS_TOP - P.deskShelfThickness : m.RIM_TOP;
+  const s = P.deskSlant;
   // Three legs: the case's centre (in plan) should sit well inside the triangle they make.
   const [c0, c1, c2] = m.legs.map(l => [l.x, l.z]);
-  const footprint = m.outer.concat([[m.W2, FRONT], [-m.W2, FRONT]]); // the rim plus the cheeks and keybed
+  const footprint = m.outer.concat([[m.W2, FRONT], [-m.W2, FRONT]]); // the rim plus the arms and keybed
   const centre = centroid(footprint);
   const triMargin = insideBy([c0, c1, c2], centre);
   const leverOuter = P.pedalSpacing + pedalHalfWidth(P, P.pedalSetback);
 
   const derived = [
-    ['Overall height (to the top of the lid)', cm(m.RIM_TOP + P.lidThickness)],
+    ['Overall height (to the top of the closed lid)', cm(m.RIM_TOP + P.lidThickness)],
     ['Footprint from the wall', cm(P.totalDepth + P.wallGap)],
     ['Knee room under the keybed', cm(m.KB_BOTTOM)],
-    ['Space between the cheek blocks', cm(2 * (m.W2 - m.CHEEK))],
+    ['Space between the arms', cm(2 * (m.W2 - m.CHEEK))],
+    ['Fallboard, open: top above the key tops', cm(m.FB_TOP_OPEN - m.KEY_Y)],
+    ['Music desk top above the floor (up)', cm(m.DS_TOP + P.deskHeight * Math.cos(s))],
+    ['Desk shelf depth', cm(m.CHEEK_BACK - m.SHELF_BACK)],
     ['Case depth behind the keyboard (inside)', cm(m.ctrlBackZ - (m.BACK + m.T))],
     ['Inside height (case bottom to lid)', cm(m.RIM_TOP - m.SHELF_TOP)],
-    ['Lid depth (front to back)', cm(m.LID_FRONT + P.lidOverhangFront - (m.BACK - P.lidOverhang))],
+    ['Lid depth (front to back)', cm(m.LID_FRONT - (m.BACK - P.lidOverhang))],
+    ['Open recess behind the fallboard (case front to lid)', cm(m.CASE_FRONT - m.LID_FRONT)],
     ['Width of the straight back', cm(m.XR - m.TAIL_R + m.W2)],
     ['Bent side length (curved part)', cm(m.Z_BEND - (m.BACK + m.TAIL_R))],
-    ['Desk ledge height above the key tops', cm(m.DESK_Y - m.KEY_Y)],
-    ['Lid above the desk ledge', cm(m.RIM_TOP - m.DESK_Y)],
-    ['Leg length (caster to keybed)', cm(m.KB_BOTTOM - m.CASTER_H)],
+    ['Leg length (caster to leg block)', cm(m.LEG_TOP_Y - m.CASTER_H)],
   ];
   // [label, margin (cm), minimum wanted (cm)]
   const checks = [
-    ['Keyboard fits between the cheek blocks (each side)', cm(m.W2 - m.CHEEK - m.CTRL_W / 2), 1],
-    ['Nameboard clears the black keys', cm(m.NB_BOTTOM - (m.KEY_Y + P.blackKeyRise)), 0.5],
-    ['Keyboard back slides under the nameboard', cm(m.NB_BOTTOM - m.CTRL_TOP), 0.5],
-    // The keyboard's body runs on behind the nameboard, inside the rim.
-    ['Keyboard fits inside the rim', cm(rectInsideBy(caseOutline(P, m.L, m.T, FRONT), { x0: -m.CTRL_W / 2, x1: m.CTRL_W / 2, z0: m.ctrlBackZ, z1: m.NB_FRONT })), 0.5],
+    ['Keyboard fits between the arms (each side)', cm(m.W2 - m.CHEEK - m.CTRL_W / 2), 1],
+    ['Keyboard clears the keyslip', cm(m.KS_BACK - m.CTRL_FRONT), 0],
+    ['Keyslip hides the keyboard\'s front edge', cm(m.KS_TOP - m.LIP_TOP), 0.3],
+    ['Fallboard clears the black keys', cm(m.FB_Y - (m.KEY_Y + P.blackKeyRise)), 0.5],
+    ['Closed fallboard\'s flap clears the key fronts', cm(m.FL_Z - m.KEY_FRONT), 0.2],
+    ['Keyboard back slides under the fallboard', cm(m.FB_Y - m.CTRL_TOP), 0.5],
+    ['Open fallboard stays under the lid', cm(m.RIM_TOP - m.FB_TOP_OPEN), 1],
+    ['Open fallboard hides the desk shelf', cm(m.FB_TOP_OPEN - m.DS_TOP), 0],
+    ['Folded music desk fits under the lid', cm(m.RIM_TOP - (m.DS_TOP + P.deskThickness + P.deskLipDepth)), 0.5],
+    ['Tablet fits the music desk (height)', cm(P.deskHeight - P.deskLipHeight - P.tabletHeight), 0],
+    // The keyboard's body runs on behind the arms, inside the rim.
+    ['Keyboard fits inside the rim', cm(rectInsideBy(caseOutline(P, m.L, m.T, FRONT), { x0: -m.CTRL_W / 2, x1: m.CTRL_W / 2, z0: m.ctrlBackZ, z1: m.CHEEK_BACK })), 0.5],
     ['Keyboard back clears the gear', cm(m.ctrlBackZ - Math.max(...g.map(it => it.z1))), 1],
     ['Gear fits inside the rim', cm(Math.min(...g.map(it => rectInsideBy(m.inner, it)))), 0.5],
     ['Gear doesn\'t overlap', cm(Math.min(...gaps)), 0.5],
-    ['Gear fits under the lid and desk ledge', cm(Math.min(...g.map(it => ceiling(it) - it.y1))), 1],
-    ['Music desk clears the lid\'s front board', cm(deskBackAtRim - m.LID_FRONT), 1],
-    ['Tablet fits the music desk (height)', cm(P.deskHeight - P.deskLipHeight - P.tabletHeight), 0],
+    ['Gear fits under the lid and desk shelf', cm(Math.min(...g.map(it => ceiling(it) - it.y1))), 1],
     ['The bent side has room to curve', cm(m.Z_BEND - (m.BACK + m.TAIL_R)), 10],
     ['Stands steady: centre inside the three legs', cm(triMargin), 10],
-    ['Legs stand under the case', cm(Math.min(...m.legs.map(l => insideBy(footprint, [l.x, l.z]) - P.legTop / 2))), 0],
+    ['Leg blocks sit under the case', cm(Math.min(...m.legs.map(l => insideBy(footprint, [l.x, l.z]) - P.legBlockSize / 2))), 0],
     ['Knee room under the keybed', cm(m.KB_BOTTOM), 60],
     ['Pedals come out of the pedal box', cm(Math.min(P.pedalHeight - SLOT_GAP - m.BOX_Y0, m.BOX_Y1 - (P.pedalHeight - SLOT_GAP + P.pedalSlotHeight))), 0.5],
     ['Pedal slot fits the box', cm((P.lyreBoxWidth - P.pedalSlotWidth) / 2), 1],
@@ -1457,7 +1523,7 @@ function rebuild() {
     (o.userData.profileUV ? profileUV : boxUV)(o.geometry, tile, seed++);
   });
   scene.add(current.piano);
-  applyShelf(shelfSel.value);
+  applyMoving();
   ptChanged();
   const report = measure(P, current.m);
   renderReport(report);
@@ -1469,11 +1535,31 @@ function requestRebuild() { dirty = true; }
 
 // ---------- Toggles ----------
 const shelfSel = document.getElementById('shelf');
+// The moving parts: the fallboard, the lid (open on its prop or closed) and the music desk.
+const fallSel = document.getElementById('fallboard');
+const lidSel = document.getElementById('lidpos');
+const deskSel = document.getElementById('desk');
+function deskIsUp() { return deskSel.value === 'up'; }
 function applyShelf(v) {
   if (!current) return;
-  current.phone.visible = v === 'phone'; current.tablet.visible = v === 'tablet'; current.music.visible = v === 'music';
+  const up = deskIsUp();
+  current.phone.visible = up && v === 'phone'; current.tablet.visible = up && v === 'tablet'; current.music.visible = up && v === 'music';
+}
+function applyMoving() {
+  if (!current) return;
+  const mv = current.moving;
+  const fbOpen = fallSel.value === 'open';
+  mv.fallboard.rotation.x = fbOpen ? -Math.PI / 2 : 0;
+  mv.flapClosed.visible = !fbOpen; mv.flapOpen.visible = fbOpen;
+  const up = deskIsUp();
+  mv.desk.rotation.x = up ? -mv.slant : -Math.PI / 2;
+  mv.deskSupport.visible = up;
+  mv.lid.rotation.z = lidSel.value === 'open' ? mv.openAngle : 0;
+  mv.prop.visible = lidSel.value === 'open';
+  applyShelf(shelfSel.value);
 }
 shelfSel.addEventListener('change', () => { applyShelf(shelfSel.value); ptChanged(); });
+for (const el of [fallSel, lidSel, deskSel]) el.addEventListener('change', () => { applyMoving(); ptChanged(); });
 
 const xray = document.getElementById('xray');
 xray.addEventListener('change', () => {
@@ -1523,7 +1609,7 @@ wallBox.addEventListener('change', () => { wall.visible = wallBox.checked; ptCha
 // and denoising. (Not the path-traced still itself: switching it on loads and compiles a lot, which
 // shouldn't start by surprise on a reload.)
 const PANEL_KEY = 'piano-grand-panel';
-const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel, frame: frameSel,
+const panelControls = { xray, wall: wallBox, finish: finishSel, shelf: shelfSel, fallboard: fallSel, lid: lidSel, desk: deskSel, frame: frameSel,
   ptSamples: document.getElementById('ptsamples'), ptDenoise: document.getElementById('ptdenoise') };
 try {
   const saved = JSON.parse(localStorage.getItem(PANEL_KEY)) ?? {};
