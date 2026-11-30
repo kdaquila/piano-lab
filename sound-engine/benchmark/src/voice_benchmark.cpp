@@ -65,21 +65,24 @@ template <typename W, typename R> Timing fastest(W work, R reference) {
 }
 
 /// The reference workload: `modes` points each turned on the unit circle once a sample for one
-/// second, the arithmetic of the string's inner loop without anything around it.
+/// second, the arithmetic of the string's inner loop without anything around it. One point at a
+/// time through the whole second, as the keyboard renders one key at a time: each step depends on
+/// the last, so the compiler can't spread points across vector lanes, which would make the
+/// reference's speed depend on the CPU's vector width while the strings' doesn't.
 double timeReference(std::size_t modes) {
     const double step = 2.0 * std::numbers::pi * 440.0 / sampleRate;
     const double cosStep = std::cos(step);
     const double sinStep = std::sin(step);
-    std::vector<double> cosines(modes, 1.0);
-    std::vector<double> sines(modes, 0.0);
     const auto start = std::chrono::steady_clock::now();
     double sum = 0.0;
-    for (std::size_t sample = 0; sample < renderSamples; ++sample) {
-        for (std::size_t m = 0; m < modes; ++m) {
-            sum += sines[m];
-            const double cos = (cosines[m] * cosStep) - (sines[m] * sinStep);
-            sines[m] = (sines[m] * cosStep) + (cosines[m] * sinStep);
-            cosines[m] = cos;
+    for (std::size_t m = 0; m < modes; ++m) {
+        double cos = 1.0;
+        double sin = 0.0;
+        for (std::size_t sample = 0; sample < renderSamples; ++sample) {
+            sum += sin;
+            const double turned = (cos * cosStep) - (sin * sinStep);
+            sin = (sin * cosStep) + (cos * sinStep);
+            cos = turned;
         }
     }
     const double took = secondsSince(start);

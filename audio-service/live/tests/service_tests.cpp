@@ -313,11 +313,11 @@ TEST_CASE("the load is reported once a second, and kept for status") {
     CHECK(load.average == Catch::Approx(0.3));
     CHECK(state.load.peak == load.peak);
 
-    // Nothing played since: reported as 0, a second later.
+    // No blocks at all since (no output open): nothing to report, and status says 0.
     CHECK(live::liveEvents(state, *links, 6.5).empty());
-    const auto idle = live::liveEvents(state, *links, 7.0);
-    REQUIRE(idle.size() == 1);
-    CHECK(std::get<pipe::Load>(idle[0]).peak == 0.0);
+    CHECK(live::liveEvents(state, *links, 7.0).empty());
+    CHECK(state.load.peak == 0.0);
+    CHECK(state.load.average == 0.0);
 }
 
 TEST_CASE("held keys map to MIDI notes across the whole keyboard") {

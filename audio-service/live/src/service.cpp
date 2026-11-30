@@ -249,7 +249,10 @@ std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links, double
         const Load load = takeLoad(links);
         state.load = {.peak = load.peak, .average = load.average};
         state.loadTakenAt = now;
-        events.emplace_back(state.load);
+        // No blocks timed means no audio is running (no output open): there's no load to show.
+        if (load.peak > 0.0 || load.average > 0.0) {
+            events.emplace_back(state.load);
+        }
     }
     return events;
 }
