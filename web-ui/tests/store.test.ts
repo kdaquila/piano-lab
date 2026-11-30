@@ -38,7 +38,9 @@ describe('the store', () => {
         store.getState().addLog('error', 'string.gain: 7 is out of range', 2);
         store.getState().dropPianoLabLog();
         const { logIds, logById } = store.getState();
-        expect(logIds.map((id) => logById[id]?.message)).toEqual(['string.gain: 7 is out of range']);
+        expect(logIds.map((id) => logById[id]?.message)).toEqual([
+            'string.gain: 7 is out of range',
+        ]);
     });
 
     it('shows a lasting problem only while it lasts', () => {
