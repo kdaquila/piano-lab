@@ -440,13 +440,14 @@ describe('the web UI', () => {
 describe('the WebSocket', () => {
     it('tells a new client the current state', async () => {
         const { socket, events } = await connect();
-        await until(() => events.length >= 3);
+        await until(() => events.length >= 4);
         expect(events[0]).toEqual({ type: 'service', state: 'running' });
         expect(events[1]).toMatchObject({
             type: 'settings',
             values: { 'sine.gain': expect.any(Number) },
         });
         expect(events[2]).toEqual({ type: 'keys', keys: [] });
+        expect(events[3]).toEqual({ type: 'problems', problems: [] });
         // Then the recent log lines, so it hears about problems from before it connected.
         await until(() => events.some((e) => e.type === 'log'));
         expect(events.find((e) => e.type === 'log')).toEqual({
@@ -454,6 +455,7 @@ describe('the WebSocket', () => {
             level: 'info',
             message: 'starting',
             at: expect.any(Number),
+            problem: false,
         });
         socket.close();
     });
@@ -515,6 +517,45 @@ describe('the live hub', () => {
         for (const into of sent) {
             expect(JSON.parse(into.at(-1) ?? '')).toEqual({ type: 'devices', devices });
         }
+    });
+
+    it('keeps the lasting problems, tells new clients, and forgets them when the service stops', () => {
+        const hub = new LiveHub();
+        hub.setState('running');
+        const first: string[] = [];
+        hub.add({ bufferedAmount: 0, send: (data) => first.push(data) });
+        const events = (into: string[]) => into.map((data) => JSON.parse(data) as Event);
+        const problems = [{ level: 'warning' as const, message: 'no MIDI inputs found' }];
+
+        hub.fromService({ event: 'problems', params: { problems } });
+        expect(events(first).at(-1)).toEqual({ type: 'problems', problems });
+        // The same list again changes nothing, so it isn't sent again.
+        const count = first.length;
+        hub.fromService({ event: 'problems', params: { problems: [...problems] } });
+        expect(first).toHaveLength(count);
+
+        const second: string[] = [];
+        hub.add({ bufferedAmount: 0, send: (data) => second.push(data) });
+        expect(events(second)).toContainEqual({ type: 'problems', problems });
+
+        // A restarting audio service has no devices open, so none of their problems.
+        hub.setState('restarting');
+        expect(events(first).at(-1)).toEqual({ type: 'problems', problems: [] });
+    });
+
+    it('passes on whether a log line says a lasting problem began', () => {
+        const hub = new LiveHub();
+        const sent: string[] = [];
+        hub.add({ bufferedAmount: 0, send: (data) => sent.push(data) });
+        hub.fromService({
+            event: 'log',
+            params: { level: 'warning', message: 'no MIDI inputs found', problem: true },
+        });
+        expect(JSON.parse(sent.at(-1) ?? '')).toMatchObject({
+            type: 'log',
+            message: 'no MIDI inputs found',
+            problem: true,
+        });
     });
 });
 

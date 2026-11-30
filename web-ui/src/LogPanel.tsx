@@ -1,10 +1,12 @@
-// The log: a status line along the bottom that says whether all's well, turning amber or red when
-// piano-lab reports a problem, and the full log in a panel it opens.
+// The log: a status line along the bottom that says whether all's well, turning amber or red
+// while something is wrong, and the full log in a panel it opens. A lasting problem (no MIDI
+// input, say) stays on the status line for as long as it's true; a one-off (notes dropped) until
+// the log panel has shown it. The log keeps them all.
 
 import { Box, Button, Drawer, IconButton, Stack, Typography } from '@mui/material';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { usePiano } from './piano.tsx';
-import type { LogEntry } from './store.ts';
+import { statusProblem, type LogEntry } from './store.ts';
 
 /** The colour of each level, from the theme. */
 const levelColor: Record<LogEntry['level'], string> = {
@@ -18,19 +20,9 @@ function time(at: number): string {
     return new Date(at).toLocaleTimeString(undefined, { hour12: false });
 }
 
-/** The status line: the most recent problem since the log was last cleared, or that all's well. */
+/** The status line: what's wrong (see `statusProblem`), or that all's well. */
 export function LogStatus({ onOpen }: { onOpen: () => void }): ReactNode {
-    const worst = usePiano((state) => {
-        let found: LogEntry | undefined;
-        for (const id of state.logIds) {
-            const entry = state.logById[id];
-            if (entry === undefined || entry.level === 'info') continue;
-            if (found === undefined || entry.level === 'error' || found.level === 'warning') {
-                found = entry;
-            }
-        }
-        return found;
-    });
+    const worst = usePiano(statusProblem);
     return (
         <Button
             onClick={onOpen}
@@ -62,6 +54,14 @@ export function LogPanel({ open, onClose }: { open: boolean; onClose: () => void
     const ids = usePiano((state) => state.logIds);
     const byId = usePiano((state) => state.logById);
     const clear = usePiano((state) => state.clearLog);
+    const markSeen = usePiano((state) => state.markLogSeen);
+    const anyUnseen = usePiano((state) =>
+        state.logIds.some((id) => state.logById[id]?.seen === false),
+    );
+    // While it's open, every line in it has been seen, those arriving meanwhile included.
+    useEffect(() => {
+        if (open && anyUnseen) markSeen();
+    }, [open, anyUnseen, markSeen]);
     return (
         <Drawer anchor="bottom" open={open} onClose={onClose}>
             <Box

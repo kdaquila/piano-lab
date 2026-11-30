@@ -12,6 +12,7 @@ add_library(pianolab_live
     src/live_midi.cpp
     src/monitor.cpp
     src/pipe_io.cpp
+    src/problems.cpp
     src/recorder.cpp
     src/server.cpp
     src/service.cpp
@@ -30,6 +31,7 @@ pianolab_add_tests(pianolab_live_tests
         tests/live_midi_tests.cpp
         tests/audio_core_tests.cpp
         tests/devices_tests.cpp
+        tests/problems_tests.cpp
         tests/service_tests.cpp
     LINK pianolab::live pianolab::music_io pianolab::juce
 )

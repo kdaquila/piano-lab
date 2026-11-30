@@ -77,3 +77,14 @@ export const LogLevel = Type.Union([
     Type.Literal('error'),
 ]);
 export type LogLevel = Type.Static<typeof LogLevel>;
+
+/**
+ * A problem that lasts until something changes, e.g. no MIDI input plugged in or an audio output
+ * that wouldn't open (as opposed to a one-off, e.g. notes dropped once).
+ */
+export const Problem = Type.Object({
+    level: Type.Union([Type.Literal('warning'), Type.Literal('error')]),
+    /** What's wrong, for people. */
+    message: Type.String(),
+});
+export type Problem = Type.Static<typeof Problem>;
