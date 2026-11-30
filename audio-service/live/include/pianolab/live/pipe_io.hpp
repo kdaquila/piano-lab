@@ -58,8 +58,15 @@ void setWake(Inbox& inbox, std::function<void()> wake);
 /// web server stopped reading), in which case the line is lost.
 bool writeLine(std::string_view line);
 
-/// `log`, also sending each message at `level` or above to stdout as a `log` event, so the web
-/// server can show it.
-[[nodiscard]] logging::Log withLogEvents(logging::Log log, logging::LogLevel level);
+/// Where the audio service logs.
+struct ServiceLogs {
+    logging::Log log; ///< everything, except what goes to `problems`
+    /// Lasting problems, as each begins (see `pipe::LogLine::problem`).
+    logging::Log problems;
+};
+
+/// `log` twice, each also sending every message at `level` or above to stdout as a `log` event,
+/// so the web server can show it: those written to `problems` are marked as lasting problems.
+[[nodiscard]] ServiceLogs withLogEvents(const logging::Log& log, logging::LogLevel level);
 
 } // namespace pianolab::live

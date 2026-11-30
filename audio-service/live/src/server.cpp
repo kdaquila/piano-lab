@@ -9,6 +9,7 @@
 #include <pianolab/live/devices.hpp>
 #include <pianolab/live/monitor.hpp>
 #include <pianolab/live/pipe_io.hpp>
+#include <pianolab/live/problems.hpp>
 #include <pianolab/live/recorder.hpp>
 #include <pianolab/live/server.hpp>
 #include <pianolab/live/service.hpp>
@@ -218,22 +219,30 @@ juce::String openAudioDevice(juce::AudioDeviceManager& manager, const AudioChoic
 /// Opens the audio output `settings` asks for, falling back to the defaults for anything it
 /// can't (see `chooseAudioOutput`), and to the default output, at the same sample rate and buffer
 /// size, if the chosen one won't open. A sample rate or buffer size the device can't do becomes
-/// its closest one (JUCE's choice). Logs what happened; returns whether any device opened. Sets
-/// `scanned` to the device types it found, scanned while no device was open.
+/// its closest one (JUCE's choice). Adds to `problems` each setting it couldn't follow, and a
+/// device that wouldn't open; logs the rest. Returns whether any device opened. Sets `scanned` to
+/// the device types it found, scanned while no device was open.
 bool openAudio(juce::AudioDeviceManager& manager, const settings::AudioSettings& settings,
-               const logging::Log& log, std::vector<AudioDeviceType>& scanned) {
+               const logging::Log& log, std::vector<AudioDeviceType>& scanned,
+               std::vector<Problem>& problems) {
+    const auto warn = [&problems](std::string message) {
+        problems.push_back({.level = logging::LogLevel::Warning, .message = std::move(message)});
+    };
+    const auto fail = [&problems](std::string message) {
+        problems.push_back({.level = logging::LogLevel::Error, .message = std::move(message)});
+    };
     const auto validated = settings::validate(settings);
     for (const auto& problem : validated.errors) {
-        logging::warning(log, "{}", problem.message);
+        warn(problem.message);
     }
     const settings::AudioSettings& audio = *validated.config;
     scanned = audioDeviceTypes(manager, log);
     const auto choice = chooseAudioOutput(audio, scanned);
     for (const auto& problem : choice.warnings) {
-        logging::warning(log, "{}", problem.message);
+        warn(problem.message);
     }
     if (choice.type.empty()) {
-        logging::error(log, "no audio output found; running silently");
+        fail("no audio output found; running silently");
         return false;
     }
 
@@ -245,21 +254,21 @@ bool openAudio(juce::AudioDeviceManager& manager, const settings::AudioSettings&
         const auto fallback = chooseAudioOutput({}, scanned);
         const bool isDifferent = fallback.type != choice.type || fallback.output != choice.output;
         if (!fallback.type.empty() && isDifferent) {
-            logging::warning(log, R"(audio: "{}" ({}) couldn't be opened{}; trying "{}" ({}))",
+            warn(std::format(R"(audio: "{}" ({}) couldn't be opened{}; trying "{}" ({}))",
                              choice.output, choice.type,
                              problem.isEmpty() ? std::string{} : ": " + utf8(problem),
-                             fallback.output, fallback.type);
+                             fallback.output, fallback.type));
             problem = openAudioDevice(manager, fallback, audio);
         }
     }
     auto* device = manager.getCurrentAudioDevice();
     if (device == nullptr) {
-        logging::error(log, "no audio output could be opened{}; running silently",
-                       problem.isEmpty() ? std::string{} : ": " + utf8(problem));
+        fail(std::format("no audio output could be opened{}; running silently",
+                         problem.isEmpty() ? std::string{} : ": " + utf8(problem)));
         return false;
     }
     if (problem.isNotEmpty()) {
-        logging::warning(log, "audio output: {}", utf8(problem));
+        warn("audio output: " + utf8(problem));
     }
     if (device->getCurrentSampleRate() != audio.sampleRate) {
         logging::info(log, "audio: the device can't run at {} Hz; using its closest, {} Hz",
@@ -308,10 +317,6 @@ struct Rig {
     settings::MidiSettings midiSettings;     ///< which MIDI inputs to open
     std::vector<OpenInput> midi;             ///< the MIDI inputs open, in the order they opened
     std::size_t screenInput = maxMidiInputs; ///< the input queue for notes played on screen
-    /// The `midi.inputs` warnings last logged, so a device change only logs new ones.
-    std::vector<std::string> midiWarnings;
-    /// The identifiers of inputs that wouldn't open, already logged, until one opens.
-    std::vector<std::string> unopenable;
     MonitorState monitor;
     EventState events;
     /// A keyboard with new settings, waiting for room in `links->keyboards`.
@@ -319,27 +324,27 @@ struct Rig {
 };
 
 /// Opens and closes MIDI inputs so the open ones are those `rig`'s settings choose out of
-/// `available` (see `planMidiInputs`); inputs still chosen are left alone. Logs what changed,
-/// leaving out warnings already logged and inputs that again won't open. Returns false if an input
-/// couldn't be opened, so it's worth trying again later.
+/// `available` (see `planMidiInputs`); inputs still chosen are left alone. Logs the inputs it
+/// opens and closes, and sets `problems` to the MIDI problems true now: no inputs at all, a
+/// `midi.inputs` name that isn't there, inputs that won't open or have no slot. Returns false if
+/// an input couldn't be opened, so it's worth trying again later.
 bool updateMidiInputs(Rig& rig, const std::vector<MidiInputInfo>& available,
-                      const logging::Log& log) {
+                      const logging::Log& log, std::vector<Problem>& problems) {
+    problems.clear();
+    const auto warn = [&problems](std::string message) {
+        problems.push_back({.level = logging::LogLevel::Warning, .message = std::move(message)});
+    };
+    if (available.empty()) {
+        warn("no MIDI inputs found; plug in a keyboard to play");
+    }
     std::vector<OpenMidiInput> open;
     open.reserve(rig.midi.size());
     for (const auto& input : rig.midi) {
         open.push_back(input.info);
     }
     const auto plan = planMidiInputs(rig.midiSettings, available, open, maxMidiInputs);
-    std::vector<std::string> warnings;
-    warnings.reserve(plan.warnings.size());
     for (const auto& problem : plan.warnings) {
-        warnings.push_back(problem.message);
-    }
-    if (warnings != rig.midiWarnings) {
-        for (const auto& warning : warnings) {
-            logging::warning(log, "{}", warning);
-        }
-        rig.midiWarnings = std::move(warnings);
+        warn(problem.message);
     }
     for (const auto& closing : plan.close) {
         const auto input = std::ranges::find(rig.midi, closing, &OpenInput::info);
@@ -353,18 +358,11 @@ bool updateMidiInputs(Rig& rig, const std::vector<MidiInputInfo>& available,
     for (const auto& opening : plan.open) {
         auto receiver = std::make_unique<MidiReceiver>(*rig.links, opening.slot);
         auto input = juce::MidiInput::openDevice(juceText(opening.device.id), receiver.get());
-        const auto failed = std::ranges::find(rig.unopenable, opening.device.id);
         if (input == nullptr) {
-            if (failed == rig.unopenable.end()) {
-                logging::warning(log, "MIDI input {} couldn't be opened; trying again later",
-                                 opening.device.name);
-                rig.unopenable.push_back(opening.device.id);
-            }
+            warn(std::format("MIDI input {} couldn't be opened; trying again later",
+                             opening.device.name));
             allOpened = false;
             continue;
-        }
-        if (failed != rig.unopenable.end()) {
-            rig.unopenable.erase(failed);
         }
         input->start();
         logging::info(log, "MIDI input: {}", opening.device.name);
@@ -372,24 +370,26 @@ bool updateMidiInputs(Rig& rig, const std::vector<MidiInputInfo>& available,
             {.info = opening, .receiver = std::move(receiver), .input = std::move(input)});
     }
     for (const auto& device : plan.noSlot) {
-        logging::warning(log, "MIDI input {} not opened: at most {} inputs can be open at once",
-                         device.name, maxMidiInputs);
+        warn(std::format("MIDI input {} not opened: at most {} inputs can be open at once",
+                         device.name, maxMidiInputs));
     }
     return allOpened;
 }
 
 /// Opens the audio device `settings` name and starts playing: the whole live side, from
 /// scratch, with no MIDI inputs open yet (`updateMidiInputs` opens them). Sets `scanned` to the
-/// audio device types found.
+/// audio device types found, and `problems` to the audio problems (see `openAudio`).
 std::unique_ptr<Rig> startRig(juce::AudioDeviceManager& manager, const settings::Settings& settings,
-                              const logging::Log& log, std::vector<AudioDeviceType>& scanned) {
+                              const logging::Log& log, std::vector<AudioDeviceType>& scanned,
+                              std::vector<Problem>& problems) {
     auto rig = std::make_unique<Rig>();
     rig->midiSettings = settings.midi;
     rig->links = makeAudioLinks(maxMidiInputs + 1);
     rig->recorder = std::make_unique<Recorder>(*rig->links);
     rig->recorder->startThread(log);
     rig->callback = std::make_unique<AudioCallback>(*rig->links, settings.piano, log);
-    if (openAudio(manager, settings.audio, log, scanned)) {
+    problems.clear();
+    if (openAudio(manager, settings.audio, log, scanned, problems)) {
         manager.addAudioCallback(rig->callback.get());
     }
     return rig;
@@ -430,6 +430,8 @@ struct Live {
     /// `listDevices` are only called after that.
     std::unique_ptr<Rig> rig;
     logging::Log log;
+    logging::Log problemLog; ///< lasting problems, as each begins
+    ProblemBoard problems;   ///< the lasting problems true now
     std::filesystem::path recordingsFolder;
     /// The MIDI inputs connected, as last seen: plugging in or out changes them.
     std::vector<MidiInputInfo> midiSeen;
@@ -443,6 +445,29 @@ struct Live {
     /// Calls `midiDevicesChanged` when MIDI inputs are plugged in or out, while it lives.
     juce::MidiDeviceListConnection midiWatch;
 };
+
+/// The pipe's name for a problem's level.
+std::string_view levelName(logging::LogLevel level) {
+    return level == logging::LogLevel::Error ? "error" : "warning";
+}
+
+/// Sets `source`'s lasting problems to `now`: sends every problem in a `problems` event if that
+/// changed, then logs those that began (in that order, so a client never sees a problem's log
+/// line without the problem).
+void setProblems(Live& live, ProblemSource source, std::vector<Problem> now) {
+    const auto news = reportProblems(live.problems, source, std::move(now));
+    if (news.all) {
+        pipe::Problems event;
+        for (const auto& problem : *news.all) {
+            event.problems.push_back(
+                {.level = std::string(levelName(problem.level)), .message = problem.message});
+        }
+        static_cast<void>(writeLine(pipe::eventLine(event)));
+    }
+    for (const auto& problem : news.begun) {
+        logging::write(live.problemLog, problem.level, problem.message);
+    }
+}
 
 /// See `ServiceHooks::playNote`.
 void playNote(Live& live, const engine_core::NoteEvent& event) {
@@ -483,7 +508,10 @@ void syncMidiInputs(Live& live, const std::vector<MidiInputInfo>& available) {
     if (!live.rig) {
         return;
     }
-    if (updateMidiInputs(*live.rig, available, live.log)) {
+    std::vector<Problem> problems;
+    const bool allOpened = updateMidiInputs(*live.rig, available, live.log, problems);
+    setProblems(live, ProblemSource::Midi, std::move(problems));
+    if (allOpened) {
         live.midiRetryAt.reset();
         live.midiRetryDelay = firstMidiRetrySeconds;
         return;
@@ -506,13 +534,11 @@ void restartDevices(Live& live, const settings::Settings& settings) {
         logging::info(live.log, "reopening the devices for the new settings");
         closeRig(live);
     }
-    live.rig = startRig(live.manager, settings, live.log, live.audioTypes);
-    const auto available = availableMidiInputs();
-    if (available.empty()) {
-        logging::warning(live.log, "no MIDI inputs found; plug in a keyboard to play");
-    }
+    std::vector<Problem> audioProblems;
+    live.rig = startRig(live.manager, settings, live.log, live.audioTypes, audioProblems);
+    setProblems(live, ProblemSource::Audio, std::move(audioProblems));
     live.midiRetryDelay = firstMidiRetrySeconds;
-    syncMidiInputs(live, available);
+    syncMidiInputs(live, availableMidiInputs());
 }
 
 /// The devices as `devices.list` reports them: the audio device types `types` and the MIDI
@@ -685,13 +711,15 @@ private:
 
 } // namespace
 
-void runService(const ServiceOptions& options, const logging::Log& log,
+void runService(const ServiceOptions& options, const ServiceLogs& logs,
                 const std::atomic<bool>& stopRequested) {
+    const logging::Log& log = logs.log;
     // This thread becomes JUCE's message thread: device notifications arrive through it.
     juce::MessageManager::getInstance();
     {
         Live live;
         live.log = log;
+        live.problemLog = logs.problems;
         live.recordingsFolder = options.recordingsFolder;
 
         ServiceState state{.settings = {}, .started = false};

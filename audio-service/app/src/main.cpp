@@ -139,13 +139,13 @@ int runAudioService() {
     const auto file = logFile();
     auto standard = pianolab::logging::makeStandardLog({.file = file});
     // Everything at info level and above also reaches the web server, as `log` events.
-    const pianolab::logging::Log log =
+    const pianolab::live::ServiceLogs logs =
         pianolab::live::withLogEvents(standard ? *standard : pianolab::logging::makeConsoleLog(),
                                       pianolab::logging::LogLevel::Info);
     if (standard) {
-        pianolab::logging::info(log, "log file: {}", pianolab::music_io::displayPath(file));
+        pianolab::logging::info(logs.log, "log file: {}", pianolab::music_io::displayPath(file));
     } else {
-        pianolab::logging::warning(log, "{}; logging to the console only",
+        pianolab::logging::warning(logs.log, "{}; logging to the console only",
                                    standard.error().message);
     }
 
@@ -155,7 +155,7 @@ int runAudioService() {
     std::signal(SIGBREAK, requestStop); // Ctrl+Break, and closing the console window, on Windows
 #endif
     pianolab::live::runService(
-        {.recordingsFolder = installFolder() / "recordings", .version = PIANOLAB_VERSION}, log,
+        {.recordingsFolder = installFolder() / "recordings", .version = PIANOLAB_VERSION}, logs,
         stopRequested);
     return 0;
 }

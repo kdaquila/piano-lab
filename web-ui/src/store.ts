@@ -8,6 +8,7 @@ import type {
     LogLevel,
     NewPairingCode,
     PairedDevice,
+    Problem,
     ServiceState,
     SettingInfo,
     SettingValue,
@@ -38,6 +39,19 @@ export interface LogEntry {
     at: number;
     level: Exclude<LogLevel, 'debug'>;
     message: string;
+    /** It says a lasting problem began (see `PianoState.problems`); otherwise it's a one-off. */
+    problem: boolean;
+    /** Whether it has been shown in the open log panel. */
+    seen: boolean;
+}
+
+/** A line from piano-lab's log, as it sends it. */
+export interface PianoLabLogLine {
+    level: LogEntry['level'];
+    message: string;
+    /** When piano-lab logged it, in milliseconds since 1970 (by piano-lab's clock). */
+    at: number;
+    problem: boolean;
 }
 
 /** The most log lines kept; older ones are dropped. */
@@ -58,10 +72,17 @@ export interface PianoState {
     heldKeys: Record<number, true>;
     /** The output level: the loudest recent sample, 0 to 1 (more when clipping). */
     level: number;
+    /** piano-lab's lasting problems true now, the most serious first; empty until it says. */
+    problems: Problem[];
     /** The log lines, oldest first, by id. */
     logIds: number[];
     logById: Record<number, LogEntry>;
     nextLogId: number;
+    /**
+     * When piano-lab logged the newest of its lines seen in the log panel (by its clock), so the
+     * lines it sends again on reconnecting stay seen.
+     */
+    logSeenAt: number;
     /**
      * The paired devices' ids, in the order they paired; undefined until read (on this computer
      * only, while its settings are open).
@@ -83,9 +104,14 @@ export interface PianoActions {
     setDevices(devices: Devices): void;
     setHeldKeys(keys: readonly number[]): void;
     setLevel(peak: number): void;
-    addLog(level: LogEntry['level'], message: string, at?: number, source?: LogSource): void;
+    setProblems(problems: readonly Problem[]): void;
+    /** A one-off line from this page. */
+    addLog(level: LogEntry['level'], message: string, at?: number): void;
+    addPianoLabLog(line: PianoLabLogLine): void;
     /** Drops piano-lab's own lines, which it's about to send again; keeps this page's. */
     dropPianoLabLog(): void;
+    /** Every line so far has been shown in the open log panel. */
+    markLogSeen(): void;
     clearLog(): void;
     setPairedDevices(devices: readonly PairedDevice[]): void;
     setPairingCode(code: NewPairingCode | undefined): void;
@@ -103,25 +129,66 @@ export const initialState: PianoState = {
     devices: undefined,
     heldKeys: {},
     level: 0,
+    problems: [],
     logIds: [],
     logById: {},
     nextLogId: 1,
+    logSeenAt: 0,
     pairedIds: undefined,
     pairedById: {},
     pairingCode: undefined,
 };
+
+/** `state`'s log with `entry` added as the newest line, dropping the oldest beyond the limit. */
+function withLogEntry(
+    state: PianoState,
+    entry: Omit<LogEntry, 'id'>,
+): Pick<PianoState, 'logIds' | 'logById' | 'nextLogId'> {
+    const id = state.nextLogId;
+    const kept = state.logIds.slice(-(maxLogEntries - 1));
+    const logById: Record<number, LogEntry> = {};
+    for (const old of kept) {
+        const line = state.logById[old];
+        if (line !== undefined) logById[old] = line;
+    }
+    logById[id] = { id, ...entry };
+    return { logIds: [...kept, id], logById, nextLogId: id + 1 };
+}
+
+/** Something wrong, as the status line shows it. */
+export type StatusProblem = Pick<LogEntry, 'level' | 'message'>;
+
+/**
+ * What the status line shows: the most serious lasting problem true now; failing that, the most
+ * serious one-off problem not yet seen in the log panel (the latest, of those as serious);
+ * undefined when there's neither.
+ */
+export function statusProblem(state: PianoState): StatusProblem | undefined {
+    const lasting =
+        state.problems.find((problem) => problem.level === 'error') ?? state.problems[0];
+    if (lasting !== undefined) return lasting;
+    let found: LogEntry | undefined;
+    for (const id of state.logIds) {
+        const entry = state.logById[id];
+        if (entry === undefined || entry.level === 'info' || entry.problem || entry.seen) continue;
+        if (found === undefined || entry.level === 'error' || found.level === 'warning') {
+            found = entry;
+        }
+    }
+    return found;
+}
 
 /** Makes a store (the app has one, `usePiano`; tests make their own). */
 export function createPianoStore() {
     return create<PianoStore>()((set) => ({
         ...initialState,
         // While the link is down nothing about piano-lab is known for sure: it says again on
-        // reconnecting what's held and what the audio service is doing.
+        // reconnecting what's held, what the audio service is doing and what's wrong.
         setConnection: (connection) =>
             set(
                 connection === 'open'
                     ? { connection }
-                    : { connection, heldKeys: {}, level: 0, service: undefined },
+                    : { connection, heldKeys: {}, level: 0, service: undefined, problems: [] },
             ),
         setClient: (client) => set({ client }),
         setService: (service) => set({ service }),
@@ -131,18 +198,26 @@ export function createPianoStore() {
         setHeldKeys: (keys) =>
             set({ heldKeys: Object.fromEntries(keys.map((key) => [key, true as const])) }),
         setLevel: (level) => set({ level }),
-        addLog: (level, message, at = Date.now(), source = 'page') =>
-            set((state) => {
-                const id = state.nextLogId;
-                const kept = state.logIds.slice(-(maxLogEntries - 1));
-                const logById: Record<number, LogEntry> = {};
-                for (const old of kept) {
-                    const entry = state.logById[old];
-                    if (entry !== undefined) logById[old] = entry;
-                }
-                logById[id] = { id, source, at, level, message };
-                return { logIds: [...kept, id], logById, nextLogId: id + 1 };
-            }),
+        setProblems: (problems) => set({ problems: [...problems] }),
+        addLog: (level, message, at = Date.now()) =>
+            set((state) =>
+                withLogEntry(state, {
+                    source: 'page',
+                    at,
+                    level,
+                    message,
+                    problem: false,
+                    seen: false,
+                }),
+            ),
+        addPianoLabLog: (line) =>
+            set((state) =>
+                withLogEntry(state, {
+                    source: 'piano-lab',
+                    ...line,
+                    seen: line.at <= state.logSeenAt,
+                }),
+            ),
         dropPianoLabLog: () =>
             set((state) => {
                 const logIds = state.logIds.filter((id) => state.logById[id]?.source === 'page');
@@ -152,6 +227,20 @@ export function createPianoStore() {
                     if (entry !== undefined) logById[id] = entry;
                 }
                 return { logIds, logById };
+            }),
+        markLogSeen: () =>
+            set((state) => {
+                const unseen = state.logIds.filter((id) => state.logById[id]?.seen === false);
+                if (unseen.length === 0) return state;
+                const logById = { ...state.logById };
+                let logSeenAt = state.logSeenAt;
+                for (const id of unseen) {
+                    const entry = logById[id];
+                    if (entry === undefined) continue;
+                    logById[id] = { ...entry, seen: true };
+                    if (entry.source === 'piano-lab') logSeenAt = Math.max(logSeenAt, entry.at);
+                }
+                return { logById, logSeenAt };
             }),
         clearLog: () => set({ logIds: [], logById: {} }),
         setPairedDevices: (devices) =>

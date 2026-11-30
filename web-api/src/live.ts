@@ -3,7 +3,7 @@
 // shows up everywhere. Every message is one JSON object with a `type`. See docs/web-api.md.
 
 import { Type } from 'typebox';
-import { Devices, Key, LogLevel } from './audio.ts';
+import { Devices, Key, LogLevel, Problem } from './audio.ts';
 import { ServiceState } from './http.ts';
 import { SettingValues } from './settings.ts';
 
@@ -65,6 +65,20 @@ export const LogEvent = Type.Object({
     message: Type.String(),
     /** When it was logged, in milliseconds since 1970 (UTC). */
     at: Type.Number(),
+    /**
+     * The line says a lasting problem began, which `problems` events list for as long as it
+     * lasts. Other warnings and errors are one-off: something happened, and that's all.
+     */
+    problem: Type.Boolean(),
+});
+
+/**
+ * The lasting problems changed (one began or ended), or a client just connected: every one true
+ * now, the most serious first; empty when all's well.
+ */
+export const ProblemsEvent = Type.Object({
+    type: Type.Literal('problems'),
+    problems: Type.Array(Problem),
 });
 
 /** Every setting's value: after any change, from any client, or when a client connects. */
@@ -102,6 +116,7 @@ export const Event = Type.Union([
     LogEvent,
     SettingsEvent,
     DevicesEvent,
+    ProblemsEvent,
     ServiceEvent,
     ErrorEvent,
 ]);

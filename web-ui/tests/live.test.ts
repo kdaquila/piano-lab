@@ -114,18 +114,29 @@ describe('the link to piano-lab', () => {
         socket?.receive({ type: 'settings', values: { 'sine.gain': 0.5 } });
         socket?.receive({ type: 'keys', keys: [60, 64] });
         socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
-        socket?.receive({ type: 'log', level: 'warning', message: 'no MIDI inputs found', at: 5 });
+        socket?.receive({
+            type: 'log',
+            level: 'warning',
+            message: 'no MIDI inputs found',
+            at: 5,
+            problem: true,
+        });
+        socket?.receive({
+            type: 'problems',
+            problems: [{ level: 'warning', message: 'no MIDI inputs found' }],
+        });
         socket?.receive({ type: 'error', message: 'sine.gain: 7 is out of range' });
         const state = store.getState();
         expect(state.service).toBe('running');
         expect(state.settings).toEqual({ 'sine.gain': 0.5 });
         expect(state.heldKeys).toEqual({ 60: true, 64: true });
         expect(state.devices).toEqual({ audio: [], midi: ['Pads'] });
+        expect(state.problems).toEqual([{ level: 'warning', message: 'no MIDI inputs found' }]);
         expect(state.logIds.map((id) => state.logById[id]?.message)).toEqual([
             'no MIDI inputs found',
             'sine.gain: 7 is out of range',
         ]);
-        expect(state.logById[state.logIds[0] ?? 0]?.at).toBe(5);
+        expect(state.logById[state.logIds[0] ?? 0]).toMatchObject({ at: 5, problem: true });
     });
 
     it('logs messages that don’t match the web API, and uses nothing from them', () => {
@@ -182,6 +193,7 @@ describe('the link to piano-lab', () => {
             level: 'warning',
             message: 'no MIDI inputs found',
             at: 1,
+            problem: true,
         });
         sockets[0]?.receive({ type: 'error', message: 'sine.gain: 7 is out of range' });
         sockets[0]?.drop();
@@ -192,6 +204,7 @@ describe('the link to piano-lab', () => {
             level: 'warning',
             message: 'no MIDI inputs found',
             at: 1,
+            problem: true,
         });
         const state = store.getState();
         expect(state.logIds.map((id) => state.logById[id]?.message)).toEqual([

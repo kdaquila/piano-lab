@@ -31,7 +31,7 @@ let settings: Record<string, unknown> = { 'sine.gain': 0.25, 'tuning.a4Hz': 440 
 let started = false;
 
 if (mode !== 'silent') {
-    event('log', { level: 'info', message: 'starting' });
+    event('log', { level: 'info', message: 'starting', problem: false });
     event('ready', { version: '0.0.0-test', maxLineBytes: 65_536 });
 }
 if (mode === 'stubborn' || mode === 'deaf') {
@@ -95,6 +95,6 @@ lines.on('line', (line) => {
 });
 lines.on('close', () => {
     if (mode === 'stubborn') return;
-    event('log', { level: 'info', message: 'stopped' });
+    event('log', { level: 'info', message: 'stopped', problem: false });
     process.exit(0);
 });
