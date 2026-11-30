@@ -350,3 +350,124 @@ TEST_CASE("a dynamic inside a note's notations sets the level from that note on"
     CHECK_THAT(notes[2].velocity, WithinAbs(112.0 / 127.0, 1e-6));
     CHECK_THAT(notes[3].velocity, WithinAbs(112.0 / 127.0, 1e-6));
 }
+
+// --- The sustain pedal
+// ----------------------------------------------------------------------------
+
+namespace {
+
+/// A `<direction>` holding a `<pedal>` marking of `type`, with `sound` attributes if any.
+std::string pedalMark(std::string_view type, std::string_view sound = "") {
+    return std::format(
+        R"(<direction><direction-type><pedal type="{}" line="yes"/></direction-type>{}</direction>)",
+        type, sound.empty() ? std::string{} : std::format("<sound {}/>", sound));
+}
+
+/// A sustain pedal move: whether it goes down, and when.
+struct Move {
+    bool down = false;
+    double seconds = 0.0;
+};
+
+/// The sustain pedal moves in a reading, in order.
+std::vector<Move> pedalMoves(const mio::Reading& reading) {
+    std::vector<Move> moves;
+    for (const auto& event : reading.performance.events) {
+        if (const auto* pedal = std::get_if<ec::SustainPedal>(&event.event)) {
+            moves.push_back({.down = pedal->down, .seconds = event.seconds});
+        }
+    }
+    return moves;
+}
+
+} // namespace
+
+TEST_CASE("pedal markings put the sustain pedal down and lift it") {
+    // Down with the first note, a change at the second, up at the end of the measure.
+    const auto reading = read(score(
+        measure(1, pedalMark("start") + note("C", 4, 2) + pedalMark("change") + note("E", 4, 1) +
+                       pedalMark("continue") + note("G", 4, 1) + pedalMark("stop"))));
+
+    CHECK(reading.warnings.empty());
+    const auto moves = pedalMoves(reading);
+    REQUIRE(moves.size() == 4);
+    CHECK(moves[0].down);
+    CHECK_THAT(moves[0].seconds, WithinAbs(0.0, 1e-9));
+    // The change lifts at the second note and goes down again a moment later.
+    CHECK_FALSE(moves[1].down);
+    CHECK_THAT(moves[1].seconds, WithinAbs(1.0, 1e-9));
+    CHECK(moves[2].down);
+    CHECK_THAT(moves[2].seconds, WithinAbs(1.1, 1e-9));
+    CHECK_FALSE(moves[3].down);
+    CHECK_THAT(moves[3].seconds, WithinAbs(2.0, 1e-9));
+}
+
+TEST_CASE("a pedal line resumed after a break is down, and a discontinued one stays as it was") {
+    const auto reading = read(score(measure(1, pedalMark("discontinue") + note("C", 4, 1) +
+                                                   pedalMark("resume") + note("D", 4, 1))));
+
+    const auto moves = pedalMoves(reading);
+    REQUIRE(moves.size() == 1);
+    CHECK(moves[0].down);
+    CHECK_THAT(moves[0].seconds, WithinAbs(0.5, 1e-9));
+}
+
+TEST_CASE("<sound damper-pedal> moves the pedal, and wins over a marking") {
+    // A marking saying start, with playback saying no; then playback alone, as a percentage.
+    const auto reading = read(score(measure(
+        1, pedalMark("start", R"(damper-pedal="no")") + note("C", 4, 1) +
+               R"(<sound damper-pedal="60"/>)" + note("D", 4, 1) + R"(<sound damper-pedal="40"/>)" +
+               note("E", 4, 1) + R"(<sound damper-pedal="yes"/>)")));
+
+    const auto moves = pedalMoves(reading);
+    REQUIRE(moves.size() == 4);
+    CHECK_FALSE(moves[0].down);
+    CHECK(moves[1].down);
+    CHECK_THAT(moves[1].seconds, WithinAbs(0.5, 1e-9));
+    CHECK_FALSE(moves[2].down);
+    CHECK(moves[3].down);
+    CHECK_THAT(moves[3].seconds, WithinAbs(1.5, 1e-9));
+}
+
+TEST_CASE("the sostenuto and soft pedals are reported once") {
+    const auto reading =
+        read(score(measure(1, pedalMark("sostenuto") + note("C", 4, 1) +
+                                  R"(<sound soft-pedal="yes" damper-pedal="unreadable"/>)")));
+
+    CHECK(pedalMoves(reading).empty());
+    REQUIRE(reading.warnings.size() == 1);
+    CHECK(reading.warnings[0].message == "the sostenuto and soft pedals are not supported yet; "
+                                         "ignored (2 times, first in part P1, measure 1)");
+}
+
+TEST_CASE("a stop right after a pedal change still leaves the pedal up") {
+    // At 240 quarters a minute a sixteenth lasts 0.0625 s, less than the change's lift.
+    const auto reading = read(score(
+        measure(1, R"(<direction><direction-type><metronome><beat-unit>quarter</beat-unit>)"
+                   R"(<per-minute>240</per-minute></metronome></direction-type></direction>)" +
+                       pedalMark("start") + "<attributes><divisions>4</divisions></attributes>" +
+                       note("C", 4, 4) + pedalMark("change") + note("D", 4, 1) + pedalMark("stop") +
+                       note("E", 4, 3))));
+
+    const auto moves = pedalMoves(reading);
+    REQUIRE(moves.size() == 4);
+    // Down at the start; at the change, up, then down again no later than the stop, which wins.
+    CHECK_FALSE(moves[1].down);
+    CHECK(moves[2].down);
+    CHECK_FALSE(moves[3].down);
+    CHECK(moves[2].seconds <= moves[3].seconds);
+    CHECK_THAT(moves[3].seconds, WithinAbs(0.25 + 0.0625, 1e-9));
+}
+
+TEST_CASE("a pedal change keeps its lift when <sound damper-pedal> says down") {
+    const auto reading =
+        read(score(measure(1, pedalMark("start") + note("C", 4, 1) +
+                                  pedalMark("change", R"(damper-pedal="yes")") + note("D", 4, 1))));
+
+    const auto moves = pedalMoves(reading);
+    REQUIRE(moves.size() == 3);
+    CHECK_FALSE(moves[1].down);
+    CHECK_THAT(moves[1].seconds, WithinAbs(0.5, 1e-9));
+    CHECK(moves[2].down);
+    CHECK_THAT(moves[2].seconds, WithinAbs(0.6, 1e-9));
+}

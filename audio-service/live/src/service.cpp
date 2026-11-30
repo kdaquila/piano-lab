@@ -150,6 +150,10 @@ Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const logging::
         hooks.playNote(engine_core::NoteOff{.note = off->key});
         return pipe::Result{};
     }
+    if (const auto* pedal = std::get_if<pipe::SustainPedal>(&command)) {
+        hooks.playNote(engine_core::SustainPedal{.down = pedal->down});
+        return pipe::Result{};
+    }
     if (const auto* set = std::get_if<pipe::SetSettings>(&command)) {
         return changeSettings(state, hooks, set->values, lines);
     }
@@ -235,6 +239,10 @@ std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links, double
     if (keys != state.keys) {
         state.keys = keys;
         events.emplace_back(pipe::ActiveKeys{.keys = heldNotes(keys)});
+    }
+    if (const bool sustain = sustainDown(links); sustain != state.sustain) {
+        state.sustain = sustain;
+        events.emplace_back(pipe::PedalState{.down = sustain});
     }
     const float peak = takePeak(links);
     if (peak > 0.0F || state.levelSent) {

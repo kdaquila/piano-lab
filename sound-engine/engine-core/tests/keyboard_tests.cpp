@@ -161,3 +161,60 @@ TEST_CASE("non-finite samples become silence and are recorded") {
     CHECK(keyboard.diagnostics.total == 4);
     CHECK(keyboard.diagnostics.last.contains("NaN or infinite"));
 }
+
+// --- The sustain pedal
+// ----------------------------------------------------------------------------
+
+TEST_CASE("a key released with the pedal down rings on until the pedal comes up") {
+    auto keyboard = makeTestKeyboard();
+    std::array<float, maxBlock> out{};
+    const std::array events{ec::noteOn(0, middleC, 1.0F), ec::sustainPedal(10, true),
+                            ec::noteOff(20, middleC), ec::sustainPedal(40, false)};
+
+    ec::render(keyboard, out, events);
+
+    CHECK(allEqual(std::span(out).first(40), 1.0F));
+    CHECK(allEqual(std::span(out).subspan(40), 0.0F));
+    CHECK(keyboard.diagnostics.total == 0);
+}
+
+TEST_CASE("the pedal coming up leaves the keys still held down ringing") {
+    auto keyboard = makeTestKeyboard();
+    std::array<float, maxBlock> out{};
+    const std::array events{ec::sustainPedal(0, true), ec::noteOn(0, middleC, 1.0F),
+                            ec::noteOn(0, e4, 1.0F), ec::noteOff(10, middleC),
+                            ec::sustainPedal(20, false)};
+
+    ec::render(keyboard, out, events);
+
+    CHECK(allEqual(std::span(out).first(20), 2.0F));
+    CHECK(allEqual(std::span(out).subspan(20), 1.0F)); // E4 is still down
+    CHECK(keyboard.keysDown.at(static_cast<std::size_t>(e4 - ec::lowestNote)));
+    CHECK_FALSE(keyboard.keysDown.at(static_cast<std::size_t>(middleC - ec::lowestNote)));
+}
+
+TEST_CASE("a key struck again under the pedal still rings once it's let go") {
+    auto keyboard = makeTestKeyboard();
+    std::array<float, maxBlock> out{};
+    const std::array events{ec::sustainPedal(0, true), ec::noteOn(0, middleC, 1.0F),
+                            ec::noteOff(10, middleC), ec::noteOn(20, middleC, 1.0F),
+                            ec::noteOff(30, middleC)};
+
+    ec::render(keyboard, out, events);
+
+    CHECK(allEqual(out, 1.0F));
+    CHECK(keyboard.sustain);
+}
+
+TEST_CASE("pedal events that change nothing do nothing") {
+    auto keyboard = makeTestKeyboard();
+    std::array<float, maxBlock> out{};
+    // Up while already up, then down twice: the held key keeps sounding.
+    const std::array events{ec::noteOn(0, middleC, 1.0F), ec::sustainPedal(5, false),
+                            ec::sustainPedal(10, true), ec::sustainPedal(15, true)};
+
+    ec::render(keyboard, out, events);
+
+    CHECK(allEqual(out, 1.0F));
+    CHECK(keyboard.diagnostics.total == 0);
+}

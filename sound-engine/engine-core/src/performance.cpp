@@ -56,7 +56,8 @@ std::optional<PerformanceEvent> checkEvent(PerformanceEvent event, std::size_t n
     return event;
 }
 
-/// The key an event acts on. Checked events are always on the keyboard.
+/// The key an event acts on. Checked key events are always on the keyboard; a pedal event has
+/// none, and gets 0.
 std::size_t keyOf(const PerformanceEvent& event) noexcept {
     const auto* on = std::get_if<NoteOn>(&event.event);
     const auto* off = std::get_if<NoteOff>(&event.event);
@@ -68,11 +69,14 @@ std::size_t keyOf(const PerformanceEvent& event) noexcept {
 /// release lands where it belongs. A release that ends a note held from before goes ahead of the
 /// presses, so a repeated note is re-struck instead of cut off. A release that ends a note
 /// pressed at this same instant goes after its press, so a zero-length note sounds briefly
-/// instead of sticking. Otherwise the input order is kept.
+/// instead of sticking. The pedal moves between those releases and the presses, so a pedal
+/// going down catches the notes struck at that instant but not those ending there, as a pianist
+/// pedals. Otherwise the input order is kept.
 std::vector<PerformanceEvent> orderEachInstant(const std::vector<PerformanceEvent>& events) {
     std::vector<PerformanceEvent> ordered;
     ordered.reserve(events.size());
     std::array<int, keyCount> held{}; // presses not yet released, per key
+    std::vector<PerformanceEvent> pedals;
     std::vector<PerformanceEvent> presses;
     std::vector<PerformanceEvent> lateReleases;
 
@@ -82,13 +86,16 @@ std::vector<PerformanceEvent> orderEachInstant(const std::vector<PerformanceEven
             ++end;
         }
 
+        pedals.clear();
         presses.clear();
         lateReleases.clear();
         std::array<int, keyCount> releasable = held;
         for (std::size_t index = start; index < end; ++index) {
             const PerformanceEvent& event = events[index];
             const std::size_t key = keyOf(event);
-            if (std::holds_alternative<NoteOn>(event.event)) {
+            if (std::holds_alternative<SustainPedal>(event.event)) {
+                pedals.push_back(event);
+            } else if (std::holds_alternative<NoteOn>(event.event)) {
                 presses.push_back(event);
             } else if (releasable.at(key) > 0) {
                 --releasable.at(key);
@@ -97,10 +104,14 @@ std::vector<PerformanceEvent> orderEachInstant(const std::vector<PerformanceEven
                 lateReleases.push_back(event);
             }
         }
+        ordered.insert(ordered.end(), pedals.begin(), pedals.end());
         ordered.insert(ordered.end(), presses.begin(), presses.end());
         ordered.insert(ordered.end(), lateReleases.begin(), lateReleases.end());
 
         for (std::size_t index = start; index < end; ++index) {
+            if (std::holds_alternative<SustainPedal>(events[index].event)) {
+                continue;
+            }
             int& count = held.at(keyOf(events[index]));
             count = std::holds_alternative<NoteOn>(events[index].event) ? count + 1
                                                                         : std::max(count - 1, 0);

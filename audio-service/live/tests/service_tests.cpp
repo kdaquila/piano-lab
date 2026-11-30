@@ -149,6 +149,15 @@ TEST_CASE("notes from the screen are played, with no reply") {
     CHECK(std::holds_alternative<ec::NoteOff>(service.calls.notes[1]));
 }
 
+TEST_CASE("the sustain pedal from the screen is played, with no reply") {
+    Service service;
+    CHECK(service.send(R"({"jsonrpc":"2.0","method":"pedal","params":{"down":true}})").empty());
+    REQUIRE(service.calls.notes.size() == 1);
+    const auto* pedal = std::get_if<ec::SustainPedal>(&service.calls.notes[0]);
+    REQUIRE(pedal != nullptr);
+    CHECK(pedal->down);
+}
+
 TEST_CASE("settings.init starts with the settings given, and opens the devices") {
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
@@ -295,6 +304,23 @@ TEST_CASE("keys and level events report what the audio side published") {
     REQUIRE(quiet.size() == 1);
     CHECK(std::get<pipe::Level>(quiet[0]).peak == 0.0);
     CHECK(live::liveEvents(state, *links, 0.3).empty());
+}
+
+TEST_CASE("a pedal event reports the sustain pedal as it changes") {
+    auto links = live::makeAudioLinks(1);
+    live::EventState state;
+    CHECK(live::liveEvents(state, *links, 0.0).empty());
+
+    links->sustain.store(true);
+    const auto down = live::liveEvents(state, *links, 0.1);
+    REQUIRE(down.size() == 1);
+    CHECK(std::get<pipe::PedalState>(down[0]).down);
+    CHECK(live::liveEvents(state, *links, 0.2).empty());
+
+    links->sustain.store(false);
+    const auto up = live::liveEvents(state, *links, 0.3);
+    REQUIRE(up.size() == 1);
+    CHECK_FALSE(std::get<pipe::PedalState>(up[0]).down);
 }
 
 TEST_CASE("the load is reported once a second, and kept for status") {

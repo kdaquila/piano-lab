@@ -626,3 +626,42 @@ TEST_CASE("a partial faded beyond hearing stops") {
     CHECK(top.cos == 0.0F);
     CHECK(top.sin == 0.0F);
 }
+
+// --- The sustain pedal
+// ----------------------------------------------------------------------------
+
+TEST_CASE("re-striking a key under the sustain pedal does not click") {
+    auto keyboard = makeSineKeyboard();
+    const std::size_t restrikeAt = seconds(0.3) + 123; // mid-block, arbitrary phase
+    const std::array events{ec::noteOn(0, a4, 0.3F), ec::sustainPedal(100, true),
+                            ec::noteOff(seconds(0.1), a4), ec::noteOn(restrikeAt, a4, 1.0F)};
+    const auto out = ec::renderOffline(keyboard, events, seconds(0.6));
+
+    // As for a held key (see above): a click would be far bigger than a sine's steepest step.
+    const double maxAmplitude = models::StringConfig{}.gain;
+    const double limit = 2.0 * 2.0 * std::numbers::pi * 440.0 / sampleRate * maxAmplitude;
+    double maxStep = 0.0;
+    for (std::size_t i = 1; i < out.size(); ++i) {
+        maxStep = std::max(maxStep, static_cast<double>(std::abs(out[i] - out[i - 1])));
+    }
+    CHECK(maxStep < limit);
+    CHECK_FALSE(stringKey(keyboard, a4).state.released);
+    CHECK(keyboard.diagnostics.total == 0);
+}
+
+TEST_CASE("the pedal going down lifts the damper off a string still dying under it") {
+    // Released at 0.2 s, caught by the pedal at 0.3 s: from there it decays as if held.
+    const std::array events{ec::noteOn(0, a4, 1.0F), ec::noteOff(seconds(0.2), a4),
+                            ec::sustainPedal(seconds(0.3), true)};
+    const auto levelAt = [&events](double at) {
+        auto keyboard = makeKeyboard();
+        static_cast<void>(ec::renderOffline(keyboard, events, seconds(at)));
+        // Rendered past the pedal (which comes at the first sample after 0.3 s), it's caught.
+        CHECK(stringKey(keyboard, a4).state.released == (at <= 0.3));
+        return stringKey(keyboard, a4).state.level;
+    };
+    const double caught = levelAt(0.3);
+    const double later = levelAt(0.8);
+    const double held = std::pow(10.0, -3.0 * 0.5 / models::decayT60(models::StringConfig{}, a4));
+    CHECK_THAT(later / caught, WithinRel(held, 1e-3));
+}

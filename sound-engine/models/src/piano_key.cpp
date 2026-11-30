@@ -48,6 +48,10 @@ PianoKey release(const PianoKey& key) noexcept {
     return dispatch<PianoKey>(key, [](const auto& model) { return PianoKey{release(model)}; }, key);
 }
 
+PianoKey lift(const PianoKey& key) noexcept {
+    return dispatch<PianoKey>(key, [](const auto& model) { return PianoKey{lift(model)}; }, key);
+}
+
 PianoKey renderAdd(const PianoKey& key, std::span<float> out) noexcept {
     return dispatch<PianoKey>(
         key, [out](const auto& model) { return PianoKey{renderAdd(model, out)}; }, key);

@@ -17,8 +17,8 @@ struct PerformanceEvent {
     NoteEvent event;
 };
 
-/// What the pianist's hands do, as a flat list of timed note events. A starting point, expected
-/// to grow (the sustain pedal is the obvious next event).
+/// What the pianist's hands and right foot do, as a flat list of timed events: key presses and
+/// releases, and sustain pedal moves.
 ///
 /// The events may be in any order; validation sorts them.
 struct Performance {

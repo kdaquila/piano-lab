@@ -139,10 +139,11 @@ const settings = fc.oneof(
 const command = fc.oneof(
     fc.record({ type: fc.constant('note.on'), key, velocity: fc.oneof(fc.double(), fc.string()) }),
     fc.record({ type: fc.constant('note.off'), key }),
+    fc.record({ type: fc.constant('pedal'), down: fc.oneof(fc.boolean(), fc.jsonValue()) }),
     fc.record({ type: fc.constant('settings.set'), values: settings }),
     fc.record(
         {
-            type: fc.constantFrom('note.on', 'note.off', 'settings.set', 'other'),
+            type: fc.constantFrom('note.on', 'note.off', 'pedal', 'settings.set', 'other'),
             key,
             extra: fc.jsonValue(),
         },
@@ -371,6 +372,8 @@ function expectedCall(sent: Command): { method: string; params: unknown } {
             };
         case 'note.off':
             return { method: sent.type, params: { key: sent.key } };
+        case 'pedal':
+            return { method: sent.type, params: { down: sent.down } };
         case 'settings.set':
             return { method: sent.type, params: sent.values };
     }

@@ -82,20 +82,53 @@ TEST_CASE("a note-on with velocity 0 is a release") {
     CHECK(std::holds_alternative<ec::NoteOff>(reading->performance.events[1].event));
 }
 
-TEST_CASE("pedals are skipped with one warning") {
+TEST_CASE("controller 64 is the sustain pedal, down at 64 and above") {
     const auto data =
-        midiFile({at(juce::MidiMessage::controllerEvent(1, 64, 127), ticksPerQuarter),
+        midiFile({at(juce::MidiMessage::controllerEvent(1, 64, 64), ticksPerQuarter),
                   at(juce::MidiMessage::noteOn(1, middleC, std::uint8_t{100}), 0.0),
                   at(juce::MidiMessage::noteOff(1, middleC), 2.0 * ticksPerQuarter),
-                  at(juce::MidiMessage::controllerEvent(1, 64, 0), 2.0 * ticksPerQuarter)});
+                  at(juce::MidiMessage::controllerEvent(2, 64, 63), 2.0 * ticksPerQuarter)});
+
+    const auto reading = mio::readMidi(data);
+
+    REQUIRE(reading);
+    CHECK(reading->warnings.empty());
+    const auto& events = reading->performance.events;
+    REQUIRE(events.size() == 4);
+    const auto pedal = [&events](std::size_t index) {
+        REQUIRE(std::holds_alternative<ec::SustainPedal>(events.at(index).event));
+        return std::get<ec::SustainPedal>(events.at(index).event);
+    };
+    // In the file's order: down at 0.5 s, the note, up at 1 s (on another channel).
+    CHECK(pedal(1).down);
+    CHECK(events[1].seconds == 0.5);
+    CHECK_FALSE(pedal(3).down);
+    CHECK(events[3].seconds == 1.0);
+}
+
+TEST_CASE("the sostenuto and soft pedals are skipped with one warning") {
+    const auto data =
+        midiFile({at(juce::MidiMessage::controllerEvent(1, 66, 127), ticksPerQuarter),
+                  at(juce::MidiMessage::noteOn(1, middleC, std::uint8_t{100}), 0.0),
+                  at(juce::MidiMessage::noteOff(1, middleC), 2.0 * ticksPerQuarter),
+                  at(juce::MidiMessage::controllerEvent(1, 67, 0), 2.0 * ticksPerQuarter)});
 
     const auto reading = mio::readMidi(data);
 
     REQUIRE(reading);
     CHECK(reading->performance.events.size() == 2);
     REQUIRE(reading->warnings.size() == 1);
-    CHECK(reading->warnings[0].message ==
-          "pedals are not supported yet; skipped 2 pedal events (the first at 0.5 s)");
+    CHECK(reading->warnings[0].message == "the sostenuto and soft pedals are not supported yet; "
+                                          "skipped 2 of their events (the first at 0.5 s)");
+}
+
+TEST_CASE("a MIDI file with only pedalling has no notes") {
+    const auto reading =
+        mio::readMidi(midiFile({at(juce::MidiMessage::controllerEvent(1, 64, 127), 0.0)}));
+
+    REQUIRE(reading);
+    REQUIRE(reading->warnings.size() == 1);
+    CHECK(reading->warnings[0].message == "the file has no notes");
 }
 
 TEST_CASE("a MIDI file without notes reads with a warning") {

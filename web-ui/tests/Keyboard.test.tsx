@@ -119,4 +119,19 @@ describe('the on-screen keyboard', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Lower octave' }));
         expect(screen.getByText('C2 – C4')).toBeTruthy();
     });
+
+    it('puts the sustain pedal down with one tap and lifts it with the next', () => {
+        const { store, sent } = setUp();
+        const pedal = () => screen.getByRole('button', { name: 'Pedal' });
+        expect(pedal().getAttribute('aria-pressed')).toBe('false');
+
+        fireEvent.click(pedal());
+        expect(sent.at(-1)).toEqual({ type: 'pedal', down: true });
+        // It shows the piano's pedal, as piano-lab reports it.
+        act(() => store.getState().setPedal(true));
+        expect(pedal().getAttribute('aria-pressed')).toBe('true');
+
+        fireEvent.click(pedal());
+        expect(sent.at(-1)).toEqual({ type: 'pedal', down: false });
+    });
 });

@@ -344,21 +344,22 @@ TEST_CASE("a full input queue drops notes and counts them") {
     CHECK(logged[0].message.contains("5 live notes were dropped"));
 }
 
-TEST_CASE("pedals are reported once and otherwise ignored") {
+TEST_CASE("the sostenuto and soft pedals are reported once and otherwise ignored") {
     auto links = live::makeAudioLinks(1);
-    const std::array<std::uint8_t, 3> sustainDown{0xB0, 64, 127};
-    live::receiveMidi(*links, 0, sustainDown, 0.0);
-    live::receiveMidi(*links, 0, sustainDown, 0.1);
+    const std::array<std::uint8_t, 3> sostenutoDown{0xB0, 66, 127};
+    const std::array<std::uint8_t, 3> softDown{0xB0, 67, 127};
+    live::receiveMidi(*links, 0, sostenutoDown, 0.0);
+    live::receiveMidi(*links, 0, softDown, 0.1);
     std::vector<Logged> logged;
     live::MonitorState monitor;
 
     live::reportNews(monitor, *links, collectingLog(logged));
     live::reportNews(monitor, *links, collectingLog(logged));
-    live::receiveMidi(*links, 0, sustainDown, 0.2);
+    live::receiveMidi(*links, 0, sostenutoDown, 0.2);
     live::reportNews(monitor, *links, collectingLog(logged));
 
     REQUIRE(logged.size() == 1);
-    CHECK(logged[0].message.contains("pedals aren't supported yet"));
+    CHECK(logged[0].message.contains("the sostenuto and soft pedals aren't supported yet"));
     CHECK_FALSE(links->inputs[0]->tryPop().has_value());
 }
 
@@ -465,6 +466,47 @@ TEST_CASE("a key held on two inputs sounds until both let go") {
     static_cast<void>(play(state, *links, 1));
     CHECK(live::heldKeys(*links) == live::HeldKeys{});
     CHECK(c4().released);
+}
+
+TEST_CASE("the sustain pedal holds a released key, and is down while any input holds it") {
+    auto links = live::makeAudioLinks(2);
+    auto state = live::makeAudioState(testConfig());
+    const auto c4 = [&] { return std::get<models::StringKey>(state.keyboard.keys.at(39)).state; };
+    const std::array<std::uint8_t, 3> pedalDown{0xB0, 64, 127};
+    const std::array<std::uint8_t, 3> pedalUp{0xB0, 64, 0};
+    live::receiveMidi(*links, 0, noteOnBytes(60, 100), 0.0);
+    live::receiveMidi(*links, 0, pedalDown, 0.1);
+    live::receiveMidi(*links, 1, pedalDown, 0.2);
+    live::receiveMidi(*links, 0, noteOffBytes(60), 0.3);
+    static_cast<void>(play(state, *links, 1));
+    CHECK(live::sustainDown(*links));
+    CHECK_FALSE(c4().released);
+
+    // Up on one input: the other still holds it down.
+    live::receiveMidi(*links, 0, pedalUp, 0.4);
+    static_cast<void>(play(state, *links, 1));
+    CHECK(live::sustainDown(*links));
+    CHECK_FALSE(c4().released);
+
+    live::receiveMidi(*links, 1, pedalUp, 0.5);
+    static_cast<void>(play(state, *links, 1));
+    CHECK_FALSE(live::sustainDown(*links));
+    CHECK(c4().released);
+}
+
+TEST_CASE("an input that goes away lifts the sustain pedal it held") {
+    auto links = live::makeAudioLinks(1);
+    auto state = live::makeAudioState(testConfig());
+    live::HeldKeys held{};
+    const std::array<std::uint8_t, 3> pedalDown{0xB0, 64, 127};
+    live::receiveMidi(*links, 0, held, pedalDown, 0.0);
+    static_cast<void>(play(state, *links, 1));
+    REQUIRE(live::sustainDown(*links));
+
+    live::releaseKeys(*links, 0, held, 0.1);
+    static_cast<void>(play(state, *links, 1));
+    CHECK_FALSE(live::sustainDown(*links));
+    CHECK_FALSE(state.keyboard.sustain);
 }
 
 TEST_CASE("the peak is the loudest sample since it was last taken") {

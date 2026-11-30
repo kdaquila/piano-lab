@@ -71,6 +71,8 @@ export interface PianoState {
     devices: Devices | undefined;
     /** The keys held down on the piano (from any source), by MIDI note number. */
     heldKeys: Record<number, true>;
+    /** Whether the sustain pedal is down on the piano (from any source). */
+    pedal: boolean;
     /** The output level: the loudest recent sample, 0 to 1 (more when clipping). */
     level: number;
     /**
@@ -109,6 +111,7 @@ export interface PianoActions {
     setSchema(infos: readonly SettingInfo[]): void;
     setDevices(devices: Devices): void;
     setHeldKeys(keys: readonly number[]): void;
+    setPedal(down: boolean): void;
     setLevel(peak: number): void;
     setLoad(load: AudioLoad): void;
     setProblems(problems: readonly Problem[]): void;
@@ -135,6 +138,7 @@ export const initialState: PianoState = {
     schema: {},
     devices: undefined,
     heldKeys: {},
+    pedal: false,
     level: 0,
     load: undefined,
     problems: [],
@@ -199,6 +203,7 @@ export function createPianoStore() {
                     : {
                           connection,
                           heldKeys: {},
+                          pedal: false,
                           level: 0,
                           load: undefined,
                           service: undefined,
@@ -214,6 +219,7 @@ export function createPianoStore() {
         setDevices: (devices) => set({ devices }),
         setHeldKeys: (keys) =>
             set({ heldKeys: Object.fromEntries(keys.map((key) => [key, true as const])) }),
+        setPedal: (pedal) => set({ pedal }),
         setLevel: (level) => set({ level }),
         setLoad: (load) => set({ load }),
         setProblems: (problems) => set({ problems: [...problems] }),

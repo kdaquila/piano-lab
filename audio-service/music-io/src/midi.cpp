@@ -25,13 +25,16 @@ constexpr int sostenutoPedal = 66;
 /// MIDI controller number of the soft pedal (una corda).
 constexpr int softPedal = 67;
 
-/// True for a pedal controller message.
-bool isPedal(const juce::MidiMessage& message) {
+/// The lowest controller value that puts the sustain pedal down (MIDI's on/off threshold).
+constexpr int pedalDownValue = 64;
+
+/// True for a sostenuto or soft pedal message, which the piano doesn't play yet.
+bool isOtherPedal(const juce::MidiMessage& message) {
     if (!message.isController()) {
         return false;
     }
     const int controller = message.getControllerNumber();
-    return controller == sustainPedal || controller == sostenutoPedal || controller == softPedal;
+    return controller == sostenutoPedal || controller == softPedal;
 }
 
 } // namespace
@@ -45,6 +48,7 @@ std::expected<Reading, Error> readMidi(std::span<const std::byte> data) {
     file.convertTimestampTicksToSeconds();
 
     Reading reading;
+    std::size_t notes = 0;
     std::size_t pedalEvents = 0;
     double firstPedalSeconds = 0.0;
     for (int track = 0; track < file.getNumTracks(); ++track) {
@@ -52,6 +56,7 @@ std::expected<Reading, Error> readMidi(std::span<const std::byte> data) {
             const juce::MidiMessage& message = holder->message;
             const double seconds = message.getTimeStamp();
             if (message.isNoteOn()) {
+                ++notes;
                 reading.performance.events.push_back(
                     {.seconds = seconds,
                      .event = engine_core::NoteOn{.note = message.getNoteNumber(),
@@ -60,7 +65,12 @@ std::expected<Reading, Error> readMidi(std::span<const std::byte> data) {
                 reading.performance.events.push_back(
                     {.seconds = seconds,
                      .event = engine_core::NoteOff{.note = message.getNoteNumber()}});
-            } else if (isPedal(message)) {
+            } else if (message.isController() && message.getControllerNumber() == sustainPedal) {
+                reading.performance.events.push_back(
+                    {.seconds = seconds,
+                     .event = engine_core::SustainPedal{.down = message.getControllerValue() >=
+                                                                pedalDownValue}});
+            } else if (isOtherPedal(message)) {
                 if (pedalEvents == 0 || seconds < firstPedalSeconds) {
                     firstPedalSeconds = seconds;
                 }
@@ -71,10 +81,11 @@ std::expected<Reading, Error> readMidi(std::span<const std::byte> data) {
 
     if (pedalEvents > 0) {
         reading.warnings.push_back({std::format(
-            "pedals are not supported yet; skipped {} pedal events (the first at {} s)",
+            "the sostenuto and soft pedals are not supported yet; skipped {} of their events "
+            "(the first at {} s)",
             pedalEvents, engine_core::formatValue(firstPedalSeconds))});
     }
-    if (reading.performance.events.empty()) {
+    if (notes == 0) {
         reading.warnings.push_back({"the file has no notes"});
     }
     return reading;

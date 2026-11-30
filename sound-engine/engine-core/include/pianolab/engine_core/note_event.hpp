@@ -17,8 +17,15 @@ struct NoteOff {
     int note = 0;
 };
 
-/// Something a player does to the keyboard.
-using NoteEvent = std::variant<NoteOn, NoteOff>;
+/// The sustain pedal goes down (`down`) or comes up. While it's down every damper is lifted, so a
+/// released key's string rings on as if held; when it comes up, the dampers fall on every key not
+/// held down.
+struct SustainPedal {
+    bool down = false;
+};
+
+/// Something a player does to the keyboard: a key or the sustain pedal.
+using NoteEvent = std::variant<NoteOn, NoteOff, SustainPedal>;
 
 /// A note event stamped with the sample it happens at.
 ///
@@ -37,6 +44,11 @@ struct TimedEvent {
 /// A key release of MIDI `note`, happening at sample `at`.
 [[nodiscard]] constexpr TimedEvent noteOff(std::size_t at, int note) noexcept {
     return {.at = at, .event = NoteOff{.note = note}};
+}
+
+/// The sustain pedal going down (`down`) or coming up, happening at sample `at`.
+[[nodiscard]] constexpr TimedEvent sustainPedal(std::size_t at, bool down) noexcept {
+    return {.at = at, .event = SustainPedal{.down = down}};
 }
 
 } // namespace pianolab::engine_core

@@ -33,6 +33,11 @@ struct ConstantKey {
     return key;
 }
 
+/// Changes nothing: a key that isn't held stays silent.
+[[nodiscard]] inline ConstantKey lift(ConstantKey key) noexcept {
+    return key;
+}
+
 /// Adds the key's constant value to every sample in `out`.
 [[nodiscard]] inline ConstantKey renderAdd(ConstantKey key, std::span<float> out) noexcept {
     for (float& sample : out) {

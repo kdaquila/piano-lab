@@ -40,8 +40,9 @@ void reportNews(MonitorState& state, AudioLinks& links, const logging::Log& log)
         state.droppedRecording = droppedRecording;
     }
 
-    if (!state.pedalsReported && links.pedalMessages.load(std::memory_order_relaxed) > 0) {
-        logging::info(log, "pedals aren't supported yet; pedal messages are ignored");
+    if (!state.pedalsReported && links.otherPedalMessages.load(std::memory_order_relaxed) > 0) {
+        logging::info(log, "the sostenuto and soft pedals aren't supported yet; their messages "
+                           "are ignored");
         state.pedalsReported = true;
     }
 }

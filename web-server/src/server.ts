@@ -612,6 +612,8 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
                         );
                     case 'note.off':
                         return notifyProblem(audio.notify('note.off', { key: value.key }));
+                    case 'pedal':
+                        return notifyProblem(audio.notify('pedal', { down: value.down }));
                     case 'settings.set': {
                         // Refused at once, like every other bad command, so the reply comes before
                         // anything the client sends next is handled.

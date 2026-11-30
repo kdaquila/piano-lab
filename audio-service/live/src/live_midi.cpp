@@ -20,6 +20,8 @@ constexpr int sustainPedal = 64;
 constexpr int sostenutoPedal = 66;
 /// MIDI controller number of the soft pedal (una corda).
 constexpr int softPedal = 67;
+/// The lowest controller value that puts the sustain pedal down (MIDI's on/off threshold).
+constexpr int pedalDownValue = 64;
 /// The largest MIDI data value (7 bits).
 constexpr float maxDataValue = 127.0F;
 
@@ -39,8 +41,10 @@ MidiMeaning readMidiMessage(std::span<const std::uint8_t> bytes) noexcept {
     if (kind == noteOnStatus || kind == noteOffStatus) {
         return engine_core::NoteEvent{engine_core::NoteOff{.note = first}};
     }
-    if (kind == controllerStatus &&
-        (first == sustainPedal || first == sostenutoPedal || first == softPedal)) {
+    if (kind == controllerStatus && first == sustainPedal) {
+        return engine_core::NoteEvent{engine_core::SustainPedal{.down = second >= pedalDownValue}};
+    }
+    if (kind == controllerStatus && (first == sostenutoPedal || first == softPedal)) {
         return UnsupportedPedal{.controller = first};
     }
     return IgnoredMidi{};

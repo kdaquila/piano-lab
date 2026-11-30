@@ -6,3 +6,4 @@
 {"jsonrpc":"2.0","id":3,"method":"devices.list"}
 {"jsonrpc":"2.0","id":4,"method":"recording.start"}
 {"jsonrpc":"2.0","id":5,"method":"recording.stop"}
+{"jsonrpc":"2.0","method":"pedal","params":{"down":true}}

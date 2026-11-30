@@ -16,10 +16,12 @@ namespace pianolab::music_io {
 /// Supported: notes, rests, chords, ties, voices and staves (`backup`/`forward`), several parts
 /// (all on the one piano), tempo (`<sound tempo>` or a metronome mark; 120 quarter notes per
 /// minute by default) and dynamics (a note's `dynamics` attribute, `<sound dynamics>`, or a
-/// marking such as `mf`; mf when there are none). Visual-only notation is ignored silently.
-/// Notation that changes the sound but isn't supported yet (repeats, grace notes, pedals,
-/// hairpins, articulations, ...) is skipped with one warning per kind, saying where it first
-/// appears. Returns an `Error` if `xml` isn't a MusicXML score.
+/// marking such as `mf`; mf when there are none) and the sustain pedal (`<pedal>` markings, or
+/// `<sound damper-pedal>`, which wins when both are given; a pedal change lifts it for 0.1 s).
+/// Visual-only notation is ignored silently. Notation that changes the sound but isn't supported
+/// yet (repeats, grace notes, the sostenuto and soft pedals, hairpins, articulations, ...) is
+/// skipped with one warning per kind, saying where it first appears. Returns an `Error` if `xml`
+/// isn't a MusicXML score.
 [[nodiscard]] std::expected<Reading, engine_core::Error> readMusicXml(std::string_view xml);
 
 /// The largest score `readCompressedMusicXml` unpacks. Large orchestral scores are tens of MB

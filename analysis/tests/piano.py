@@ -42,9 +42,33 @@ def _pitch(midi: int) -> str:
     )
 
 
-def score(notes: list[Note], tempo: float = 60.0) -> str:
+@dataclass(frozen=True)
+class Pedal:
+    """A move of the sustain pedal: when, in beats, and whether it goes down or comes up."""
+
+    at: float
+    down: bool
+
+
+def _pedal_marks(pedal: list[Pedal], end: float, divisions: int) -> str:
+    """The pedal moves as `<pedal>` markings, from the start of the measure (the reader's
+    position is `end` beats in, after the last voice)."""
+    marks = f"<backup><duration>{round(end * divisions)}</duration></backup>"
+    position = 0.0
+    for move in sorted(pedal, key=lambda m: m.at):
+        if move.at > position:
+            ticks = round((move.at - position) * divisions)
+            marks += f"<forward><duration>{ticks}</duration></forward>"
+            position = move.at
+        kind = "start" if move.down else "stop"
+        marks += f'<direction><direction-type><pedal type="{kind}"/></direction-type></direction>'
+    return marks
+
+
+def score(notes: list[Note], tempo: float = 60.0, pedal: list[Pedal] | None = None) -> str:
     """A MusicXML score playing `notes` at `tempo` quarter notes a minute (one beat a second by
-    default). Each note gets its own voice, so notes can overlap freely."""
+    default), with the sustain `pedal` moves as markings. Each note gets its own voice, so notes
+    can overlap freely."""
     divisions = 480
     end = max(n.start + n.beats for n in notes)
     voices = []
@@ -78,8 +102,43 @@ def score(notes: list[Note], tempo: float = 60.0) -> str:
         f"<per-minute>{tempo}</per-minute></metronome></direction-type>"
         f'<sound tempo="{tempo}"/></direction>'
         + back.join(voices)
+        + _pedal_marks(pedal or [], end, divisions)
         + "</measure></part></score-partwise>"
     )
+
+
+def _variable_length(value: int) -> bytes:
+    """`value` as a MIDI file's variable-length quantity."""
+    groups = [value & 0x7F]
+    value >>= 7
+    while value:
+        groups.append((value & 0x7F) | 0x80)
+        value >>= 7
+    return bytes(reversed(groups))
+
+
+def midi_file(notes: list[Note], pedal: list[Pedal] | None = None) -> bytes:
+    """A Standard MIDI file (type 0) playing `notes` at one beat a second, with the sustain `pedal`
+    moves as controller 64 (127 down, 0 up). Velocity is `loudness * 127`."""
+    ticks_per_beat = 480
+    timed: list[tuple[int, int, bytes]] = []  # (tick, order at that tick, message)
+    for note in notes:
+        velocity = max(1, round(note.loudness * 127))
+        timed.append((round(note.start * ticks_per_beat), 2, bytes([0x90, note.midi, velocity])))
+        end = round((note.start + note.beats) * ticks_per_beat)
+        timed.append((end, 0, bytes([0x80, note.midi, 0])))
+    for move in pedal or []:
+        value = 127 if move.down else 0
+        timed.append((round(move.at * ticks_per_beat), 1, bytes([0xB0, 64, value])))
+    track = b"\x00\xff\x51\x03\x0f\x42\x40"  # tempo: 1,000,000 microseconds a beat
+    now = 0
+    for tick, _, message in sorted(timed, key=lambda t: (t[0], t[1])):
+        track += _variable_length(tick - now) + message
+        now = tick
+    track += b"\x00\xff\x2f\x00"  # end of track
+    header = b"MThd" + (6).to_bytes(4, "big") + bytes([0, 0, 0, 1])
+    header += ticks_per_beat.to_bytes(2, "big")
+    return header + b"MTrk" + len(track).to_bytes(4, "big") + track
 
 
 def available() -> bool:
@@ -93,12 +152,24 @@ class Played:
     report: Report
 
 
-def play(notes: list[Note], folder: Path, settings: str = "") -> Played:
-    """Renders `notes` with piano-lab's built-in settings, plus `settings` (TOML), and measures
-    the result. The user's own settings.toml never applies."""
+def play(
+    notes: list[Note],
+    folder: Path,
+    settings: str = "",
+    *,
+    pedal: list[Pedal] | None = None,
+    as_midi: bool = False,
+) -> Played:
+    """Renders `notes` and the sustain `pedal` moves, written as a MusicXML score (or a MIDI file,
+    `as_midi`), with piano-lab's built-in settings plus `settings` (TOML), and measures the
+    result. The user's own settings.toml never applies."""
     folder.mkdir(parents=True, exist_ok=True)
-    piece = folder / "piece.musicxml"
-    piece.write_text(score(notes), encoding="utf-8")
+    if as_midi:
+        piece = folder / "piece.mid"
+        piece.write_bytes(midi_file(notes, pedal))
+    else:
+        piece = folder / "piece.musicxml"
+        piece.write_text(score(notes, pedal=pedal), encoding="utf-8")
     settings_file = folder / "settings.toml"
     settings_file.write_text(settings, encoding="utf-8")
     wav = folder / "piece.wav"
