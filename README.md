@@ -4,10 +4,10 @@ A physically modelled grand piano. Strings, hammers, bridge and soundboard are s
 
 The goal is a high-quality piano that's **free, for a large audience, with low friction**. A local program runs the physics, audio and MIDI, and serves a touch-first web UI on the same computer, or, if you turn on network mode, to a paired phone on your local network. See [docs/vision.md](docs/vision.md).
 
-It's a hobby project, in early days. Today it plays a plain sine per key from a MIDI keyboard or a touch screen: the real engine at its simplest.
+It's a hobby project, in early days. Today each key is a string with one mode: a pure tone that dies away like a struck note (long in the bass, short in the treble), played from a MIDI keyboard or a touch screen. The real engine at its simplest.
 
 ## Status
-Working on Milestone 0, the walking skeleton (MIDI in → sine per note → audio out, with a web UI). See [docs/plan](docs/plan/README.md) for the roadmap and current step.
+Working on Milestone 1, decay: notes that die away like a piano's, and the tools to measure them. See [docs/plan](docs/plan/README.md) for the roadmap and current step.
 
 ## Layout
 

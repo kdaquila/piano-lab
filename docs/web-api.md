@@ -16,7 +16,7 @@ piano-lab's web API is how every client talks to the piano, piano-lab's own web 
 ## Errors
 Every failed request answers with the same shape, and an HTTP status that matches its `code`:
 ```json
-{ "error": { "code": "refused", "message": "sine.gain: 7 is outside 0-1" } }
+{ "error": { "code": "refused", "message": "string.gain: 7 is outside 0-1" } }
 ```
 
 | `code` | Status | Meaning |
@@ -75,7 +75,7 @@ The audio outputs, by kind of device, and the MIDI inputs, as the system names t
 To choose devices, change the `audio.*` and `midi.*` settings. When MIDI inputs are plugged in or out, every WebSocket client gets a `devices` event with the new list.
 
 ### Settings
-Settings are generic: every one has a dotted name (`sine.gain`, `audio.bufferSize`), and the same names are used in `settings.toml`, in this API and in the web UI. A setting added in a later version of piano-lab appears here with no change to the API.
+Settings are generic: every one has a dotted name (`string.gain`, `audio.bufferSize`), and the same names are used in `settings.toml`, in this API and in the web UI. A setting added in a later version of piano-lab appears here with no change to the API.
 
 A value is a number, a text (at most 256 characters) or a list of texts (at most 64). Names are dotted words of at most 64 characters, and one message holds at most 256 settings.
 
@@ -84,7 +84,7 @@ Every setting's description, for drawing controls:
 ```json
 [
   {
-    "name": "sine.gain",
+    "name": "string.gain",
     "kind": "number",
     "min": 0,
     "max": 1,
@@ -125,12 +125,12 @@ Every setting's description, for drawing controls:
 - `choices`, for some texts only: the values it may take.
 
 #### `GET /api/v0/settings`
-Every setting's current value, by name: `{"audio.bufferSize": 0, "sine.gain": 0.25, "midi.inputs": [], ...}`.
+Every setting's current value, by name: `{"audio.bufferSize": 0, "string.gain": 0.25, "midi.inputs": [], ...}`.
 
 #### `POST /api/v0/settings`
 Changes some settings: the body names only the ones to change.
 ```powershell
-curl.exe -X POST http://localhost:4440/api/v0/settings -H "Content-Type: application/json" -d '{\"sine.gain\": 0.4}'
+curl.exe -X POST http://localhost:4440/api/v0/settings -H "Content-Type: application/json" -d '{\"string.gain\": 0.4}'
 ```
 - **All or nothing:** if any name is unknown, any value out of range or not one of its `choices`, or any setting `startupOnly`, nothing changes, and the reply is a 422 `refused` with the piano's own message.
 - On success, the reply is every setting's value after the change, and every WebSocket client gets a `settings` event.

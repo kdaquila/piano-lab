@@ -126,7 +126,7 @@ struct Settings {
 /// are numbers too.
 using Value = std::variant<double, std::string, std::vector<std::string>>;
 
-/// Settings by their full name, e.g. `{"sine.gain": 0.5}`.
+/// Settings by their full name, e.g. `{"string.gain": 0.5}`.
 using Values = std::map<std::string, Value>;
 
 /// The kind of value a setting holds.
@@ -138,7 +138,7 @@ enum class Kind : std::uint8_t {
 
 /// One setting, described for the web API and the UI.
 struct SettingInfo {
-    std::string name;             ///< full name, e.g. "sine.gain"
+    std::string name;             ///< full name, e.g. "string.gain"
     Kind kind = Kind::Number;     ///< the kind of `Value` it takes
     std::optional<double> min;    ///< numbers only: the smallest valid value
     std::optional<double> max;    ///< numbers only: the largest valid value
@@ -155,7 +155,7 @@ struct SettingInfo {
 
 /// One section of the settings file, described for whoever reads and writes the file.
 struct SectionInfo {
-    std::string name;     ///< e.g. "sine"; its settings are named "sine.gain", ...
+    std::string name;     ///< e.g. "string"; its settings are named "string.gain", ...
     std::string about;    ///< one line on what it's for
     bool devices = false; ///< it sets up the audio or MIDI devices, not the piano
     /// A name people may expect to set in this section but can't, e.g. `sampleRate` in
@@ -171,9 +171,9 @@ struct SectionInfo {
 [[nodiscard]] Values valuesOf(const Settings& settings);
 
 /// `current` with `changes` applied, or every problem with them: an unknown name ("unknown
-/// setting 'sine.gian'"), a value of the wrong kind ("sine.gain: expected a number, found text")
-/// or out of range ("sine.gain: 2 is outside 0-1"). A bad change is rejected, so nothing changes
-/// unless all of `changes` are valid.
+/// setting 'string.gian'"), a value of the wrong kind ("string.gain: expected a number, found
+/// text") or out of range ("string.gain: 2 is outside 0-1"). A bad change is rejected, so nothing
+/// changes unless all of `changes` are valid.
 [[nodiscard]] std::expected<Settings, std::vector<engine_core::Error>>
 withChanges(const Settings& current, const Values& changes);
 

@@ -62,7 +62,7 @@ export function formatValue(value: number, unit: string): string {
 }
 
 interface Props {
-    /** The setting, e.g. `sine.gain`. */
+    /** The setting, e.g. `string.gain`. */
     name: string;
     /** What people call it, e.g. Volume. */
     label: string;

@@ -27,7 +27,7 @@ using engine_core::Field;
 
 namespace {
 
-/// A setting's full name, e.g. "sine.gain" for `gain` in section `sine`.
+/// A setting's full name, e.g. "string.gain" for `gain` in section `string`.
 std::string fullName(const detail::Section& section, std::string_view name) {
     return std::format("{}.{}", section.name, name);
 }

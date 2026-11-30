@@ -16,7 +16,7 @@ async function settingValue(request: APIRequestContext, name: string): Promise<n
 
 test.beforeEach(async ({ request }) => {
     // Quiet, so the test doesn't startle anyone.
-    await request.post(`${api}/settings`, { data: { 'sine.gain': 0.03 } });
+    await request.post(`${api}/settings`, { data: { 'string.gain': 0.03 } });
 });
 
 test.afterEach(async ({ request }) => {
@@ -75,11 +75,11 @@ test('a phone pairs by the QR code, plays, and is unpaired from the laptop', asy
     expect(cookie).toMatchObject({ name: 'piano-lab-token', httpOnly: true, sameSite: 'Strict' });
 
     // The phone is a full remote: it changes the volume...
-    const before = await settingValue(request, 'sine.gain');
+    const before = await settingValue(request, 'string.gain');
     const volume = phonePage.getByRole('slider', { name: 'Volume' });
     await volume.focus();
     await phonePage.keyboard.press('PageUp');
-    await expect.poll(() => settingValue(request, 'sine.gain')).toBeGreaterThan(before);
+    await expect.poll(() => settingValue(request, 'string.gain')).toBeGreaterThan(before);
     // ...but can't decide who gets in.
     await phonePage.getByRole('button', { name: 'Open settings' }).click();
     await expect(phonePage.getByText(/paired as “Test phone”/)).toBeVisible();

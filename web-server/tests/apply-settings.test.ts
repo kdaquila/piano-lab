@@ -11,7 +11,7 @@ function setUp(audioRefuses = false, networkFails = false) {
     let on = false;
     const order: string[] = [];
     const parts: ApplyParts = {
-        audioSections: new Set(['sine']),
+        audioSections: new Set(['string']),
         audio: {
             request: vi.fn<(method: string, values: unknown) => Promise<SettingValues>>(
                 async (_method, values) => {
@@ -35,9 +35,12 @@ function setUp(audioRefuses = false, networkFails = false) {
 describe('applying a change by part', () => {
     it('switches network mode first, then the audio service, and returns both', async () => {
         const { parts, order, isOn } = setUp();
-        const applied = await applyByPart(parts)({ 'sine.gain': 0.5, 'server.listen': 'network' });
+        const applied = await applyByPart(parts)({
+            'string.gain': 0.5,
+            'server.listen': 'network',
+        });
         expect(order).toEqual(['network network', 'audio']);
-        expect(applied).toEqual({ 'sine.gain': 0.5, 'server.listen': 'network' });
+        expect(applied).toEqual({ 'string.gain': 0.5, 'server.listen': 'network' });
         expect(isOn()).toBe(true);
         expect(parts.onServerSettings).toHaveBeenCalledWith({ 'server.listen': 'network' });
     });
@@ -45,7 +48,7 @@ describe('applying a change by part', () => {
     it('leaves the audio service alone when network mode can’t switch', async () => {
         const { parts, order } = setUp(false, true);
         await expect(
-            applyByPart(parts)({ 'sine.gain': 0.5, 'server.listen': 'network' }),
+            applyByPart(parts)({ 'string.gain': 0.5, 'server.listen': 'network' }),
         ).rejects.toThrow('port in use');
         expect(order).toEqual(['network network']);
         expect(parts.onServerSettings).not.toHaveBeenCalled();
@@ -54,7 +57,7 @@ describe('applying a change by part', () => {
     it('switches network mode back when the audio service refuses its part', async () => {
         const { parts, order, isOn } = setUp(true);
         await expect(
-            applyByPart(parts)({ 'sine.gain': 0.5, 'server.listen': 'network' }),
+            applyByPart(parts)({ 'string.gain': 0.5, 'server.listen': 'network' }),
         ).rejects.toThrow('the audio service refused');
         expect(order).toEqual(['network network', 'audio', 'network local']);
         expect(isOn()).toBe(false);
@@ -63,7 +66,7 @@ describe('applying a change by part', () => {
 
     it('touches only the parts a change names', async () => {
         const { parts, order } = setUp();
-        await applyByPart(parts)({ 'sine.gain': 0.5 });
+        await applyByPart(parts)({ 'string.gain': 0.5 });
         expect(order).toEqual(['audio']);
         await applyByPart(parts)({ 'server.listen': 'local' });
         expect(order).toEqual(['audio', 'network local']);

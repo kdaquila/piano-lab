@@ -237,7 +237,7 @@ describe('tokens', () => {
 
         changes.length = 0;
         const listen = await fromPhone('POST', paths.settings, {
-            payload: { 'sine.gain': 0.5, 'server.listen': 'local' },
+            payload: { 'string.gain': 0.5, 'server.listen': 'local' },
             headers,
         });
         expect(listen.statusCode).toBe(403);
@@ -247,11 +247,11 @@ describe('tokens', () => {
         expect(changes).toEqual([]);
 
         const gain = await fromPhone('POST', paths.settings, {
-            payload: { 'sine.gain': 0.5 },
+            payload: { 'string.gain': 0.5 },
             headers,
         });
         expect(gain.statusCode).toBe(200);
-        expect(changes).toEqual([{ 'sine.gain': 0.5 }]);
+        expect(changes).toEqual([{ 'string.gain': 0.5 }]);
     });
 
     it('stop working once their device is unpaired, on this computer', async () => {

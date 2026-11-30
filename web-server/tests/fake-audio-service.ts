@@ -27,7 +27,7 @@ const status = {
     recording: false,
     lateBlocks: 0,
 };
-let settings: Record<string, unknown> = { 'sine.gain': 0.25, 'tuning.a4Hz': 440 };
+let settings: Record<string, unknown> = { 'string.gain': 0.25, 'tuning.a4Hz': 440 };
 let started = false;
 
 if (mode !== 'silent') {
@@ -52,7 +52,7 @@ lines.on('line', (line) => {
         write({ id: id ?? null, error: { code, message } });
     if (method === 'settings.init') {
         if (mode === 'refuses') {
-            return fail(-32000, 'sine.gain: 7 is outside 0-1');
+            return fail(-32000, 'string.gain: 7 is outside 0-1');
         }
         started = true;
         settings = { ...settings, ...params };
@@ -79,8 +79,8 @@ lines.on('line', (line) => {
         case 'status':
             return reply(mode === 'bad-reply' ? { nope: true } : status);
         case 'settings.set':
-            if (typeof params['sine.gain'] === 'number' && params['sine.gain'] > 1) {
-                return fail(-32000, 'sine.gain: 7 is out of range (0 to 1)');
+            if (typeof params['string.gain'] === 'number' && params['string.gain'] > 1) {
+                return fail(-32000, 'string.gain: 7 is out of range (0 to 1)');
             }
             settings = { ...settings, ...params };
             reply(settings);

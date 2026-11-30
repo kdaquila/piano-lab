@@ -63,11 +63,11 @@ TEST_CASE("requests keep their id, and methods without parameters need none") {
 TEST_CASE("settings.set reads numbers, texts and lists of texts by name") {
     const auto request =
         read(R"({"jsonrpc":"2.0","id":9,"method":"settings.set","params":)"
-             R"({"sine.gain":0.5,"audio.type":"ASIO","midi.inputs":["Digital Piano","Pads"]}})");
+             R"({"string.gain":0.5,"audio.type":"ASIO","midi.inputs":["Digital Piano","Pads"]}})");
     const auto* set = std::get_if<pipe::SetSettings>(&request.command);
     REQUIRE(set != nullptr);
     REQUIRE(set->values.size() == 3);
-    CHECK(std::get<double>(set->values.at("sine.gain")) == 0.5);
+    CHECK(std::get<double>(set->values.at("string.gain")) == 0.5);
     CHECK(std::get<std::string>(set->values.at("audio.type")) == "ASIO");
     CHECK(std::get<std::vector<std::string>>(set->values.at("midi.inputs")) ==
           std::vector<std::string>{"Digital Piano", "Pads"});
@@ -87,14 +87,14 @@ TEST_CASE("settings.init reads the settings to start with, and none is the built
 
 TEST_CASE("the settings for a render are read, all three parts required") {
     const auto settings = pipe::readRenderSettings(
-        R"({"source":"D:/piano-lab/settings.toml","values":{"sine.gain":0.5},)"
-        R"("warnings":["settings.toml:2: unknown setting 'sine.gian'; ignored"]})"
+        R"({"source":"D:/piano-lab/settings.toml","values":{"string.gain":0.5},)"
+        R"("warnings":["settings.toml:2: unknown setting 'string.gian'; ignored"]})"
         "\n");
     REQUIRE(settings);
     CHECK(settings->source == "D:/piano-lab/settings.toml");
-    CHECK(std::get<double>(settings->values.at("sine.gain")) == 0.5);
+    CHECK(std::get<double>(settings->values.at("string.gain")) == 0.5);
     CHECK(settings->warnings ==
-          std::vector<std::string>{"settings.toml:2: unknown setting 'sine.gian'; ignored"});
+          std::vector<std::string>{"settings.toml:2: unknown setting 'string.gian'; ignored"});
 
     CHECK_FALSE(pipe::readRenderSettings(R"({"source":"","values":{}})"));
     CHECK_FALSE(pipe::readRenderSettings(R"({"source":"","values":{},"warnings":[],"x":1})"));
@@ -142,7 +142,7 @@ TEST_CASE("wrong parameters are invalid params") {
         R"({"jsonrpc":"2.0","method":"note.on","params":{"key":"sixty","velocity":1}})",
         R"({"jsonrpc":"2.0","method":"note.off","params":{"key":60,"extra":true}})",
         R"({"jsonrpc":"2.0","id":4,"method":"status","params":{"verbose":true}})",
-        R"({"jsonrpc":"2.0","id":5,"method":"settings.set","params":{"sine.gain":true}})",
+        R"({"jsonrpc":"2.0","id":5,"method":"settings.set","params":{"string.gain":true}})",
         R"({"jsonrpc":"2.0","id":6,"method":"settings.set","params":[0.5]})",
     };
     for (const char* line : lines) {
@@ -164,8 +164,8 @@ TEST_CASE("over-long lines are rejected without being read") {
 
 TEST_CASE("replies are JSON-RPC 2.0 results and errors") {
     CHECK(pipe::resultLine(7, std::monostate{}) == R"({"jsonrpc":"2.0","id":7,"result":null})");
-    CHECK(pipe::resultLine(8, pipe::SettingValues{{"sine.gain", 0.5}}) ==
-          R"({"jsonrpc":"2.0","id":8,"result":{"sine.gain":0.5}})");
+    CHECK(pipe::resultLine(8, pipe::SettingValues{{"string.gain", 0.5}}) ==
+          R"({"jsonrpc":"2.0","id":8,"result":{"string.gain":0.5}})");
     CHECK(pipe::resultLine(9, pipe::RecordingStopped{.file = "take.wav", .seconds = 2.5}) ==
           R"({"jsonrpc":"2.0","id":9,"result":{"file":"take.wav","seconds":2.5}})");
 
@@ -178,7 +178,7 @@ TEST_CASE("replies are JSON-RPC 2.0 results and errors") {
 TEST_CASE("the settings schema leaves out what a setting doesn't have") {
     pipe::SettingsSchema schema;
     schema.settings = {
-        {.name = "sine.gain",
+        {.name = "string.gain",
          .kind = "number",
          .min = 0.0,
          .max = 1.0,
@@ -201,7 +201,7 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
     };
     CHECK(pipe::schemaText(schema) ==
           R"({"sections":[],"settings":[)"
-          R"({"name":"sine.gain","kind":"number","min":0,"max":1,"unit":"",)"
+          R"({"name":"string.gain","kind":"number","min":0,"max":1,"unit":"",)"
           R"("description":"Peak amplitude","defaultValue":0.25,"integer":false,)"
           R"("restartsDevices":false,"startupOnly":false},)"
           R"({"name":"audio.output","kind":"text","unit":"","description":"Output device",)"

@@ -2,7 +2,7 @@
 {"jsonrpc":"2.0","method":"note.off","params":{"key":60}}
 {"jsonrpc":"2.0","id":7,"method":"status"}
 {"jsonrpc":"2.0","id":1,"method":"settings.init","params":{"tuning.a4Hz":442}}
-{"source":"settings.toml","values":{"sine.gain":0.5},"warnings":["x"]}
+{"source":"settings.toml","values":{"string.gain":0.5},"warnings":["x"]}
 {"jsonrpc":"2.0","id":3,"method":"devices.list"}
 {"jsonrpc":"2.0","id":4,"method":"recording.start"}
 {"jsonrpc":"2.0","id":5,"method":"recording.stop"}

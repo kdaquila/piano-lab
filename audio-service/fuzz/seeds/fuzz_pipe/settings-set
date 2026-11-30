@@ -1,1 +1,1 @@
-{"jsonrpc":"2.0","id":9,"method":"settings.set","params":{"sine.gain":0.5,"sine.releaseT60":1.5,"audio.type":"ASIO","audio.output":"My \"ASIO\" \\ device","midi.inputs":["Digital Piano","Pads"],"tuning.a4Hz":442}}
+{"jsonrpc":"2.0","id":9,"method":"settings.set","params":{"string.gain":0.5,"string.releaseT60":1.5,"audio.type":"ASIO","audio.output":"My \"ASIO\" \\ device","midi.inputs":["Digital Piano","Pads"],"tuning.a4Hz":442}}

@@ -108,7 +108,7 @@ template <typename C, typename V> [[nodiscard]] std::string unitSuffix(const Fie
 }
 
 /// Says that `value` doesn't fit `field`, naming it as `prefix` + its name, e.g.
-/// "sine.gain: 2 is outside 0-1". `value` may be of another type than the field's, for values
+/// "string.gain: 2 is outside 0-1". `value` may be of another type than the field's, for values
 /// that couldn't be converted (e.g. a number too large for a count).
 template <typename C, typename V, typename X>
 [[nodiscard]] std::string outOfRangeMessage(std::string_view prefix, const Field<C, V>& field,

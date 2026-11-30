@@ -18,7 +18,7 @@ export interface Problem {
     line: number;
     /** The section it's about; empty when it's about the file as a whole (e.g. an unknown section). */
     section: string;
-    /** For people, starting with the file and line, e.g. "settings.toml:4: unknown setting 'sine.gian'; ignored". */
+    /** For people, starting with the file and line, e.g. "settings.toml:4: unknown setting 'string.gian'; ignored". */
     message: string;
 }
 
@@ -34,7 +34,7 @@ export interface Loaded {
 
 /** One thing the file sets: a value, or a table (a `[section]`, a dotted key's parent, or `{ ... }`). */
 interface Entry {
-    /** Its full key, e.g. ["sine", "gain"]. */
+    /** Its full key, e.g. ["string", "gain"]. */
     path: string[];
     /** The line its key is on. */
     line: number;
@@ -65,7 +65,7 @@ function entriesOf(program: AST.TOMLProgram): Entry[] {
     for (const node of program.body[0]?.body ?? []) {
         if (node.type === 'TOMLKeyValue') {
             const path = keyParts(node.key);
-            // Each dotted key's parent is a table: `sine.gain = 1` declares `sine`.
+            // Each dotted key's parent is a table: `string.gain = 1` declares `string`.
             for (let length = 1; length < path.length; length += 1) {
                 entries.push({ path: path.slice(0, length), line: node.loc.start.line });
             }
@@ -165,7 +165,7 @@ export function unitSuffix(info: SettingInfo): string {
     return info.unit ? ` ${info.unit}` : '';
 }
 
-/** Says that `value` is out of the setting's range, e.g. "sine.gain: 2 is outside 0-1". */
+/** Says that `value` is out of the setting's range, e.g. "string.gain: 2 is outside 0-1". */
 export function outOfRange(info: SettingInfo, value: number): string {
     const unit = unitSuffix(info);
     const min = numberText(info, info.min ?? -Infinity);
@@ -313,7 +313,7 @@ export function parseSettings(
             continue;
         }
         if (!isSetting) {
-            // A known setting given as a table (`[sine.gain]` or `sine.gain.x = 1`).
+            // A known setting given as a table (`[string.gain]` or `string.gain.x = 1`).
             if (once(name)) {
                 report(
                     entry.line,

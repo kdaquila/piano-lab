@@ -95,7 +95,7 @@ describe('parseSettings', () => {
 [tuning]
 a4Hz = 442
 
-[sine]
+[string]
 releaseT60 = 1.5
 
 [render]
@@ -113,7 +113,7 @@ inputs = ["Digital Piano", "Pads"]
         expect(loaded.values).toEqual(
             valuesWith({
                 'tuning.a4Hz': 442,
-                'sine.releaseT60': 1.5,
+                'string.releaseT60': 1.5,
                 'render.maxBlock': 256,
                 'audio.type': 'ASIO',
                 'audio.output': 'Focusrite USB ASIO',
@@ -124,14 +124,14 @@ inputs = ["Digital Piano", "Pads"]
     });
 
     it('reads dotted keys and inline tables like sections', () => {
-        const loaded = parse('tuning.a4Hz = 432.5\nsine = { gain = 0.5 }\n');
+        const loaded = parse('tuning.a4Hz = 432.5\nstring = { gain = 0.5 }\n');
         expect(loaded.problems).toEqual([]);
         expect(loaded.values.get('tuning.a4Hz')).toBe(432.5);
-        expect(loaded.values.get('sine.gain')).toBe(0.5);
+        expect(loaded.values.get('string.gain')).toBe(0.5);
     });
 
     it('reports unknown settings and sections in line order, and ignores them', () => {
-        const loaded = parse(`[sine]
+        const loaded = parse(`[string]
 gian = 0.5
 [piano]
 volume = 3
@@ -139,7 +139,7 @@ volume = 3
 sampleRate = 44100
 `);
         expect(messages(loaded)).toEqual([
-            "settings.toml:2: unknown setting 'sine.gian'; ignored",
+            "settings.toml:2: unknown setting 'string.gian'; ignored",
             "settings.toml:3: unknown section or setting 'piano'; ignored",
             "settings.toml:6: render.sampleRate can't be set here: the audio device decides it (ask for one with audio.sampleRate), and 'piano-lab render --sample-rate' offline; ignored",
         ]);
@@ -154,7 +154,7 @@ sampleRate = 44100
     });
 
     it('keeps the built-in value for a value of the wrong kind', () => {
-        const loaded = parse(`[sine]
+        const loaded = parse(`[string]
 gain = "loud"
 [render]
 maxBlock = -4
@@ -168,7 +168,7 @@ inputs = [
 ]
 `);
         expect(messages(loaded, false)).toEqual([
-            'settings.toml:2: sine.gain: expected a number, found text; using the built-in value',
+            'settings.toml:2: string.gain: expected a number, found text; using the built-in value',
             'settings.toml:4: render.maxBlock: expected a whole number, 0 or more, found a negative whole number; using the built-in value',
         ]);
         expect(messages(loaded, true)).toEqual([
@@ -180,9 +180,9 @@ inputs = [
     });
 
     it("reports and ignores a section that isn't a table", () => {
-        const loaded = parse('sine = 3\nmidi = 4\n');
+        const loaded = parse('string = 3\nmidi = 4\n');
         expect(messages(loaded, false)).toEqual([
-            'settings.toml:1: sine: expected a section ([sine]), found a whole number; ignored',
+            'settings.toml:1: string: expected a section ([string]), found a whole number; ignored',
         ]);
         expect(messages(loaded, true)).toEqual([
             'settings.toml:2: midi: expected a section ([midi]), found a whole number; ignored',
@@ -190,9 +190,9 @@ inputs = [
     });
 
     it('reports a setting written as a section', () => {
-        const loaded = parse('[sine.gain]\nx = 1\n');
+        const loaded = parse('[string.gain]\nx = 1\n');
         expect(messages(loaded)).toEqual([
-            'settings.toml:1: sine.gain: expected a number, found a section; using the built-in value',
+            'settings.toml:1: string.gain: expected a number, found a section; using the built-in value',
         ]);
     });
 
@@ -208,19 +208,19 @@ inputs = [
     });
 
     it("refuses text that isn't TOML, with its line and column", () => {
-        const loaded = parseSettings('[sine]\ngain = = 0.5\n', 'settings.toml', schema);
+        const loaded = parseSettings('[string]\ngain = = 0.5\n', 'settings.toml', schema);
         expect('error' in loaded && loaded.error).toMatch(/^settings\.toml:2:8: /);
         expect(
-            'error' in parseSettings('[sine]\ngain = 1\ngain = 2\n', 'settings.toml', schema),
+            'error' in parseSettings('[string]\ngain = 1\ngain = 2\n', 'settings.toml', schema),
         ).toBe(true);
     });
 
     it('keeps the built-in value for one out of range, naming the line and setting', () => {
         const loaded = parse(
-            '[sine]\nattackT60 = -0.1\n[audio]\nsampleRate = 1\nbufferSize = 100000000000000000000\n',
+            '[string]\nattackT60 = -0.1\n[audio]\nsampleRate = 1\nbufferSize = 100000000000000000000\n',
         );
         expect(messages(loaded)).toEqual([
-            'settings.toml:2: sine.attackT60: -0.1 s is outside 0.0005-1 s; using the built-in value 0.005 s',
+            'settings.toml:2: string.attackT60: -0.1 s is outside 0.0005-1 s; using the built-in value 0.005 s',
             'settings.toml:4: audio.sampleRate: 1 Hz is outside 8000-384000 Hz; using the built-in value 48000 Hz',
             'settings.toml:5: audio.bufferSize: 1e+20 samples is outside 0-8192 samples; using the built-in value 0 samples',
         ]);
@@ -269,7 +269,7 @@ describe('settingsText', () => {
 
     it('sets what differs from the built-ins, and reads back the same', () => {
         const current = valuesWith({
-            'sine.gain': 0.5,
+            'string.gain': 0.5,
             'tuning.a4Hz': 442,
             'audio.type': 'My "ASIO" \\ device\u0001',
             'midi.inputs': ['Digital Piano', 'Pads'],
@@ -293,16 +293,16 @@ describe('settingsText', () => {
         for (const big of [5.555555555555556e20, -9.3e18, 2 ** 53, 1e300]) {
             const text = tomlNumber(big);
             expect(text).not.toMatch(/^-?\d+$/);
-            const loaded = parseSettings(`[sine]\ngain = ${text}\n`, 'settings.toml', schema);
+            const loaded = parseSettings(`[string]\ngain = ${text}\n`, 'settings.toml', schema);
             expect('error' in loaded).toBe(false);
             expect(Number(text)).toBe(big);
         }
     });
 
     it('reads -0.0 as 0, so the file written for it reads back the same', () => {
-        const loaded = parseSettings('[sine]\ngain = -0.0\n', 'settings.toml', schema);
+        const loaded = parseSettings('[string]\ngain = -0.0\n', 'settings.toml', schema);
         if ('error' in loaded) throw new Error(loaded.error);
-        expect(Object.is(loaded.values.get('sine.gain'), 0)).toBe(true);
+        expect(Object.is(loaded.values.get('string.gain'), 0)).toBe(true);
     });
 
     it('reads back whatever it writes, exactly', () => {
@@ -410,27 +410,27 @@ describe('the settings file', () => {
         expect(await exists(backup)).toBe(false);
 
         // Its own file, unchanged since: replaced without a copy.
-        const second = await save(valuesWith({ 'sine.gain': 0.5 }), first.text);
+        const second = await save(valuesWith({ 'string.gain': 0.5 }), first.text);
         expect(second.backup).toBeUndefined();
         const reloaded = await loadSettings(file, schema);
-        expect('values' in reloaded && reloaded.values.get('sine.gain')).toBe(0.5);
+        expect('values' in reloaded && reloaded.values.get('string.gain')).toBe(0.5);
         expect('text' in reloaded && reloaded.text).toBe(second.text);
 
         // Edited by hand since: copied first, exactly as it was.
         const edited = `${second.text}# my note\n`;
         await writeFile(file, edited);
-        const third = await save(valuesWith({ 'sine.gain': 0.75 }), second.text);
+        const third = await save(valuesWith({ 'string.gain': 0.75 }), second.text);
         expect(third.backup).toBe(backup);
         expect(await readFile(backup, 'utf8')).toBe(edited);
 
         // A value changed by hand in piano-lab's own format still counts as an edit.
         await rm(backup);
         await writeFile(file, third.text.replace('\ngain = 0.75\n', '\ngain = 0.8\n'));
-        const fourth = await save(valuesWith({ 'sine.gain': 0.75 }), third.text);
+        const fourth = await save(valuesWith({ 'string.gain': 0.75 }), third.text);
         expect(fourth.backup).toBe(backup);
 
         // A hand-written file read at startup: copied, since its comment would be lost.
-        await writeFile(file, '[sine]\ngain = 0.5 # quieter\n');
+        await writeFile(file, '[string]\ngain = 0.5 # quieter\n');
         const handWritten = await loadSettings(file, schema);
         if ('error' in handWritten) {
             throw new Error(handWritten.error);
@@ -482,7 +482,7 @@ describe('withChanges', () => {
         const changed = withChanges(
             builtIn,
             {
-                'sine.gain': 0.5,
+                'string.gain': 0.5,
                 'render.maxBlock': 256,
                 'audio.type': 'ASIO',
                 'midi.inputs': ['Digital Piano', 'Pads'],
@@ -491,7 +491,7 @@ describe('withChanges', () => {
         );
         expect(changed).toEqual({
             values: valuesWith({
-                'sine.gain': 0.5,
+                'string.gain': 0.5,
                 'render.maxBlock': 256,
                 'audio.type': 'ASIO',
                 'midi.inputs': ['Digital Piano', 'Pads'],
@@ -503,8 +503,8 @@ describe('withChanges', () => {
         const changed = withChanges(
             builtIn,
             {
-                'sine.gain': 2,
-                'sine.gian': 0.5,
+                'string.gain': 2,
+                'string.gian': 0.5,
                 'tuning.a4Hz': 'high',
                 'audio.sampleRate': 1,
                 'audio.bufferSize': 64.5,
@@ -522,10 +522,10 @@ describe('withChanges', () => {
                 'audio.bufferSize: expected a whole number, 0 or more, found 64.5',
                 'midi.inputs: expected a list of names, found text',
                 'tuning.a4Hz: expected a number, found text',
-                'sine.gain: 2 is outside 0-1',
+                'string.gain: 2 is outside 0-1',
                 'render.maxBlock: 0 samples is outside 1-8192 samples',
                 "unknown setting 'render.sampleRate'",
-                "unknown setting 'sine.gian'",
+                "unknown setting 'string.gian'",
             ],
         });
     });
@@ -533,7 +533,7 @@ describe('withChanges', () => {
     it("refuses numbers that can't be valid", () => {
         for (const bad of [-1, 1e300, Number.NaN, Number.POSITIVE_INFINITY]) {
             expect('errors' in withChanges(builtIn, { 'render.maxBlock': bad }, schema)).toBe(true);
-            expect('errors' in withChanges(builtIn, { 'sine.gain': bad }, schema)).toBe(true);
+            expect('errors' in withChanges(builtIn, { 'string.gain': bad }, schema)).toBe(true);
         }
         expect(withChanges(builtIn, { 'audio.bufferSize': 1e20 }, schema)).toEqual({
             errors: ['audio.bufferSize: 1e+20 samples is outside 0-8192 samples'],
@@ -541,9 +541,9 @@ describe('withChanges', () => {
     });
 
     it('leaves the current values alone', () => {
-        const current = valuesWith({ 'sine.gain': 0.5 });
-        withChanges(current, { 'sine.gain': 0.75 }, schema);
-        expect(current.get('sine.gain')).toBe(0.5);
+        const current = valuesWith({ 'string.gain': 0.5 });
+        withChanges(current, { 'string.gain': 0.75 }, schema);
+        expect(current.get('string.gain')).toBe(0.5);
     });
 });
 
@@ -611,28 +611,28 @@ describe('SettingsStore', () => {
 
     it('reads the file, logging each problem, and gives each part its sections', async () => {
         const { settings, file, log } = await store(
-            '[sine]\ngain = 0.5\ngian = 1\n[midi]\ninputs = ["Pads"]\n',
+            '[string]\ngain = 0.5\ngian = 1\n[midi]\ninputs = ["Pads"]\n',
         );
         expect(log.lines).toEqual([
             `info: settings: ${displayPath(file)}`,
-            `warn: ${displayPath(file)}:3: unknown setting 'sine.gian'; ignored`,
+            `warn: ${displayPath(file)}:3: unknown setting 'string.gian'; ignored`,
         ]);
-        expect(settings.values()['sine.gain']).toBe(0.5);
+        expect(settings.values()['string.gain']).toBe(0.5);
         expect(settings.valuesOf(new Set(['midi']))).toEqual({ 'midi.inputs': ['Pads'] });
         expect(settings.schema).toBe(schema.settings);
     });
 
     it("uses the built-ins for a file that can't be read, and keeps it on the first save", async () => {
-        const { settings, file, log } = await store('[sine\n');
+        const { settings, file, log } = await store('[string\n');
         expect(log.lines).toHaveLength(1);
-        // The parser places an unclosed `[sine` where the file ends.
+        // The parser places an unclosed `[string` where the file ends.
         expect(log.lines[0]).toBe(
             `error: ${displayPath(file)}:2:1: Unterminated table-key; using the built-in settings`,
         );
         expect(settings.values()).toEqual(Object.fromEntries(builtIn));
-        await settings.change({ 'sine.gain': 0.5 });
+        await settings.change({ 'string.gain': 0.5 });
         await settings.flush();
-        expect(await readFile(`${file}.bak`, 'utf8')).toBe('[sine\n');
+        expect(await readFile(`${file}.bak`, 'utf8')).toBe('[string\n');
         expect(log.lines.at(-1)).toContain('had changed outside piano-lab; kept it as');
     });
 
@@ -642,20 +642,20 @@ describe('SettingsStore', () => {
             applied.push(changes);
             return Promise.resolve({ ...settings.values(), ...changes });
         });
-        expect(settings.check({ 'sine.gain': 7 })).toBe('sine.gain: 7 is outside 0-1');
-        await expect(settings.change({ 'sine.gain': 7 })).rejects.toBeInstanceOf(SettingsRefused);
+        expect(settings.check({ 'string.gain': 7 })).toBe('string.gain: 7 is outside 0-1');
+        await expect(settings.change({ 'string.gain': 7 })).rejects.toBeInstanceOf(SettingsRefused);
         expect(applied).toEqual([]);
 
-        await settings.change({ 'sine.gain': 0.4 });
-        await settings.change({ 'sine.gain': 0.5 });
-        expect(applied).toEqual([{ 'sine.gain': 0.4 }, { 'sine.gain': 0.5 }]);
-        expect(settings.values()['sine.gain']).toBe(0.5);
+        await settings.change({ 'string.gain': 0.4 });
+        await settings.change({ 'string.gain': 0.5 });
+        expect(applied).toEqual([{ 'string.gain': 0.4 }, { 'string.gain': 0.5 }]);
+        expect(settings.values()['string.gain']).toBe(0.5);
         expect(await readFile(file, 'utf8')).toBe(starterSettings(schema)); // not yet
         await new Promise((resolve) => setTimeout(resolve, 100));
         const saved = await readFile(file, 'utf8');
         expect(saved).toContain('\ngain = 0.5\n');
         // Its own file since, so the next save keeps no copy.
-        await settings.change({ 'sine.gain': 0.6 });
+        await settings.change({ 'string.gain': 0.6 });
         await settings.flush();
         expect(await readFile(file, 'utf8')).toContain('\ngain = 0.6\n');
         await expect(readFile(`${file}.bak`)).rejects.toThrow('ENOENT');
@@ -671,14 +671,14 @@ describe('SettingsStore', () => {
     it('finishes a save that was cut off, leaving an older .bak alone', async () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
         const file = join(folder, 'settings.toml');
-        const whole = settingsText(valuesWith({ 'sine.gain': 0.5 }), schema);
+        const whole = settingsText(valuesWith({ 'string.gain': 0.5 }), schema);
         // Cut off while writing the file itself: the copy is whole, the file is its start.
-        await writeFile(file, whole.slice(0, whole.indexOf('[sine]')));
+        await writeFile(file, whole.slice(0, whole.indexOf('[string]')));
         await writeFile(file + pendingSuffix, whole + pendingEnd);
         // An earlier copy of the user's hand edits, which the half-written file mustn't replace.
         await writeFile(`${file}.bak`, '# my own edits\n');
         const { settings, log } = await openOn(file);
-        expect(settings.values()['sine.gain']).toBe(0.5);
+        expect(settings.values()['string.gain']).toBe(0.5);
         expect(await readFile(file, 'utf8')).toBe(whole);
         expect(await readFile(`${file}.bak`, 'utf8')).toBe('# my own edits\n');
         await expect(access(file + pendingSuffix)).rejects.toThrow('ENOENT');
@@ -690,11 +690,11 @@ describe('SettingsStore', () => {
     it('keeps a file edited by hand since the cut-off save as .bak, then finishes it', async () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
         const file = join(folder, 'settings.toml');
-        const whole = settingsText(valuesWith({ 'sine.gain': 0.5 }), schema);
-        await writeFile(file, '# edited while piano-lab was stopped\n[sine]\ngain = 0.1\n');
+        const whole = settingsText(valuesWith({ 'string.gain': 0.5 }), schema);
+        await writeFile(file, '# edited while piano-lab was stopped\n[string]\ngain = 0.1\n');
         await writeFile(file + pendingSuffix, whole + pendingEnd);
         const { settings, log } = await openOn(file);
-        expect(settings.values()['sine.gain']).toBe(0.5);
+        expect(settings.values()['string.gain']).toBe(0.5);
         expect(await readFile(`${file}.bak`, 'utf8')).toContain('edited while piano-lab');
         expect(log.lines[0]).toContain(`; kept what it held as ${displayPath(`${file}.bak`)}`);
     });
@@ -703,12 +703,12 @@ describe('SettingsStore', () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
         const file = join(folder, 'settings.toml');
         // A setting this version doesn't know, as after an update that removed it.
-        const other = `${settingsText(valuesWith({ 'sine.gain': 0.5 }), schema)}\n[old]\nthing = 1\n`;
+        const other = `${settingsText(valuesWith({ 'string.gain': 0.5 }), schema)}\n[old]\nthing = 1\n`;
         await writeFile(file, other.slice(0, 30));
         await writeFile(file + pendingSuffix, other + pendingEnd);
         const { settings, log } = await openOn(file);
         expect(await readFile(file, 'utf8')).toBe(other);
-        expect(settings.values()['sine.gain']).toBe(0.5);
+        expect(settings.values()['string.gain']).toBe(0.5);
         expect(log.lines.some((line) => line.includes("unknown section or setting 'old'"))).toBe(
             true,
         );
@@ -717,15 +717,15 @@ describe('SettingsStore', () => {
     it('drops a copy that was cut off itself, and reads the file as it is', async () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
         const file = join(folder, 'settings.toml');
-        const current = settingsText(valuesWith({ 'sine.gain': 0.4 }), schema);
-        const next = settingsText(valuesWith({ 'sine.gain': 0.5 }), schema);
+        const current = settingsText(valuesWith({ 'string.gain': 0.4 }), schema);
+        const next = settingsText(valuesWith({ 'string.gain': 0.5 }), schema);
         await writeFile(file, current);
         // Cut off while writing the copy: the file itself was never touched.
         await writeFile(file + pendingSuffix, next.slice(0, next.length - 20));
         const log = memoryLog();
         const apply = (changes: SettingValues) => Promise.resolve(changes);
         const settings = await SettingsStore.open({ file, schema, log, apply });
-        expect(settings.values()['sine.gain']).toBe(0.4);
+        expect(settings.values()['string.gain']).toBe(0.4);
         expect(await readFile(file, 'utf8')).toBe(current);
         await expect(access(file + pendingSuffix)).rejects.toThrow('ENOENT');
         await expect(access(`${file}.bak`)).rejects.toThrow('ENOENT');
@@ -737,7 +737,7 @@ describe('SettingsStore', () => {
         // Something the file can't replace, for now: a folder in its place.
         await rm(file);
         await mkdir(file);
-        await settings.change({ 'sine.gain': 0.5 });
+        await settings.change({ 'string.gain': 0.5 });
         await settings.flush();
         const failed = log.lines.filter((line) => line.startsWith('error: settings not saved'));
         expect(failed).toHaveLength(1);
@@ -764,7 +764,7 @@ describe('SettingsStore', () => {
 
     it('records only settings it knows, and only real changes', async () => {
         const { settings, file } = await store(undefined);
-        settings.record({ 'sine.gain': 0.25, 'midi.inputs': [], 'other.thing': 3 });
+        settings.record({ 'string.gain': 0.25, 'midi.inputs': [], 'other.thing': 3 });
         await settings.flush();
         expect(await readFile(file, 'utf8')).toBe(starterSettings(schema));
         expect('other.thing' in settings.values()).toBe(false);
@@ -773,7 +773,7 @@ describe('SettingsStore', () => {
     it('leaves the file alone without a schema, and refuses changes, saying why', async () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-store-'));
         const file = join(folder, 'settings.toml');
-        await writeFile(file, '[sine]\ngain = 0.5\n');
+        await writeFile(file, '[string]\ngain = 0.5\n');
         const settings = await SettingsStore.open({
             file,
             schema: undefined,
@@ -781,11 +781,11 @@ describe('SettingsStore', () => {
             apply: (changes) => Promise.resolve(changes),
         });
         expect(settings.values()).toEqual({});
-        expect(settings.check({ 'sine.gain': 0.75 })).toBe(noSchema);
-        await expect(settings.change({ 'sine.gain': 0.75 })).rejects.toThrow(noSchema);
-        settings.record({ 'sine.gain': 0.75 });
+        expect(settings.check({ 'string.gain': 0.75 })).toBe(noSchema);
+        await expect(settings.change({ 'string.gain': 0.75 })).rejects.toThrow(noSchema);
+        settings.record({ 'string.gain': 0.75 });
         await settings.flush();
-        expect(await readFile(file, 'utf8')).toBe('[sine]\ngain = 0.5\n');
+        expect(await readFile(file, 'utf8')).toBe('[string]\ngain = 0.5\n');
     });
 });
 
@@ -839,13 +839,13 @@ describe('renderSettings', () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
         const install = join(folder, 'settings.toml');
         const quiet = join(folder, 'quiet.toml');
-        await writeFile(install, '[sine]\ngain = 0.5\n');
-        await writeFile(quiet, '[sine]\ngain = 0.01\nloudness = 3\n');
+        await writeFile(install, '[string]\ngain = 0.5\n');
+        await writeFile(quiet, '[string]\ngain = 0.01\nloudness = 3\n');
         const chosen = await renderSettings(quiet, install, schema);
         expect(chosen).toMatchObject({
             source: displayPath(quiet),
-            values: { 'sine.gain': 0.01 },
-            warnings: [`${displayPath(quiet)}:3: unknown setting 'sine.loudness'; ignored`],
+            values: { 'string.gain': 0.01 },
+            warnings: [`${displayPath(quiet)}:3: unknown setting 'string.loudness'; ignored`],
         });
     });
 
@@ -857,7 +857,7 @@ describe('renderSettings', () => {
             /^--settings: couldn't read .*missing\.toml: it doesn't exist$/,
         );
         const broken = join(folder, 'broken.toml');
-        await writeFile(broken, '[sine\n');
+        await writeFile(broken, '[string\n');
         const notToml = await renderSettings(broken, install, schema);
         expect('error' in notToml && notToml.error).toBe(
             `--settings: ${displayPath(broken)}:2:1: Unterminated table-key`,
@@ -867,7 +867,7 @@ describe('renderSettings', () => {
     it('warns of a broken install settings file, and uses the built-ins', async () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
         const install = join(folder, 'settings.toml');
-        await writeFile(install, '[sine\n');
+        await writeFile(install, '[string\n');
         const settings = await renderSettings(undefined, install, schema);
         expect(settings).toMatchObject({ source: '', values: Object.fromEntries(builtIn) });
         expect('warnings' in settings && settings.warnings).toHaveLength(1);
@@ -904,7 +904,7 @@ describe("the web server's settings", () => {
 
     it('come first in the starter file, with their choices', () => {
         const starter = starterSettings(everyPart);
-        expect(starter.indexOf('[server]')).toBeLessThan(starter.indexOf('[sine]'));
+        expect(starter.indexOf('[server]')).toBeLessThan(starter.indexOf('[string]'));
         expect(starter).toContain('("local" or "network")\n# listen = "local"\n');
         expect(starter).toContain('(1-65535)\n# port = 4440\n');
     });
@@ -927,7 +927,7 @@ describe("the web server's settings", () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-port-'));
         const file = join(folder, 'settings.toml');
         expect(await portInFile(file)).toBe(4440);
-        await writeFile(file, '[server]\nport = 5000\n[sine]\nloudness = 3\n');
+        await writeFile(file, '[server]\nport = 5000\n[string]\nloudness = 3\n');
         expect(await portInFile(file)).toBe(5000);
         await writeFile(file, '[server]\nport = 0\n');
         expect(await portInFile(file)).toBe(4440);
@@ -943,10 +943,10 @@ describe("the web server's settings", () => {
     it("aren't a render's: neither passed to it nor warned of", async () => {
         folder = await mkdtemp(join(tmpdir(), 'piano-lab-render-'));
         const install = join(folder, 'settings.toml');
-        await writeFile(install, '[server]\nlisten = "lan"\nport = 0\n[sine]\ngain = 0.5\n');
+        await writeFile(install, '[server]\nlisten = "lan"\nport = 0\n[string]\ngain = 0.5\n');
         expect(await renderSettings(undefined, install, schema)).toEqual({
             source: displayPath(install),
-            values: { ...Object.fromEntries(builtIn), 'sine.gain': 0.5 },
+            values: { ...Object.fromEntries(builtIn), 'string.gain': 0.5 },
             warnings: [],
         });
     });

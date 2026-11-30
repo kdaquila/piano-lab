@@ -322,8 +322,8 @@ TEST_CASE("the settings given are used, and their warnings reported first") {
     const auto quiet = renderWith(
         folder / "quiet.wav",
         {.source = "D:/piano-lab/settings.toml",
-         .values = {{"sine.gain", 0.05}, {"midi.inputs", std::vector<std::string>{"Pads"}}},
-         .warnings = {"settings.toml:4: unknown setting 'sine.gian'; ignored"}});
+         .values = {{"string.gain", 0.05}, {"midi.inputs", std::vector<std::string>{"Pads"}}},
+         .warnings = {"settings.toml:4: unknown setting 'string.gian'; ignored"}});
 
     REQUIRE(loud);
     REQUIRE(quiet);
@@ -331,7 +331,7 @@ TEST_CASE("the settings given are used, and their warnings reported first") {
     CHECK(quiet->settings == "D:/piano-lab/settings.toml");
     REQUIRE_FALSE(quiet->warnings.empty());
     CHECK(quiet->warnings.front().message ==
-          "settings.toml:4: unknown setting 'sine.gian'; ignored");
+          "settings.toml:4: unknown setting 'string.gian'; ignored");
     const auto peak = [](const std::vector<float>& samples) {
         return std::abs(std::ranges::max(samples, {}, [](float s) { return std::abs(s); }));
     };
@@ -346,12 +346,12 @@ TEST_CASE("settings given that aren't valid are refused, and nothing is written"
         {.input = folder / "a4.musicxml",
          .output = folder / "a4.wav",
          .sampleRate = std::nullopt,
-         .settings = {.source = "", .values = {{"sine.gain", 2.0}}, .warnings = {}},
+         .settings = {.source = "", .values = {{"string.gain", 2.0}}, .warnings = {}},
          .settingsFromStdin = false,
          .help = false});
 
     REQUIRE_FALSE(summary);
     CHECK(summary.error().message ==
-          "the settings given aren't valid: sine.gain: 2 is outside 0-1");
+          "the settings given aren't valid: string.gain: 2 is outside 0-1");
     CHECK_FALSE(fs::exists(folder / "a4.wav"));
 }

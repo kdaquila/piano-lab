@@ -1,0 +1,189 @@
+#pragma once
+
+#include <pianolab/engine_core/config.hpp>
+
+#include <array>
+#include <cstddef>
+#include <span>
+#include <string_view>
+#include <tuple>
+
+/// The modal string: each key's string as a sum of its modes (standing waves), each a damped
+/// resonator with its own frequency and decay. A struck string rings out by itself while its key
+/// is held, and the damper stops it when the key is released.
+namespace pianolab::models {
+
+/// The most modes a string can have: the upper bound of `StringConfig::detail`. One today (a
+/// string's fundamental); milestone 2 adds its partials.
+inline constexpr std::size_t maxModes = 1;
+
+/// Settings shared by every string. The defaults are the built-in settings.
+struct StringConfig {
+    /// Peak amplitude at full velocity. Kept well below 1.0 so several keys can sound together.
+    double gain = 0.25;
+    /// How fast a strike reaches its level: the time to close 60 dB of the gap, in seconds.
+    /// Short enough to sound instant, long enough to avoid a click.
+    double attackT60 = 0.005;
+    /// How long a held note takes to fall by 60 dB at the bottom of the keyboard (A0), in
+    /// seconds. Keys between A0 and C8 are spread evenly between this and `decayT60High` on a
+    /// log scale.
+    double decayT60Low = 30.0;
+    /// How long a held note takes to fall by 60 dB at the top of the keyboard (C8), in seconds.
+    double decayT60High = 1.0;
+    /// How long a note takes to fall by 60 dB once the damper is on it (the key is released),
+    /// in seconds. A string that dies faster by itself keeps its own pace.
+    double releaseT60 = 0.25;
+    /// The MIDI note of the highest key with a damper. Keys above it ring out by themselves when
+    /// released, as on a grand. 90 is F#6; 108 (C8) damps every key.
+    std::size_t highestDamper = 90;
+    /// How many modes each string has: the main lever between quality and cost.
+    std::size_t detail = 1;
+    /// Below this amplitude a released key counts as silent and stops being rendered.
+    /// 1e-5 is -100 dB.
+    double silenceThreshold = 1e-5;
+};
+
+/// Every `StringConfig` setting, declared once: name, range, unit and description.
+inline constexpr std::tuple stringConfigFields{
+    engine_core::Field<StringConfig, double>{
+        .name = "gain",
+        .member = &StringConfig::gain,
+        .min = 0.0,
+        .max = 1.0,
+        .unit = "",
+        .description = "Peak amplitude of one key at full velocity",
+    },
+    engine_core::Field<StringConfig, double>{
+        .name = "attackT60",
+        .member = &StringConfig::attackT60,
+        .min = 0.0005,
+        .max = 1.0,
+        .unit = "s",
+        .description = "Time for a strike to settle within 60 dB of its level",
+    },
+    engine_core::Field<StringConfig, double>{
+        .name = "decayT60Low",
+        .member = &StringConfig::decayT60Low,
+        .min = 0.05,
+        .max = 120.0,
+        .unit = "s",
+        .description = "Time for a held note to fall by 60 dB at the bottom of the keyboard (A0)",
+    },
+    engine_core::Field<StringConfig, double>{
+        .name = "decayT60High",
+        .member = &StringConfig::decayT60High,
+        .min = 0.05,
+        .max = 120.0,
+        .unit = "s",
+        .description = "Time for a held note to fall by 60 dB at the top of the keyboard (C8)",
+    },
+    engine_core::Field<StringConfig, double>{
+        .name = "releaseT60",
+        .member = &StringConfig::releaseT60,
+        .min = 0.01,
+        .max = 30.0,
+        .unit = "s",
+        .description = "Time for the sound to fall by 60 dB once the damper is on the string",
+    },
+    engine_core::Field<StringConfig, std::size_t>{
+        .name = "highestDamper",
+        .member = &StringConfig::highestDamper,
+        .min = 21,
+        .max = 108,
+        .unit = "",
+        .description = "MIDI note of the highest key with a damper (90 is F#6, 108 damps all)",
+    },
+    engine_core::Field<StringConfig, std::size_t>{
+        .name = "detail",
+        .member = &StringConfig::detail,
+        .min = 1,
+        .max = maxModes,
+        .unit = "modes",
+        .description = "How many modes each string has: more is richer and costs more",
+    },
+    engine_core::Field<StringConfig, double>{
+        .name = "silenceThreshold",
+        .member = &StringConfig::silenceThreshold,
+        .min = 1e-9,
+        .max = 1e-2,
+        .unit = "",
+        .description = "Amplitude below which a released key stops being rendered",
+    },
+};
+
+/// Validates a string configuration. Always returns a usable one: out-of-range values are
+/// replaced with the built-in defaults, each reported as an `Error` prefixed with `prefix`.
+[[nodiscard]] engine_core::Validated<StringConfig> validate(const StringConfig& config,
+                                                            std::string_view prefix = "");
+
+/// One mode's fixed values: how far it turns each sample, and how loud it is.
+struct ModeCoeffs {
+    double cosStep = 1.0; ///< cos of the phase step per sample
+    double sinStep = 0.0; ///< sin of the phase step per sample
+    double weight = 0.0;  ///< its share of the string's level
+};
+
+/// Values derived once from the configuration, the key and the sample rate.
+struct StringCoeffs {
+    std::array<ModeCoeffs, maxModes> modes{};
+    std::size_t modeCount = 0;
+    double gain = 0.0;
+    double attackCoeff = 0.0;  ///< per-sample glide toward the struck level
+    double heldRate = 1.0;     ///< per-sample level factor while the key is held
+    double releasedRate = 1.0; ///< per-sample level factor once the key is released
+    double silenceThreshold = 0.0;
+};
+
+/// A mode's running state: where it is in its cycle, as a point on the unit circle.
+struct ModeState {
+    double cos = 1.0;
+    double sin = 0.0; ///< the mode's waveform; starts at 0, so a strike doesn't jump
+};
+
+/// The running state. All double precision, for accuracy over long notes.
+struct StringState {
+    std::array<ModeState, maxModes> modes{};
+    double level = 0.0;    ///< the level the string rings at, decaying every sample
+    double envelope = 0.0; ///< the level heard, gliding toward `level` (the attack)
+    bool released = true;
+};
+
+/// One key's string: its fixed coefficients and its running state.
+struct StringKey {
+    StringCoeffs coeffs;
+    StringState state;
+};
+
+/// The per-sample smoothing coefficient that closes 60 dB of the gap to a target in
+/// `t60Seconds`, at `sampleRate` samples per second.
+[[nodiscard]] double t60Coeff(double t60Seconds, double sampleRate) noexcept;
+
+/// The held-note T60 of MIDI `note`: `decayT60Low` at A0 and `decayT60High` at C8, spread
+/// evenly between on a log scale.
+[[nodiscard]] double decayT60(const StringConfig& config, int note) noexcept;
+
+/// A silent string for MIDI `note`, sounding at `frequency` hertz, prepared for `sampleRate`.
+[[nodiscard]] StringKey makeStringKey(int note, double frequency,
+                                      const engine_core::Valid<StringConfig>& config,
+                                      double sampleRate) noexcept;
+
+/// The key is pressed: the string's level jumps to the one for this velocity, and the sound
+/// glides there quickly. Each mode's phase carries on, so re-striking a ringing string changes
+/// its level smoothly instead of clicking.
+[[nodiscard]] StringKey strike(StringKey key, float velocity) noexcept;
+
+/// The key is released: the damper comes down (if the key has one) and the sound dies faster.
+[[nodiscard]] StringKey release(StringKey key) noexcept;
+
+/// Adds the string's sound into `out` and returns its new state.
+[[nodiscard]] StringKey renderAdd(StringKey key, std::span<float> out) noexcept;
+
+/// `live` with the settings of `fresh` (the same key, built from new settings), keeping its
+/// sound: each mode's phase and the level carry on, so a ringing string changes pitch or decay
+/// without a click. A gain change is heard from the next strike.
+[[nodiscard]] StringKey adopt(StringKey live, const StringKey& fresh) noexcept;
+
+/// True when the key is released and quieter than its silence threshold.
+[[nodiscard]] bool isSilent(const StringKey& key) noexcept;
+
+} // namespace pianolab::models

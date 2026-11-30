@@ -16,7 +16,7 @@ export const maxSettingListLength = 64;
 /** The most settings in one message: every setting, or the ones to change. */
 export const maxSettings = 256;
 
-/** A setting's name: dotted words, e.g. `sine.gain` or `audio.bufferSize`. */
+/** A setting's name: dotted words, e.g. `string.gain` or `audio.bufferSize`. */
 export const SettingName = Type.String({
     minLength: 1,
     maxLength: maxSettingNameLength,
@@ -33,7 +33,7 @@ export const SettingValue = Type.Union([
 ]);
 export type SettingValue = Type.Static<typeof SettingValue>;
 
-/** Settings by name, e.g. `{"sine.gain": 0.5}`: every setting, or the ones to change. */
+/** Settings by name, e.g. `{"string.gain": 0.5}`: every setting, or the ones to change. */
 // The name pattern only picks which properties the value schema applies to, so other names are
 // refused separately (additionalProperties), and their length is bounded with propertyNames.
 export const SettingValues = Type.Record(SettingName, SettingValue, {
@@ -45,7 +45,7 @@ export type SettingValues = Type.Static<typeof SettingValues>;
 
 /** How one setting is described in the settings schema. */
 export const SettingInfo = Type.Object({
-    /** e.g. `sine.gain` */
+    /** e.g. `string.gain` */
     name: SettingName,
     /** What kind of value it takes. */
     kind: Type.Union([Type.Literal('number'), Type.Literal('text'), Type.Literal('textList')]),

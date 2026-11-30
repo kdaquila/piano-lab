@@ -30,17 +30,19 @@ describe('the store', () => {
     it('drops piano-lab’s own log lines on request, keeping the page’s', () => {
         const store = createPianoStore();
         store.getState().addLog('warning', 'no MIDI inputs found', 1, 'piano-lab');
-        store.getState().addLog('error', 'sine.gain: 7 is out of range', 2);
+        store.getState().addLog('error', 'string.gain: 7 is out of range', 2);
         store.getState().dropPianoLabLog();
         const { logIds, logById } = store.getState();
-        expect(logIds.map((id) => logById[id]?.message)).toEqual(['sine.gain: 7 is out of range']);
+        expect(logIds.map((id) => logById[id]?.message)).toEqual([
+            'string.gain: 7 is out of range',
+        ]);
     });
 
     it('describes settings by name', () => {
         const store = createPianoStore();
         store.getState().setSchema([
             {
-                name: 'sine.gain',
+                name: 'string.gain',
                 kind: 'number',
                 min: 0,
                 max: 1,
@@ -52,6 +54,6 @@ describe('the store', () => {
                 startupOnly: false,
             },
         ]);
-        expect(store.getState().schema['sine.gain']?.max).toBe(1);
+        expect(store.getState().schema['string.gain']?.max).toBe(1);
     });
 });

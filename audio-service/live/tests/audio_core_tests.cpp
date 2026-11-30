@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -396,12 +397,12 @@ TEST_CASE("a new keyboard's settings reach the ringing piano at the next block")
     REQUIRE(validated.errors.empty());
     REQUIRE(links->keyboards.tryPush(models::makePianoKeyboard(validated.config)));
 
-    const auto& a4 = std::get<models::SineKey>(state.keyboard.keys.at(69 - ec::lowestNote));
-    const double before = a4.state.amplitude;
+    const auto& a4 = std::get<models::StringKey>(state.keyboard.keys.at(69 - ec::lowestNote));
+    const double before = a4.state.envelope;
     static_cast<void>(play(state, *links, 1));
-    CHECK(a4.coeffs.phaseStep == 442.0 / sampleRate);
+    CHECK(a4.coeffs.modes[0].sinStep == std::sin(2.0 * std::numbers::pi * 442.0 / sampleRate));
     CHECK(state.keyboard.maxBlock == 64);
-    CHECK(a4.state.amplitude > before * 0.9); // still ringing
+    CHECK(a4.state.envelope > before * 0.9); // still ringing
     CHECK_FALSE(links->keyboards.tryPop().has_value());
 }
 
@@ -446,7 +447,7 @@ TEST_CASE("an input that goes away lets go of the keys it held, and only those")
 TEST_CASE("a key held on two inputs sounds until both let go") {
     auto links = live::makeAudioLinks(2);
     auto state = live::makeAudioState(testConfig());
-    const auto c4 = [&] { return std::get<models::SineKey>(state.keyboard.keys.at(39)).state; };
+    const auto c4 = [&] { return std::get<models::StringKey>(state.keyboard.keys.at(39)).state; };
     live::receiveMidi(*links, 0, noteOnBytes(60, 100), 0.0);
     live::receiveMidi(*links, 1, noteOnBytes(60, 100), 0.1);
     static_cast<void>(play(state, *links, 1));
