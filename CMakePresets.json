@@ -19,10 +19,10 @@
         },
         {
             "name": "dev",
-            "displayName": "Dev (Debug)",
-            "description": "Everyday build: sound engine, audio service and tests, with debug info.",
+            "displayName": "Dev (optimised, with debug info)",
+            "description": "Everyday build: sound engine, audio service and tests. Optimised, so the piano plays in real time with every partial; memory errors are the asan preset's job.",
             "inherits": "windows-msvc",
-            "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
         },
         {
             "name": "release",

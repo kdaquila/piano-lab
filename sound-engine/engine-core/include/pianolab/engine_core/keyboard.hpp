@@ -10,9 +10,11 @@
 #include <cmath>
 #include <concepts>
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <variant>
 
 namespace pianolab::engine_core {
@@ -46,12 +48,54 @@ concept KeyModel =
         { isSilent(key) } noexcept -> std::same_as<bool>;
     };
 
+/// The 88 key models, kept on the heap: a key with many modes is kilobytes, so a whole keyboard
+/// is far too big for a thread's stack, least of all an audio driver's. A value type otherwise:
+/// copying copies every key (allocating only when this one has no storage yet), and moving hands
+/// the storage over without allocating or freeing.
+///
+/// A moved-from `KeyArray` may only be assigned to or destroyed.
+template <KeyModel K> class KeyArray {
+public:
+    KeyArray() : keys(std::make_unique<std::array<K, keyCount>>()) {}
+    KeyArray(const KeyArray& other)
+        : keys(std::make_unique<std::array<K, keyCount>>(*other.keys)) {}
+    KeyArray(KeyArray&& other) noexcept = default;
+    KeyArray& operator=(const KeyArray& other) {
+        if (this != &other) {
+            if (keys) {
+                *keys = *other.keys; // in place: no allocation
+            } else {
+                keys = std::make_unique<std::array<K, keyCount>>(*other.keys);
+            }
+        }
+        return *this;
+    }
+    KeyArray& operator=(KeyArray&& other) noexcept = default;
+    ~KeyArray() = default;
+
+    [[nodiscard]] K& operator[](std::size_t index) noexcept { return (*keys)[index]; }
+    [[nodiscard]] const K& operator[](std::size_t index) const noexcept { return (*keys)[index]; }
+    /// Bounds-checked access; throws `std::out_of_range` past the last key.
+    [[nodiscard]] K& at(std::size_t index) { return keys->at(index); }
+    [[nodiscard]] const K& at(std::size_t index) const { return keys->at(index); }
+    [[nodiscard]] auto begin() noexcept { return keys->begin(); }
+    [[nodiscard]] auto end() noexcept { return keys->end(); }
+    [[nodiscard]] auto begin() const noexcept { return std::as_const(*keys).begin(); }
+    [[nodiscard]] auto end() const noexcept { return std::as_const(*keys).end(); }
+    [[nodiscard]] static constexpr std::size_t size() noexcept { return keyCount; }
+
+private:
+    std::unique_ptr<std::array<K, keyCount>> keys;
+};
+
 /// All 88 keys, each holding its model for the life of the engine, plus what went wrong so far.
 ///
 /// There is no voice pool and no voice stealing: re-striking a key excites the same model again,
-/// as on a real piano. Make one with `makeKeyboard`.
+/// as on a real piano. Make one with `makeKeyboard`. Its keys are on the heap (see `KeyArray`), so
+/// the audio thread must never destroy one: it passes those it's done with back (see the audio
+/// service's `AudioLinks::spentKeyboards`).
 template <KeyModel K> struct Keyboard {
-    std::array<K, keyCount> keys;
+    KeyArray<K> keys;
     /// The longest stretch handed to a key model at once. Longer blocks are split.
     std::size_t maxBlock = 1;
     /// What the keyboard has recovered from so far.

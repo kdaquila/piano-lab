@@ -1,6 +1,7 @@
 #pragma once
 
 #include <pianolab/engine_core/config.hpp>
+#include <pianolab/models/hammer.hpp>
 
 #include <array>
 #include <cstddef>
@@ -12,6 +13,10 @@
 /// resonator with its own frequency and decay. A struck string rings out by itself while its key
 /// is held, and the damper stops it when the key is released.
 ///
+/// The modes are the string's harmonic partials (milestone 3 makes them inharmonic), up to the
+/// `detail` setting and below the Nyquist frequency, so nothing aliases. How loud each starts
+/// comes from the hammer (see `hammer.hpp`): where it strikes and how long its felt stays on.
+///
 /// Sources: the modal approach (a string as a sum of exponentially decaying partials) follows
 /// Bank, Zambon and Fontana, "A modal-based real-time piano synthesizer", IEEE Trans. Audio,
 /// Speech and Language Processing 18(4), 2010. Decay times that shorten up the keyboard, and
@@ -21,9 +26,13 @@
 /// measurements of any one piano.
 namespace pianolab::models {
 
-/// The most modes a string can have: the upper bound of `StringConfig::detail`. One today (a
-/// string's fundamental); milestone 2 adds its partials.
-inline constexpr std::size_t maxModes = 1;
+/// The most modes a string can have: the upper bound of `StringConfig::detail`.
+inline constexpr std::size_t maxModes = 64;
+
+/// How many modes are rendered side by side: independent work the CPU can overlap. A string's
+/// modes are rendered in groups this size, the last padded with silent modes.
+inline constexpr std::size_t modeLanes = 4;
+static_assert(maxModes % modeLanes == 0);
 
 /// Settings shared by every string. The defaults are the built-in settings.
 struct StringConfig {
@@ -44,8 +53,10 @@ struct StringConfig {
     /// The MIDI note of the highest key with a damper. Keys above it ring out by themselves when
     /// released, as on a grand. 90 is F#6; 108 (C8) damps every key.
     std::size_t highestDamper = 90;
-    /// How many modes each string has: the main lever between quality and cost.
-    std::size_t detail = 1;
+    /// How many modes (partials) each string has, at most: the main lever between quality and
+    /// cost. Partials at or above the Nyquist frequency are always left out, so the top keys
+    /// have fewer.
+    std::size_t detail = maxModes;
     /// Below this amplitude a released key counts as silent and stops being rendered.
     /// 1e-5 is -100 dB.
     double silenceThreshold = 1e-5;
@@ -107,7 +118,7 @@ inline constexpr std::tuple stringConfigFields{
         .min = 1,
         .max = maxModes,
         .unit = "modes",
-        .description = "How many modes each string has: more is richer and costs more",
+        .description = "How many partials each string has at most: more is richer and costs more",
     },
     engine_core::Field<StringConfig, double>{
         .name = "silenceThreshold",
@@ -125,16 +136,22 @@ inline constexpr std::tuple stringConfigFields{
                                                             std::string_view prefix = "");
 
 /// One mode's fixed values: how far it turns each sample, and how loud it is.
+///
+/// Single precision, like the mode's state, so the CPU turns twice as many modes at once. It's
+/// plenty: the phase step's rounding moves a pitch by well under a thousandth of a cent, and the
+/// slow drift off the unit circle is put right every block.
 struct ModeCoeffs {
-    double cosStep = 1.0; ///< cos of the phase step per sample
-    double sinStep = 0.0; ///< sin of the phase step per sample
-    double weight = 0.0;  ///< its share of the string's level
+    float cosStep = 1.0F; ///< cos of the phase step per sample
+    float sinStep = 0.0F; ///< sin of the phase step per sample
+    float weight = 0.0F;  ///< its share of the string's level; 0 for a padding mode
 };
 
 /// Values derived once from the configuration, the key and the sample rate.
 struct StringCoeffs {
     std::array<ModeCoeffs, maxModes> modes{};
-    std::size_t modeCount = 0;
+    std::size_t modeCount = 0; ///< the modes that sound; 0 if even the fundamental can't
+    /// The modes rendered: `modeCount` rounded up to a whole number of `modeLanes` groups.
+    std::size_t renderedModes = 0;
     double gain = 0.0;
     double attackCoeff = 0.0;  ///< per-sample glide toward the struck level
     double heldRate = 1.0;     ///< per-sample level factor while the key is held
@@ -144,17 +161,24 @@ struct StringCoeffs {
 
 /// A mode's running state: where it is in its cycle, as a point on the unit circle.
 struct ModeState {
-    double cos = 1.0;
-    double sin = 0.0; ///< the mode's waveform; starts at 0, so a strike doesn't jump
+    float cos = 1.0F;
+    float sin = 0.0F; ///< the mode's waveform; starts at 0, so a strike doesn't jump
 };
 
-/// The running state. All double precision, for accuracy over long notes.
+/// The running state. The level is double precision, for accuracy over long notes; the modes are
+/// single (see `ModeCoeffs`).
 struct StringState {
     std::array<ModeState, maxModes> modes{};
     double level = 0.0;    ///< the level the string rings at, decaying every sample
     double envelope = 0.0; ///< the level heard, gliding toward `level` (the attack)
+    /// Samples rendered since the modes were last put back on the unit circle (see `renderAdd`).
+    std::size_t sinceTrued = 0;
     bool released = true;
 };
+
+/// How many samples the string renders between putting its modes back on the unit circle, and
+/// the most it sums at once.
+inline constexpr std::size_t chunkSize = 64;
 
 /// One key's string: its fixed coefficients and its running state.
 struct StringKey {
@@ -170,9 +194,17 @@ struct StringKey {
 /// evenly between on a log scale.
 [[nodiscard]] double decayT60(const StringConfig& config, int note) noexcept;
 
-/// A silent string for MIDI `note`, sounding at `frequency` hertz, prepared for `sampleRate`.
+/// How many partials MIDI `note`'s string, sounding at `frequency` hertz, has at `sampleRate`:
+/// up to `detail`, and only those below the Nyquist frequency.
+[[nodiscard]] std::size_t partialCount(std::size_t detail, double frequency,
+                                       double sampleRate) noexcept;
+
+/// A silent string for MIDI `note`, sounding at `frequency` hertz, struck by `hammer`,
+/// prepared for `sampleRate`. Its partials are scaled together so that, struck at full
+/// velocity, the string peaks at `gain` whatever its detail.
 [[nodiscard]] StringKey makeStringKey(int note, double frequency,
                                       const engine_core::Valid<StringConfig>& config,
+                                      const engine_core::Valid<HammerConfig>& hammer,
                                       double sampleRate) noexcept;
 
 /// The key is pressed: the string's level jumps to the one for this velocity, and the sound

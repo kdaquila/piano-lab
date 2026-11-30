@@ -4,6 +4,7 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/hammer.hpp>
 #include <pianolab/models/string_key.hpp>
 
 #include <cstddef>
@@ -43,6 +44,7 @@ struct PianoConfig {
     engine_core::RenderConfig render;
     engine_core::TuningConfig tuning;
     StringConfig string;
+    HammerConfig hammer;
 };
 
 /// Validates the whole piano configuration. Always returns a usable one: every out-of-range

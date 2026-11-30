@@ -44,7 +44,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 15);
+    REQUIRE(infos.size() == 21);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -84,12 +84,13 @@ TEST_CASE("every section is described, in the file's order") {
     for (const auto& section : sections) {
         names.push_back(section.name);
     }
-    CHECK(names == std::vector<std::string>{"audio", "midi", "tuning", "string", "render"});
+    CHECK(names ==
+          std::vector<std::string>{"audio", "midi", "tuning", "string", "hammer", "render"});
     CHECK(sections[0].devices);
     CHECK(sections[1].devices);
     CHECK_FALSE(sections[2].devices);
-    CHECK(sections[4].notSettable == "sampleRate");
-    CHECK(sections[4].notSettableReason.contains("audio.sampleRate"));
+    CHECK(sections[5].notSettable == "sampleRate");
+    CHECK(sections[5].notSettableReason.contains("audio.sampleRate"));
     CHECK(sections[0].notSettable.empty());
 
     // Each setting belongs to one of them.

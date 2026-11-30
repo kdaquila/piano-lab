@@ -67,7 +67,7 @@ From `sound-engine/models/include/pianolab/models/string_key.hpp`:
 // Plain data: configuration (defaults = built-in settings), derived coefficients, running state.
 struct StringConfig { double gain = 0.25; double decayT60Low = 30.0; double releaseT60 = 0.25; /*...*/ };
 struct StringCoeffs { std::array<ModeCoeffs, maxModes> modes; double heldRate; double releasedRate; /*...*/ };
-struct StringState  { std::array<ModeState, maxModes> modes; double level; double envelope; bool released; };
+struct StringState  { std::array<ModeState, maxModes> modes; double level; double envelope; std::size_t sinceTrued; bool released; };
 struct StringKey    { StringCoeffs coeffs; StringState state; };
 
 // Each setting declared once: name, member, range, unit, description.
@@ -80,7 +80,7 @@ inline constexpr std::tuple stringConfigFields{
 [[nodiscard]] Validated<StringConfig> validate(const StringConfig& config, std::string_view prefix = "");
 
 // Setup: only accepts a validated config, so it can't fail.
-[[nodiscard]] StringKey makeStringKey(int note, double frequency, const Valid<StringConfig>& config, double sampleRate) noexcept;
+[[nodiscard]] StringKey makeStringKey(int note, double frequency, const Valid<StringConfig>& config, const Valid<HammerConfig>& hammer, double sampleRate) noexcept;
 
 // Pure: an event takes the old key and returns the new one.
 [[nodiscard]] StringKey strike(StringKey key, float velocity) noexcept;

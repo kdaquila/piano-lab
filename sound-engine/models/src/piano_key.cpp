@@ -3,6 +3,7 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/hammer.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/string_key.hpp>
 
@@ -71,24 +72,29 @@ engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
     auto render = engine_core::validate(config.render, "render.");
     auto tuning = engine_core::validate(config.tuning, "tuning.");
     auto string = validate(config.string, "string.");
+    auto hammer = validate(config.hammer, "hammer.");
 
     std::vector<engine_core::Error> errors;
-    for (auto* part : {&render.errors, &tuning.errors, &string.errors}) {
+    for (auto* part : {&render.errors, &tuning.errors, &string.errors, &hammer.errors}) {
         errors.insert(errors.end(), std::make_move_iterator(part->begin()),
                       std::make_move_iterator(part->end()));
     }
-    const PianoConfig checked{
-        .render = *render.config, .tuning = *tuning.config, .string = *string.config};
+    const PianoConfig checked{.render = *render.config,
+                              .tuning = *tuning.config,
+                              .string = *string.config,
+                              .hammer = *hammer.config};
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }
 
 PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config) {
     const auto render = engine_core::validPart(config, &PianoConfig::render);
     const auto string = engine_core::validPart(config, &PianoConfig::string);
+    const auto hammer = engine_core::validPart(config, &PianoConfig::hammer);
     const double a4Hz = config->tuning.a4Hz;
     const double sampleRate = render->sampleRate;
     return engine_core::makeKeyboard<PianoKey>(render, [&](int note) -> PianoKey {
-        return makeStringKey(note, engine_core::equalTemperament(note, a4Hz), string, sampleRate);
+        return makeStringKey(note, engine_core::equalTemperament(note, a4Hz), string, hammer,
+                             sampleRate);
     });
 }
 

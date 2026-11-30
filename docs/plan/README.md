@@ -16,7 +16,7 @@ The MVP is the **all-in-one Windows desktop**: a Windows laptop (ideally a touch
 |---|---|---|
 | [0: Skeleton](milestone-0.md) | C++ sound engine and JUCE audio service: MIDI in → one sine per note → audio out, with a TypeScript web server serving the touch-first web UI, and opt-in network mode with pairing | Done |
 | [1: Decay](milestone-1.md) | Damped modes, audio analysis tools for agents in Python (pitch, partials, decay; spectrogram images), with the sound-quality metric tests built on them. The string model gets a **detail** parameter from day one, and a cost-per-voice benchmark joins the gate, with the audio service's monitor reporting the share of each block's time budget used (see *Runs on modest hardware* below) | Done |
-| [2: Partials](milestone-2.md) | Several modes per note: harmonic partials with levels from the strike position and the hammer's contact, high partials dying faster, and the sustain pedal | Planned |
+| [2: Partials](milestone-2.md) | Several modes per note: harmonic partials with levels from the strike position and the hammer's contact, high partials dying faster, and the sustain pedal | In progress |
 | 3: Stiffness | Inharmonic partials | Not started |
 | 4: Hammer | Nonlinear strike, velocity-dependent brightness. The analysis gains a constant-Q spectrogram and per-note attack measurements (rise time, the strike's noise), since the 85 ms spectrogram blurs attacks ([1.1](milestone-1.md#11-audio-analysis-for-agents)) | Not started |
 | 5: Unisons and bridge | Detuned string groups coupled at the bridge | Not started |

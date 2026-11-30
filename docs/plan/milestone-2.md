@@ -10,7 +10,7 @@
 
 | Step | What | Status |
 |---|---|---|
-| [2.1](#21-harmonic-partials) | Harmonic partials: up to 64 modes per string, with levels from the strike position and the hammer's contact | Not started |
+| [2.1](#21-harmonic-partials) | Harmonic partials: up to 64 modes per string, with levels from the strike position and the hammer's contact | In review |
 | [2.2](#22-partials-that-die-at-their-own-pace) | Partials that die at their own pace: higher partials decay faster, and the analysis measures each one's decay | Not started |
 | [2.3](#23-the-sustain-pedal) | The sustain pedal: lifts every damper, live from MIDI, and from MIDI files and MusicXML | Not started |
 
@@ -33,6 +33,18 @@
 - The engine-correctness tests still pass: exact timing, no allocation, determinism, click-free re-strikes and settings changes
 - All 88 strings ringing at full detail stay well inside the CPU budget (all ~230 strings with the pedal down under 50% of one core, once unisons arrive)
 - Manual: you play it, and it sounds like a struck string rather than a sine
+
+**Decided while building it:**
+- **The hammer is its own settings section, `[hammer]`:** `strikePositionLow`/`High` (a fraction of the string's length: 1/8 at A0, 1/16 at C8), `massLow`/`High` (grams: 11 and 3.5) and `stiffnessLow`/`High` (newtons per metre: 6,800 and 70,000), each spread from A0 to C8 on a log scale. The contact is pi sqrt(mass / stiffness): 4 ms at A0, 0.7 ms at C8, about 1.8 ms at middle C. The masses and contacts follow the KTH lectures on piano acoustics (Conklin, Askenfelt, Hall); the stiffnesses are what gives those contacts (K = m pi^2 / t^2). They're starting points for voicing: the stiffness is the brightness control.
+- **Partial n starts at sin(n pi b) / (1 + (2 f t)^2):** the strike position's node pattern times the felt's low-pass, the smooth envelope of a half-sine pulse's spectrum (flat below 1 / (2 t), 12 dB an octave above). The pulse's own spectrum has sharp nulls, which would silence whole partials, the fundamental of some treble keys among them; a real contact isn't an exact half-sine, so the envelope is used. With the defaults the middle of the keyboard is fairly dark (middle C's corner is near its fundamental); stiffer felt brightens it.
+- **A string peaks at its gain whatever its detail:** its partials are scaled together by the peak of one period of their sum, computed when the keyboard is built (to about 2%). A detail of 1 is exactly milestone 1's sine.
+- **`string.detail` is 64 by default.** A partial at or above the Nyquist frequency is left out, so at 48 kHz A4 has 54 partials and C8 5; all 88 strings together have 3,918.
+- **The modes are single precision, in groups of four.** Each group's modes are turned together, so the CPU overlaps them instead of waiting on one mode's last step. Doubles in groups cost 20% of a core for 88 strings; single precision 15%, with pitch errors far under a thousandth of a cent, since the slow drift off the unit circle is put right every 64 samples. Real SIMD stays for later (*Runs on modest hardware*): MSVC's vectoriser wouldn't take the loop as standard C++, whether summing across modes or turning four samples of a mode at once.
+- **The sound doesn't depend on how it's cut into blocks.** The modes are put back on the unit circle every 64 samples of the string's own count, not once a block, so a live render and an offline one match sample for sample, and releasing an undamped key still changes nothing at all.
+- **What it costs:** all 88 strings ringing at full detail take 16% of one core (160 ms per second), one string 0.23%. Scaled to the ~230 strings of milestone 5, that's about 42%, inside the 50% budget before anything else is added. The benchmark's reference now does one mode's arithmetic per partial sounding, so its relative cost is per partial: more partials cost more time but not more relative cost. Doing each mode's work twice still fails it (+62%).
+- **A keyboard's keys are on the heap.** With 64 modes a keyboard is about 120 KB, and debug builds kept several on the stack at once, which overflowed it; unisons will triple it. `KeyArray` holds the 88 keys, copied as a value. The audio thread never frees memory, so it sends the keyboards it has taken settings from back to the main thread (`spentKeyboards`), which frees them.
+- **The everyday `dev` build is optimised, with debug info (RelWithDebInfo).** The debug build rendered about 25 times slower: 88 ringing strings needed four cores, and about 16 held notes overloaded one, so `npm start` would crackle. Memory errors are the `asan` build's job, as before. The C++ tests run in 8 s instead of 54.
+- **What the tests check:** in C++, the partial count up to the detail and below the Nyquist frequency, the partials' frequencies and weights against the hammer's model, a struck string peaking at its gain at A0, A4 and C8 with 1, 8 and 64 partials, a detail of 1 being a pure sine, a new detail mid-note without a click, block splits not changing the sound, and the hammer's spread, contact times, node pattern and 12 dB an octave roll-off. In Python, on real renders: harmonic partials at A0, A1, A4, C7 and C8 (with all 5 of C8's), each partial within 1 dB of the model down to 40 dB below the fundamental at A1, A4 and C7, A0's 8th and 16th partials missing while their neighbours sound, and a detail of 1 against 64 keeping the pitch, decay and peak.
 
 ## 2.2 Partials that die at their own pace
 

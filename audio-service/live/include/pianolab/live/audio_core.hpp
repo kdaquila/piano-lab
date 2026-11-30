@@ -72,6 +72,11 @@ struct AudioLinks {
     /// Keyboards built from new settings, at the device's sample rate. Producer: the main
     /// thread; consumer: audio, which gives its keys the new settings (`adoptSettings`).
     rt::SpscQueue<models::PianoKeyboard> keyboards{keyboardQueueCapacity};
+    /// Keyboards audio has taken the settings from, on their way back to be freed: a keyboard's
+    /// keys are on the heap, and the audio thread never frees memory. Producer: audio; consumer:
+    /// the main thread, which empties it before each push to `keyboards`. It holds one more than
+    /// `keyboards`, so it always has room for everything the main thread has sent.
+    rt::SpscQueue<models::PianoKeyboard> spentKeyboards{keyboardQueueCapacity + 1};
     /// The keys held down (see `HeldKeys`), as of the last block. Written by audio when they
     /// change; read by the main thread. The two words are separate atomics, so a reader may
     /// briefly see one word newer than the other; the next read is right.

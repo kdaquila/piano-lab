@@ -1,7 +1,8 @@
-# Physical models of piano keys: strings, hammers, bridge, soundboard. Today: the modal string, and
-# PianoKey, the variant of every model the keyboard can hold.
+# Physical models of piano keys: strings, hammers, bridge, soundboard. Today: the modal string, the
+# hammer that sets its partials, and PianoKey, the variant of every model the keyboard can hold.
 
 add_library(pianolab_models
+    src/hammer.cpp
     src/piano_key.cpp
     src/string_key.cpp
 )
@@ -11,7 +12,7 @@ target_link_libraries(pianolab_models PUBLIC pianolab::engine_core)
 pianolab_set_warnings(pianolab_models)
 
 pianolab_add_tests(pianolab_models_tests
-    SOURCES tests/string_tests.cpp
+    SOURCES tests/string_tests.cpp tests/hammer_tests.cpp
     LINK pianolab::models
 )
 

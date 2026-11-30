@@ -37,9 +37,22 @@ using Catch::Matchers::WithinRel;
 using models::testing::sampleRate;
 constexpr int a4 = 69;
 
-/// A fresh keyboard of strings from the test configuration.
+/// A fresh keyboard of strings from the test configuration, with every partial.
 models::PianoKeyboard makeKeyboard() {
     return models::testing::makeTestKeyboard();
+}
+
+/// The test configuration with one mode per string: each key a pure sine, for the tests that
+/// measure a sine (its zero crossings, its steepest step, its peak).
+models::PianoConfig sineConfig() {
+    models::PianoConfig config = models::testing::testConfig();
+    config.string.detail = 1;
+    return config;
+}
+
+/// A fresh keyboard of pure sines (see `sineConfig`).
+models::PianoKeyboard makeSineKeyboard() {
+    return models::testing::makeTestKeyboard(sineConfig());
 }
 
 /// The number of samples in `s` seconds at the test sample rate.
@@ -116,7 +129,7 @@ TEST_CASE("a note starts on its exact sample") {
 }
 
 TEST_CASE("re-striking a ringing key does not click") {
-    auto keyboard = makeKeyboard();
+    auto keyboard = makeSineKeyboard();
     const std::size_t restrikeAt = seconds(0.3) + 123; // mid-block, arbitrary phase
     const std::array events{ec::noteOn(0, a4, 0.3F), ec::noteOn(restrikeAt, a4, 1.0F)};
     const auto out = ec::renderOffline(keyboard, events, seconds(0.6));
@@ -189,7 +202,7 @@ TEST_CASE("a fixed configuration still makes a working keyboard") {
 }
 
 TEST_CASE("the tuning reference changes the pitch") {
-    models::PianoConfig config = models::testing::testConfig();
+    models::PianoConfig config = sineConfig();
     config.tuning.a4Hz = 432.0;
     auto keyboard = models::testing::makeTestKeyboard(config);
     const std::array events{ec::noteOn(0, a4, 1.0F)};
@@ -199,7 +212,7 @@ TEST_CASE("the tuning reference changes the pitch") {
 }
 
 TEST_CASE("the string settings change the sound") {
-    models::PianoConfig config = models::testing::testConfig();
+    models::PianoConfig config = sineConfig();
     config.string.gain = 0.5;
     auto keyboard = models::testing::makeTestKeyboard(config);
     const std::array events{ec::noteOn(0, a4, 1.0F)};
@@ -225,11 +238,11 @@ double maxStep(std::span<const float> samples) {
 } // namespace
 
 TEST_CASE("a ringing key takes new settings without a click") {
-    auto keyboard = makeKeyboard();
+    auto keyboard = makeSineKeyboard();
     const std::array events{ec::noteOn(0, a4, 1.0F)};
     auto out = ec::renderOffline(keyboard, events, seconds(0.2));
 
-    models::PianoConfig retuned = models::testing::testConfig();
+    models::PianoConfig retuned = sineConfig();
     retuned.tuning.a4Hz = 442.0;
     retuned.render.maxBlock = 128;
     ec::adoptSettings(keyboard, models::testing::makeTestKeyboard(retuned));
@@ -268,11 +281,11 @@ TEST_CASE("a fading key takes the new release time") {
 }
 
 TEST_CASE("a gain change is heard from the next strike") {
-    auto keyboard = makeKeyboard();
+    auto keyboard = makeSineKeyboard();
     const std::array first{ec::noteOn(0, a4, 1.0F)};
     static_cast<void>(ec::renderOffline(keyboard, first, seconds(0.1)));
 
-    models::PianoConfig louder = models::testing::testConfig();
+    models::PianoConfig louder = sineConfig();
     louder.string.gain = 0.5;
     ec::adoptSettings(keyboard, models::testing::makeTestKeyboard(louder));
     const auto ringing = ec::renderOffline(keyboard, {}, seconds(0.1));
@@ -299,7 +312,7 @@ TEST_CASE("a held note's decay time follows the keyboard") {
 }
 
 TEST_CASE("a held note dies away by itself at its decay rate") {
-    auto keyboard = makeKeyboard();
+    auto keyboard = makeSineKeyboard();
     const std::array events{ec::noteOn(0, a4, 1.0F)};
     const auto out = ec::renderOffline(keyboard, events, seconds(2.0));
     const auto at = [&out](double s) {
@@ -372,6 +385,105 @@ TEST_CASE("detail and the highest damper are checked") {
     const auto result = models::validate(config);
     REQUIRE(result.errors.size() == 2);
     CHECK(result.errors[0].message.starts_with("string.highestDamper: 109 is outside 21-108"));
-    CHECK(result.errors[1].message.starts_with("string.detail: 2 modes is outside 1-1 modes"));
+    CHECK(result.errors[1].message.starts_with("string.detail: 65 modes is outside 1-64 modes"));
     CHECK(result.config->string.detail == models::StringConfig{}.detail);
+}
+
+// --- Partials
+// --------------------------------------------------------------------------------
+
+TEST_CASE("a string has its partials up to the detail, all below the Nyquist frequency") {
+    // C8 (4186 Hz) at 48 kHz: 5 partials fit below 24 kHz.
+    CHECK(models::partialCount(64, 4186.0, sampleRate) == 5);
+    // A partial exactly at the Nyquist frequency is left out too.
+    CHECK(models::partialCount(64, 1000.0, sampleRate) == 23);
+    CHECK(models::partialCount(10, 1000.0, sampleRate) == 10);
+    // A fundamental above the Nyquist frequency can't sound at all.
+    CHECK(models::partialCount(64, 5000.0, 8'000.0) == 0);
+
+    const auto keyboard = makeKeyboard();
+    CHECK(stringKey(keyboard, ec::lowestNote).coeffs.modeCount == models::maxModes);
+    CHECK(stringKey(keyboard, ec::highestNote).coeffs.modeCount == 5);
+    CHECK(stringKey(keyboard, ec::highestNote).coeffs.renderedModes == 8);
+}
+
+TEST_CASE("the partials are harmonic, and as loud as the hammer starts them") {
+    const auto keyboard = makeKeyboard();
+    const auto& key = stringKey(keyboard, a4);
+    const models::HammerConfig hammer;
+    const double position = models::strikePosition(hammer, a4);
+    const double contact = models::contactTime(hammer, a4);
+    const double fundamental = models::partialStrength(position, contact, 1, 440.0);
+    // A4 has the partials below 24 kHz: 54 of them.
+    REQUIRE(key.coeffs.modeCount == 54);
+    for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
+        const int number = static_cast<int>(n) + 1;
+        const auto& mode = key.coeffs.modes.at(n);
+        INFO("partial " << number);
+        // Turning by `number` times the fundamental's step, to single precision.
+        CHECK_THAT(std::atan2(mode.sinStep, mode.cosStep),
+                   WithinAbs(std::remainder(2.0 * std::numbers::pi * 440.0 * number / sampleRate,
+                                            2.0 * std::numbers::pi),
+                             1e-6));
+        // In the same proportion to the fundamental as the hammer starts them.
+        const double expected = models::partialStrength(position, contact, number, 440.0 * number);
+        CHECK_THAT(mode.weight / key.coeffs.modes[0].weight,
+                   WithinAbs(expected / fundamental, 1e-6));
+    }
+}
+
+TEST_CASE("a struck string peaks at its gain, whatever its detail") {
+    for (const int note : {ec::lowestNote, a4, ec::highestNote}) {
+        for (const std::size_t detail : {std::size_t{1}, std::size_t{8}, models::maxModes}) {
+            models::PianoConfig config = models::testing::testConfig();
+            config.string.detail = detail;
+            // A slow decay, so the level hardly changes over the stretch measured.
+            config.string.decayT60Low = 120.0;
+            config.string.decayT60High = 120.0;
+            auto keyboard = models::testing::makeTestKeyboard(config);
+            const std::array events{ec::noteOn(0, note, 1.0F)};
+            const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
+            INFO("note " << note << ", detail " << detail);
+            CHECK_THAT(peak(std::span(out).last(seconds(0.1))),
+                       WithinRel(config.string.gain, 0.03));
+        }
+    }
+}
+
+TEST_CASE("a detail of 1 is a pure sine at the fundamental") {
+    auto keyboard = makeSineKeyboard();
+    REQUIRE(stringKey(keyboard, a4).coeffs.modeCount == 1);
+    CHECK(stringKey(keyboard, a4).coeffs.modes[0].weight == 1.0);
+    const std::array events{ec::noteOn(0, a4, 1.0F)};
+    const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
+    CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))), WithinAbs(440.0, 0.01));
+}
+
+TEST_CASE("a ringing string takes a new detail without a click") {
+    models::PianoConfig rich = models::testing::testConfig();
+    rich.string.detail = 16;
+    auto keyboard = models::testing::makeTestKeyboard(rich);
+    const std::array events{ec::noteOn(0, 45, 1.0F)}; // A2: all 16 partials sound
+    auto out = ec::renderOffline(keyboard, events, seconds(0.2));
+    const double before = maxStep(std::span(out).last(seconds(0.1)));
+
+    ec::adoptSettings(keyboard, makeSineKeyboard());
+    const auto after = ec::renderOffline(keyboard, {}, seconds(0.1));
+    out.insert(out.end(), after.begin(), after.end());
+    // Partials drop out mid-cycle, but the step between samples never grows past the rich
+    // tone's own steepest: no click.
+    CHECK(maxStep(std::span(out).last(seconds(0.15))) <= before * 1.01);
+    CHECK(keyboard.diagnostics.total == 0);
+}
+
+TEST_CASE("the sound doesn't depend on how it's cut into blocks") {
+    const auto render = [](std::size_t maxBlock) {
+        models::PianoConfig config = models::testing::testConfig();
+        config.render.maxBlock = maxBlock;
+        auto keyboard = models::testing::makeTestKeyboard(config);
+        const std::array events{ec::noteOn(0, 33, 1.0F), ec::noteOn(1001, a4, 0.7F),
+                                ec::noteOff(seconds(0.3), 33)};
+        return ec::renderOffline(keyboard, events, seconds(0.5));
+    };
+    CHECK(render(256) == render(37));
 }
