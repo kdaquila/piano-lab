@@ -342,6 +342,18 @@ TEST_CASE("an undamped key still falls silent and stops once released") {
     CHECK(models::isSilent(stringKey(keyboard, ec::highestNote)));
 }
 
+TEST_CASE("a held key that has died away falls silent and stops") {
+    // Without this a held string's level would decay on into denormals, which are slow.
+    auto keyboard = makeKeyboard();
+    const std::array events{ec::noteOn(0, ec::highestNote, 1.0F)};
+    const auto out = ec::renderOffline(keyboard, events, seconds(2.5));
+    CHECK(out.back() == 0.0F);
+    const auto& key = stringKey(keyboard, ec::highestNote);
+    CHECK_FALSE(key.state.released);
+    CHECK(models::isSilent(key));
+    CHECK(key.state.level == 0.0);
+}
+
 TEST_CASE("every key can have a damper, from the settings") {
     models::PianoConfig config = models::testing::testConfig();
     config.string.highestDamper = static_cast<std::size_t>(ec::highestNote);

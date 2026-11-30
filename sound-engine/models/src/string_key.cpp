@@ -107,7 +107,9 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
             mode.sin /= radius;
         }
     }
-    if (state.released && state.envelope < coeffs.silenceThreshold) {
+    // Below the threshold the string has died away, held or not: stop it here, before its level
+    // decays on into denormals, which are slow on many CPUs.
+    if (state.level < coeffs.silenceThreshold && state.envelope < coeffs.silenceThreshold) {
         state.level = 0.0;
         state.envelope = 0.0;
     }
@@ -120,7 +122,8 @@ StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
 }
 
 bool isSilent(const StringKey& key) noexcept {
-    return key.state.released && key.state.envelope < key.coeffs.silenceThreshold;
+    return key.state.level < key.coeffs.silenceThreshold &&
+           key.state.envelope < key.coeffs.silenceThreshold;
 }
 
 } // namespace pianolab::models

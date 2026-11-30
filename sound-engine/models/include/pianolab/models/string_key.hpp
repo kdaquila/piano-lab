@@ -11,6 +11,14 @@
 /// The modal string: each key's string as a sum of its modes (standing waves), each a damped
 /// resonator with its own frequency and decay. A struck string rings out by itself while its key
 /// is held, and the damper stops it when the key is released.
+///
+/// Sources: the modal approach (a string as a sum of exponentially decaying partials) follows
+/// Bank, Zambon and Fontana, "A modal-based real-time piano synthesizer", IEEE Trans. Audio,
+/// Speech and Language Processing 18(4), 2010. Decay times that shorten up the keyboard, and
+/// undamped top strings, follow Chaigne and Askenfelt, "Numerical simulations of piano strings",
+/// JASA 95(2) and 95(3), 1994, and Fletcher and Rossing, "The Physics of Musical Instruments",
+/// 2nd ed., ch. 12. The default decay times and damper cutoff are voicing starting points, not
+/// measurements of any one piano.
 namespace pianolab::models {
 
 /// The most modes a string can have: the upper bound of `StringConfig::detail`. One today (a
@@ -183,7 +191,7 @@ struct StringKey {
 /// without a click. A gain change is heard from the next strike.
 [[nodiscard]] StringKey adopt(StringKey live, const StringKey& fresh) noexcept;
 
-/// True when the key is released and quieter than its silence threshold.
+/// True when the key has died away below its silence threshold, whether held or released.
 [[nodiscard]] bool isSilent(const StringKey& key) noexcept;
 
 } // namespace pianolab::models
