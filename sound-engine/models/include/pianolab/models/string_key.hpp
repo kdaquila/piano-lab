@@ -163,12 +163,17 @@ struct StringCoeffs {
 struct ModeState {
     float cos = 1.0F;
     float sin = 0.0F; ///< the mode's waveform; starts at 0, so a strike doesn't jump
+    /// How loud it sounds: its weight from the last strike. Hammer and detail settings shape the
+    /// strike, so a change to them is heard from the next one, never mid-note.
+    float weight = 0.0F;
 };
 
 /// The running state. The level is double precision, for accuracy over long notes; the modes are
 /// single (see `ModeCoeffs`).
 struct StringState {
     std::array<ModeState, maxModes> modes{};
+    /// The modes rendered: those the last strike set sounding, rounded up to whole groups.
+    std::size_t soundingModes = 0;
     double level = 0.0;    ///< the level the string rings at, decaying every sample
     double envelope = 0.0; ///< the level heard, gliding toward `level` (the attack)
     /// Samples rendered since the modes were last put back on the unit circle (see `renderAdd`).
@@ -209,7 +214,8 @@ struct StringKey {
 
 /// The key is pressed: the string's level jumps to the one for this velocity, and the sound
 /// glides there quickly. Each mode's phase carries on, so re-striking a ringing string changes
-/// its level smoothly instead of clicking.
+/// its level smoothly instead of clicking. The strike sets each partial's weight from the
+/// current settings; a partial that wasn't sounding starts from zero.
 [[nodiscard]] StringKey strike(StringKey key, float velocity) noexcept;
 
 /// The key is released: the damper comes down (if the key has one) and the sound dies faster.
@@ -220,7 +226,8 @@ struct StringKey {
 
 /// `live` with the settings of `fresh` (the same key, built from new settings), keeping its
 /// sound: each mode's phase and the level carry on, so a ringing string changes pitch or decay
-/// without a click. A gain change is heard from the next strike.
+/// without a click. Gain, hammer and detail changes are heard from the next strike: they shape
+/// the strike, and changing a ringing partial's weight would make it jump.
 [[nodiscard]] StringKey adopt(StringKey live, const StringKey& fresh) noexcept;
 
 /// True when the key has died away below its silence threshold, whether held or released.

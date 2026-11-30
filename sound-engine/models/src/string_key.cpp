@@ -50,11 +50,11 @@ double t60Rate(double t60Seconds, double sampleRate) noexcept {
 }
 
 /// The highest peak of one period of the waveform the partials `weights` make together, all
-/// starting at phase 0 as a strike starts them. Sampled at 16 points per period of the highest
+/// starting at phase 0 as a strike starts them. Sampled at 64 points per period of the highest
 /// partial (a power of two, so every partial steps through one sine table), which finds the peak
-/// to within about 2%.
+/// to within about 0.2%.
 double wavePeak(std::span<const double> weights) noexcept {
-    constexpr std::size_t pointsPerPartial = 16;
+    constexpr std::size_t pointsPerPartial = 64;
     constexpr std::size_t maxPoints = maxModes * pointsPerPartial;
     const std::size_t points =
         std::bit_ceil(std::max<std::size_t>(weights.size(), 1) * pointsPerPartial);
@@ -119,8 +119,20 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
 }
 
 StringKey strike(StringKey key, float velocity) noexcept {
-    key.state.level = static_cast<double>(velocity) * key.coeffs.gain;
-    key.state.released = false;
+    StringState& state = key.state;
+    for (std::size_t n = 0; n < std::max(key.coeffs.renderedModes, state.soundingModes); ++n) {
+        ModeState& mode = state.modes.at(n);
+        if (n >= state.soundingModes) {
+            // Not sounding until now: start its waveform at zero, so it doesn't jump in.
+            mode.cos = 1.0F;
+            mode.sin = 0.0F;
+        }
+        // Beyond the settings' modes this is 0: the partial stops.
+        mode.weight = key.coeffs.modes.at(n).weight;
+    }
+    state.soundingModes = key.coeffs.renderedModes;
+    state.level = static_cast<double>(velocity) * key.coeffs.gain;
+    state.released = false;
     return key;
 }
 
@@ -135,7 +147,7 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
     StringState& state = key.state;
     const StringCoeffs& coeffs = key.coeffs;
     const double rate = state.released ? coeffs.releasedRate : coeffs.heldRate;
-    const auto modes = std::span(state.modes).first(coeffs.renderedModes);
+    const auto modes = std::span(state.modes).first(state.soundingModes);
 
     // The modes are summed into `sound` a chunk of samples at a time, one group of `modeLanes`
     // modes at a time. A group's modes don't depend on each other, so the CPU turns them all at
@@ -161,7 +173,7 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
                 sin[lane] = modes[group + lane].sin;
                 cosStep[lane] = coeffs.modes[group + lane].cosStep;
                 sinStep[lane] = coeffs.modes[group + lane].sinStep;
-                weight[lane] = coeffs.modes[group + lane].weight;
+                weight[lane] = modes[group + lane].weight;
             }
             for (std::size_t i = 0; i < chunk.size(); ++i) {
                 float sum = 0.0F;
@@ -211,7 +223,15 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
 }
 
 StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
+    const StringCoeffs before = live.coeffs;
     live.coeffs = fresh.coeffs;
+    // A partial still sounding that the new settings don't have (a new tuning put it at or above
+    // the Nyquist frequency) keeps turning as it did until the next strike stops it, rather than
+    // freezing where it is.
+    for (std::size_t n = fresh.coeffs.modeCount; n < live.state.soundingModes; ++n) {
+        live.coeffs.modes.at(n).cosStep = before.modes.at(n).cosStep;
+        live.coeffs.modes.at(n).sinStep = before.modes.at(n).sinStep;
+    }
     return live;
 }
 

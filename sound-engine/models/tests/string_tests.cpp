@@ -459,21 +459,48 @@ TEST_CASE("a detail of 1 is a pure sine at the fundamental") {
     CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))), WithinAbs(440.0, 0.01));
 }
 
-TEST_CASE("a ringing string takes a new detail without a click") {
+TEST_CASE("hammer and detail changes are heard from the next strike") {
+    // A2 struck with 16 partials, then given new hammers and a single partial while it rings.
     models::PianoConfig rich = models::testing::testConfig();
     rich.string.detail = 16;
-    auto keyboard = models::testing::makeTestKeyboard(rich);
-    const std::array events{ec::noteOn(0, 45, 1.0F)}; // A2: all 16 partials sound
-    auto out = ec::renderOffline(keyboard, events, seconds(0.2));
-    const double before = maxStep(std::span(out).last(seconds(0.1)));
+    models::PianoConfig changed = sineConfig();
+    changed.hammer.stiffnessLow *= 4.0;
+    const std::array events{ec::noteOn(0, 45, 1.0F)};
 
-    ec::adoptSettings(keyboard, makeSineKeyboard());
-    const auto after = ec::renderOffline(keyboard, {}, seconds(0.1));
-    out.insert(out.end(), after.begin(), after.end());
-    // Partials drop out mid-cycle, but the step between samples never grows past the rich
-    // tone's own steepest: no click.
-    CHECK(maxStep(std::span(out).last(seconds(0.15))) <= before * 1.01);
-    CHECK(keyboard.diagnostics.total == 0);
+    auto kept = models::testing::makeTestKeyboard(rich);
+    auto adopting = models::testing::makeTestKeyboard(rich);
+    static_cast<void>(ec::renderOffline(kept, events, seconds(0.1)));
+    static_cast<void>(ec::renderOffline(adopting, events, seconds(0.1)));
+    ec::adoptSettings(adopting, models::testing::makeTestKeyboard(changed));
+
+    // Until it's struck again it rings exactly as before: no partial jumps or drops out.
+    const auto ringing = ec::renderOffline(adopting, {}, seconds(0.1));
+    CHECK(ringing == ec::renderOffline(kept, {}, seconds(0.1)));
+
+    // Struck again, it has the new settings: one partial.
+    const std::array again{ec::noteOn(0, 45, 1.0F)};
+    static_cast<void>(ec::renderOffline(adopting, again, seconds(0.01)));
+    CHECK(stringKey(adopting, 45).state.soundingModes == models::modeLanes);
+    CHECK(stringKey(adopting, 45).state.modes[1].weight == 0.0F);
+    CHECK(adopting.diagnostics.total == 0);
+}
+
+TEST_CASE("a partial that starts sounding at a strike starts from zero") {
+    // Struck with one partial, the others don't sound; given every partial and struck again,
+    // they start at the beginning of their waveform rather than wherever they were left.
+    auto keyboard = makeSineKeyboard();
+    const std::array events{ec::noteOn(0, 45, 1.0F)};
+    static_cast<void>(ec::renderOffline(keyboard, events, seconds(0.1)));
+    ec::adoptSettings(keyboard, makeKeyboard());
+    const std::size_t a2 = 45 - ec::lowestNote;
+    keyboard.keys[a2] = models::strike(keyboard.keys[a2], 1.0F);
+    const auto& key = stringKey(keyboard, 45);
+    REQUIRE(key.state.soundingModes == models::maxModes);
+    for (std::size_t n = models::modeLanes; n < models::maxModes; ++n) {
+        CHECK(key.state.modes.at(n).sin == 0.0F);
+        CHECK(key.state.modes.at(n).cos == 1.0F);
+    }
+    CHECK(key.state.modes[0].sin != 0.0F); // the fundamental rings on
 }
 
 TEST_CASE("the sound doesn't depend on how it's cut into blocks") {
