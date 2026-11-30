@@ -12,7 +12,7 @@ Milestone 0's render command and headless tests are the base: this milestone mea
 |---|---|---|
 | [1.1](#11-audio-analysis-for-agents) | Audio analysis for agents: Python tools that measure a render and draw its spectrogram; sound-quality metric tests use them | Done ([#27](https://github.com/kdaquila/piano-lab/pull/27)) |
 | [1.2](#12-the-damped-modal-string) | The damped modal string: notes decay by themselves, per key, with a **detail** setting from day one | Done ([#29](https://github.com/kdaquila/piano-lab/pull/29)) |
-| [1.3](#13-what-a-voice-costs) | What a voice costs: a cost-per-voice benchmark in the gate, and the block-time budget share in the monitor and the web UI | In review |
+| [1.3](#13-what-a-voice-costs) | What a voice costs: a cost-per-voice benchmark in the gate, and the block-time budget share in the monitor and the web UI | Done ([#32](https://github.com/kdaquila/piano-lab/pull/32)) |
 
 ## Languages, decided for this milestone
 piano-lab uses each of its three languages for its strengths ([vision](../vision.md#technology)): C++ for everything on the real-time path, TypeScript for the network and the web UI, and **Python for analysing sound offline**, where numpy, scipy and matplotlib do well what would be a struggle in C++. So:
