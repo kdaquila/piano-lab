@@ -195,6 +195,9 @@ export class Live {
                 this.#devicesEvents += 1;
                 store.setDevices(value.devices);
                 return;
+            case 'problems':
+                store.setProblems(value.problems);
+                return;
             case 'keys':
                 store.setHeldKeys(value.keys);
                 return;
@@ -203,7 +206,12 @@ export class Live {
                 return;
             case 'log':
                 if (value.level !== 'debug') {
-                    store.addLog(value.level, value.message, value.at, 'piano-lab');
+                    store.addPianoLabLog({
+                        level: value.level,
+                        message: value.message,
+                        at: value.at,
+                        problem: value.problem,
+                    });
                 }
                 return;
             case 'error':

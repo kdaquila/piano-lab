@@ -55,11 +55,25 @@ describe('readMessage', () => {
         });
         expect(
             readMessage(
-                '{"jsonrpc":"2.0","method":"log","params":{"level":"warning","message":"no MIDI inputs found"}}',
+                '{"jsonrpc":"2.0","method":"log","params":{"level":"warning","message":"no MIDI inputs found","problem":true}}',
             ),
         ).toEqual({
             kind: 'event',
-            event: { event: 'log', params: { level: 'warning', message: 'no MIDI inputs found' } },
+            event: {
+                event: 'log',
+                params: { level: 'warning', message: 'no MIDI inputs found', problem: true },
+            },
+        });
+        expect(
+            readMessage(
+                '{"jsonrpc":"2.0","method":"problems","params":{"problems":[{"level":"error","message":"no audio output found"}]}}',
+            ),
+        ).toEqual({
+            kind: 'event',
+            event: {
+                event: 'problems',
+                params: { problems: [{ level: 'error', message: 'no audio output found' }] },
+            },
         });
         expect(readMessage('{"jsonrpc":"2.0","method":"keys","params":{"keys":[60,64]}}')).toEqual({
             kind: 'event',

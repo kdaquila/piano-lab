@@ -78,7 +78,10 @@ describe('AudioService', () => {
         expect(versions).toEqual(['0.0.0-test']);
         // What it started with, from its reply to settings.init.
         expect(startedWith[0]?.['tuning.a4Hz']).toBe(442);
-        expect(events[0]).toEqual({ event: 'log', params: { level: 'info', message: 'starting' } });
+        expect(events[0]).toEqual({
+            event: 'log',
+            params: { level: 'info', message: 'starting', problem: false },
+        });
 
         const status = await service.request('status', {});
         expect(status.audioOutput).toBe('Speakers');
@@ -223,7 +226,7 @@ describe('AudioService', () => {
         expect(service.state).toBe('stopped');
         expect(events.at(-1)).toEqual({
             event: 'log',
-            params: { level: 'info', message: 'stopped' },
+            params: { level: 'info', message: 'stopped', problem: false },
         });
         expect(log.lines.at(-1)).toBe('info: the audio service stopped with exit code 0');
         await expect(service.request('status', {})).rejects.toMatchObject({ kind: 'unavailable' });

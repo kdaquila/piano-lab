@@ -182,15 +182,20 @@ bool writeLine(std::string_view line) {
     return writeStdout(text);
 }
 
-logging::Log withLogEvents(logging::Log log, logging::LogLevel level) {
-    return {.write = [log = std::move(log), level](logging::LogLevel messageLevel,
-                                                   std::string_view message) {
-        logging::write(log, messageLevel, message);
-        if (messageLevel >= level) {
-            static_cast<void>(writeLine(pipe::eventLine(pipe::LogLine{
-                .level = std::string(levelName(messageLevel)), .message = std::string(message)})));
-        }
-    }};
+ServiceLogs withLogEvents(const logging::Log& log, logging::LogLevel level) {
+    const auto sending = [&log, level](bool problem) {
+        return logging::Log{.write = [log, level, problem](logging::LogLevel messageLevel,
+                                                           std::string_view message) {
+            logging::write(log, messageLevel, message);
+            if (messageLevel >= level) {
+                static_cast<void>(writeLine(
+                    pipe::eventLine(pipe::LogLine{.level = std::string(levelName(messageLevel)),
+                                                  .message = std::string(message),
+                                                  .problem = problem})));
+            }
+        }};
+    };
+    return {.log = sending(false), .problems = sending(true)};
 }
 
 } // namespace pianolab::live

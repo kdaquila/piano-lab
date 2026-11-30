@@ -91,17 +91,31 @@ describe('the web UI', () => {
         }
     });
 
-    it('shows the latest problem on the status line, and the full log in its panel', () => {
+    it('shows a problem on the status line, and the full log in its panel', () => {
         const { store } = setUp();
         expect(screen.getByText('No problems reported')).toBeTruthy();
         act(() => {
             store.getState().addLog('info', 'the piano is ready');
-            store.getState().addLog('warning', 'no MIDI inputs found');
+            store.getState().addLog('warning', 'piano-lab sent a message that isn’t JSON');
         });
-        expect(screen.getByText('no MIDI inputs found')).toBeTruthy();
+        expect(screen.getByText('piano-lab sent a message that isn’t JSON')).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Open the log' }));
         expect(screen.getByRole('log').textContent).toContain('the piano is ready');
+        // The panel has shown the one-off problem, so the status line lets it go.
+        expect(screen.getByText('No problems reported')).toBeTruthy();
+    });
+
+    it('takes a lasting problem off the status line once it ends', () => {
+        const { store } = setUp();
+        const noMidi = { level: 'warning' as const, message: 'no MIDI inputs found' };
+        act(() => {
+            store.getState().addPianoLabLog({ ...noMidi, at: 1, problem: true });
+            store.getState().setProblems([noMidi]);
+        });
+        expect(screen.getByText('no MIDI inputs found')).toBeTruthy();
+        act(() => store.getState().setProblems([]));
+        expect(screen.getByText('No problems reported')).toBeTruthy();
     });
 
     it('formats values for people', () => {

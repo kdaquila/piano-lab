@@ -182,7 +182,8 @@ On one connection, commands are carried out in the order they're sent. If the au
 | `devices` | `devices` (as `GET /api/v0/devices` answers) | When MIDI inputs are plugged in or out. Not sent on connecting: read `GET /api/v0/devices` then |
 | `keys` | `keys` (MIDI note numbers held down, lowest first) | On connecting, and whenever they change, from any source: a MIDI keyboard or a client |
 | `level` | `peak` (the loudest sample since the last one, 0 to 1; more when clipping) | About 30 times a second while anything sounds, then one `0` |
-| `log` | `level` (`info`, `warning` or `error`), `message`, `at` (when it was logged, in milliseconds since 1970, UTC) | A line from piano-lab's log, e.g. a device that couldn't be opened. On connecting, the last 100 lines come first, so a client hears about problems from before it connected |
+| `problems` | `problems`: the lasting problems true now, each with `level` (`warning` or `error`) and `message`, the most serious first; empty when all's well | On connecting, and whenever one begins or ends. A lasting problem is one that stays true until something changes, e.g. no MIDI input plugged in, or an audio output that wouldn't open |
+| `log` | `level` (`info`, `warning` or `error`), `message`, `at` (when it was logged, in milliseconds since 1970, UTC), `problem` (true when the line says a lasting problem began; `problems` says when it ends) | A line from piano-lab's log, e.g. a device that couldn't be opened. On connecting, the last 100 lines come first, so a client hears about problems from before it connected. Warnings and errors with `problem` false are one-offs, e.g. notes dropped because the audio side fell behind |
 | `error` | `message` | To one client only: a command it sent was invalid, or refused by the piano |
 
 A client that falls behind skips `level` events until it catches up; every other event is always sent.

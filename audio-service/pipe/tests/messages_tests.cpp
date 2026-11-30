@@ -238,9 +238,12 @@ TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
     CHECK(
         pipe::eventLine(pipe::Ready{.version = "0.1.0", .maxLineBytes = 1048576}) ==
         R"({"jsonrpc":"2.0","method":"ready","params":{"version":"0.1.0","maxLineBytes":1048576}})");
-    CHECK(
-        pipe::eventLine(pipe::LogLine{.level = "warning", .message = R"(say "hi")"}) ==
-        R"({"jsonrpc":"2.0","method":"log","params":{"level":"warning","message":"say \"hi\""}})");
+    CHECK(pipe::eventLine(pipe::LogLine{.level = "warning", .message = R"(say "hi")"}) ==
+          R"({"jsonrpc":"2.0","method":"log",)"
+          R"("params":{"level":"warning","message":"say \"hi\"","problem":false}})");
+    CHECK(pipe::eventLine(pipe::LogLine{.level = "warning", .message = "gone", .problem = true}) ==
+          R"({"jsonrpc":"2.0","method":"log",)"
+          R"("params":{"level":"warning","message":"gone","problem":true}})");
     CHECK(pipe::eventLine(pipe::ActiveKeys{.keys = {60, 64, 67}}) ==
           R"({"jsonrpc":"2.0","method":"keys","params":{"keys":[60,64,67]}})");
     CHECK(pipe::eventLine(pipe::Level{.peak = 0.25}) ==
@@ -252,6 +255,12 @@ TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
                                         .midi = {"Pads"}}) ==
           R"({"jsonrpc":"2.0","method":"devices",)"
           R"("params":{"audio":[{"type":"ASIO","outputs":["Focusrite"]}],"midi":["Pads"]}})");
+    CHECK(
+        pipe::eventLine(pipe::Problems{.problems = {{.level = "warning", .message = "no MIDI"}}}) ==
+        R"({"jsonrpc":"2.0","method":"problems",)"
+        R"("params":{"problems":[{"level":"warning","message":"no MIDI"}]}})");
+    CHECK(pipe::eventLine(pipe::Problems{}) ==
+          R"({"jsonrpc":"2.0","method":"problems","params":{"problems":[]}})");
 }
 
 TEST_CASE("a written event or reply is one line") {

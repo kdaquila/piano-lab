@@ -221,6 +221,9 @@ struct Ready {
 struct LogLine {
     std::string level;
     std::string message;
+    /// The line says a lasting problem has begun, which `Problems` events list while it lasts.
+    /// Other warnings and errors are one-off: something happened, and that's all.
+    bool problem = false;
 };
 
 /// Event: the keys sounding right now changed.
@@ -240,11 +243,25 @@ struct SettingsChanged {
     SettingValues values;
 };
 
+/// A problem that lasts until something changes, e.g. no MIDI input plugged in.
+struct Problem {
+    std::string level;   ///< "warning" or "error"
+    std::string message; ///< what's wrong, for people
+    /// Equal when the level and the message are.
+    friend bool operator==(const Problem&, const Problem&) = default;
+};
+
+/// Event: the lasting problems changed (one began or ended). Holds every one true now, the most
+/// serious first; empty when all's well. Until the first one, there are none.
+struct Problems {
+    std::vector<Problem> problems;
+};
+
 /// Something the audio service tells the web server without being asked.
-using Event = std::variant<Ready, LogLine, ActiveKeys, Level, SettingsChanged, Devices>;
+using Event = std::variant<Ready, LogLine, ActiveKeys, Level, SettingsChanged, Devices, Problems>;
 
 /// The line for `event`: a JSON-RPC notification whose method is the event's name ("ready",
-/// "log", "keys", "level", "settings" or "devices").
+/// "log", "keys", "level", "settings", "devices" or "problems").
 [[nodiscard]] std::string eventLine(const Event& event);
 
 } // namespace pianolab::pipe

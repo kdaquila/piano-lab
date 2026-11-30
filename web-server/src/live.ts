@@ -1,8 +1,8 @@
 // The live side of the web API: every WebSocket client, and what's sent to them. Keeps the latest
-// state (settings, keys held, what the audio service is doing) and the recent log lines, so a
-// client that connects gets them at once, then every change as it happens.
+// state (settings, keys held, what the audio service is doing, its lasting problems) and the
+// recent log lines, so a client that connects gets them at once, then every change as it happens.
 
-import type { Event, LogLevel, ServiceState, SettingValues } from '@piano-lab/web-api';
+import type { Event, LogLevel, Problem, ServiceState, SettingValues } from '@piano-lab/web-api';
 import type { RunState } from './audio-service.ts';
 import type { ServiceEvent } from './pipe.ts';
 
@@ -36,6 +36,7 @@ export class LiveHub {
     #settings: SettingValues | undefined;
     #keys: number[] = [];
     #state: ServiceState = 'starting';
+    #problems: Problem[] = [];
     #logLines: LogLine[] = [];
 
     /** How many clients are connected. */
@@ -51,6 +52,7 @@ export class LiveHub {
             send(client, { type: 'settings', values: this.#settings });
         }
         send(client, { type: 'keys', keys: this.#keys });
+        send(client, { type: 'problems', problems: this.#problems });
         for (const line of this.#logLines) {
             send(client, line);
         }
@@ -83,14 +85,29 @@ export class LiveHub {
             this.#keys = [];
             this.broadcast({ type: 'keys', keys: [] });
         }
+        if (state !== 'running') {
+            // Its problems were its devices'; the next one reports its own as it opens them.
+            this.#setProblems([]);
+        }
     }
 
-    /** A log line for every client (from `info` up; debug lines aren't sent), kept for new ones. */
-    log(level: LogLevel, message: string, at: number = Date.now()): void {
+    /** The lasting problems true now: kept, and sent to every client if they changed. */
+    #setProblems(problems: Problem[]): void {
+        if (JSON.stringify(problems) !== JSON.stringify(this.#problems)) {
+            this.#problems = problems;
+            this.broadcast({ type: 'problems', problems });
+        }
+    }
+
+    /**
+     * A log line for every client (from `info` up; debug lines aren't sent), kept for new ones.
+     * `problem` when it says a lasting problem began (see `LogEvent`).
+     */
+    log(level: LogLevel, message: string, at: number = Date.now(), problem = false): void {
         if (level === 'debug') {
             return;
         }
-        const line: LogLine = { type: 'log', level, message, at };
+        const line: LogLine = { type: 'log', level, message, at, problem };
         this.#logLines.push(line);
         this.#logLines.splice(0, Math.max(0, this.#logLines.length - logLinesKept));
         this.broadcast(line);
@@ -116,13 +133,21 @@ export class LiveHub {
                 this.broadcast({ type: 'level', peak: event.params.peak });
                 return;
             case 'log':
-                this.log(event.params.level, event.params.message);
+                this.log(
+                    event.params.level,
+                    event.params.message,
+                    Date.now(),
+                    event.params.problem,
+                );
                 return;
             case 'settings':
                 this.setSettings(event.params.values);
                 return;
             case 'devices':
                 this.broadcast({ type: 'devices', devices: event.params });
+                return;
+            case 'problems':
+                this.#setProblems(event.params.problems);
                 return;
             case 'ready':
                 return;

@@ -12,6 +12,7 @@ import {
     AudioStatus,
     Devices,
     LogLevel,
+    Problem,
     RecordingStarted,
     RecordingStopped,
     SettingValues,
@@ -99,10 +100,11 @@ export type NotificationParams<M extends NotificationMethod> = Type.Static<
 export const events = {
     /** Ready for commands. Sent once; only `log` events come before it. */
     ready: Type.Object({ version: Type.String(), maxLineBytes: Type.Integer({ minimum: 1 }) }),
-    /** A line for the log. */
+    /** A line for the log; `problem` when it says a lasting problem began. */
     log: Type.Object({
         level: LogLevel,
         message: Type.String(),
+        problem: Type.Boolean(),
     }),
     /** The keys held down changed: MIDI note numbers, lowest first. */
     keys: Type.Object({ keys: Type.Array(Type.Integer()) }),
@@ -112,6 +114,8 @@ export const events = {
     settings: Type.Object({ values: SettingValues }),
     /** The MIDI inputs plugged in changed. Holds every device, as `devices.list` answers. */
     devices: Devices,
+    /** The lasting problems changed. Holds every one true now; until the first, there are none. */
+    problems: Type.Object({ problems: Type.Array(Problem) }),
 } as const;
 
 /** An event's name. */
