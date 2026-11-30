@@ -11,8 +11,8 @@
 | Step | What | Status |
 |---|---|---|
 | [2.1](#21-harmonic-partials) | Harmonic partials: up to 64 modes per string, with levels from the strike position and the hammer's contact | Done ([#35](https://github.com/kdaquila/piano-lab/pull/35)) |
-| [2.2](#22-partials-that-die-at-their-own-pace) | Partials that die at their own pace: higher partials decay faster, and the analysis measures each one's decay | In review |
-| [2.3](#23-the-sustain-pedal) | The sustain pedal: lifts every damper, live from MIDI, and from MIDI files and MusicXML | Not started |
+| [2.2](#22-partials-that-die-at-their-own-pace) | Partials that die at their own pace: higher partials decay faster, and the analysis measures each one's decay | Done ([#36](https://github.com/kdaquila/piano-lab/pull/36)) |
+| [2.3](#23-the-sustain-pedal) | The sustain pedal: lifts every damper, live from MIDI, and from MIDI files and MusicXML | In review |
 
 ## 2.1 Harmonic partials
 
@@ -87,3 +87,12 @@
 - Live MIDI with a real pedal works, and the web UI shows it, on the laptop and on a paired phone
 - The other pedals (sostenuto, soft) are still reported once and skipped
 - Manual: you play legato with the pedal, and chords ring on
+
+**Decided while building it:**
+- **The keyboard holds the dampers, not the key models.** `SustainPedal` joins the note events, and the keyboard keeps which keys are down and whether the pedal is: a key's damper falls only when its key is up and the pedal is up too. The models gained one function, `lift`, which takes the damper off a string without striking it.
+- **The pedal going down lifts every damper,** so a string still dying under its damper rings on at its held pace from there, as on a real piano (pedalling just after a release catches the note's tail). Coming up, it lets the dampers fall on every key that isn't down.
+- **The web UI can put the pedal down too, with one tap, and lift it with the next.** The on-screen keyboard is for trying things out, not for playing, so a toggle serves better than having to hold a button. It shows the piano's pedal, down from any source. The web API gained a `pedal` command and a `pedal` event (`down`); the clients share one pedal.
+- **Several inputs share the one pedal:** it's down while any of them (a MIDI input, or the screen) holds it down, as a key held on two inputs is. An input that goes away lifts its pedal, as it lets go of its keys.
+- **MusicXML:** `start` and `resume` put the pedal down, `stop` lifts it, and `change` lifts it and puts it down 0.1 s later (a zero-length lift would damp nothing); `continue` and `discontinue` only shape the printed line (checked against the MusicXML 4.0 reference). `<sound damper-pedal>` (yes, no, or a percentage, down from 50, as MIDI's 64) wins over a marking in the same direction.
+- **At the same instant in a file, the pedal moves after the notes ending there and before the notes starting there,** so a pedal going down catches the new notes but not the old ones, as a pianist pedals.
+- **What the tests check:** in C++, a key released under the pedal sounding until the pedal comes up, keys still down ringing on when it does, a re-strike under the pedal without a click, a string caught by the pedal after its release decaying at its held pace, the pedal's place at an instant, MIDI files' controller 64 (and the others still reported), MusicXML's markings and `<sound damper-pedal>`, live MIDI's threshold, the pedal shared between inputs and lifted when one goes, and the pipe's `pedal` command and event. In TypeScript, the pedal command and event through the web server (fuzzed with the other commands) and the UI's toggle. In Python, on real renders from a MusicXML score and a MIDI file, a key released under the pedal ringing at its held pace until the pedal comes up, then stopping at the damper's.

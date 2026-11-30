@@ -24,10 +24,10 @@ struct LiveEvent {
 /// system messages), or one too short to read. Ignored silently.
 struct IgnoredMidi {};
 
-/// A pedal message (sustain, sostenuto or soft): something the piano should do but can't yet.
-/// Counted and reported, then skipped.
+/// A sostenuto or soft pedal message: something the piano should do but can't yet. Counted and
+/// reported, then skipped.
 struct UnsupportedPedal {
-    int controller = 0; ///< MIDI controller number: 64 sustain, 66 sostenuto, 67 soft
+    int controller = 0; ///< MIDI controller number: 66 sostenuto, 67 soft
 };
 
 /// What one MIDI message means to the piano.
@@ -35,7 +35,8 @@ using MidiMeaning = std::variant<IgnoredMidi, engine_core::NoteEvent, Unsupporte
 
 /// Reads one complete MIDI message (status byte first). Every channel plays the piano. A note-on
 /// becomes `NoteOn` with velocity `v / 127` (as in the MIDI file reader); a note-on with
-/// velocity 0 and a note-off become `NoteOff`. Real-time safe and pure.
+/// velocity 0 and a note-off become `NoteOff`. Controller 64 is the sustain pedal, down at 64
+/// and above. Real-time safe and pure.
 [[nodiscard]] MidiMeaning readMidiMessage(std::span<const std::uint8_t> bytes) noexcept;
 
 } // namespace pianolab::live

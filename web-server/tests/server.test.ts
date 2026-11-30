@@ -446,14 +446,15 @@ describe('the web UI', () => {
 describe('the WebSocket', () => {
     it('tells a new client the current state', async () => {
         const { socket, events } = await connect();
-        await until(() => events.length >= 4);
+        await until(() => events.length >= 5);
         expect(events[0]).toEqual({ type: 'service', state: 'running' });
         expect(events[1]).toMatchObject({
             type: 'settings',
             values: { 'string.gain': expect.any(Number) },
         });
         expect(events[2]).toEqual({ type: 'keys', keys: [] });
-        expect(events[3]).toEqual({ type: 'problems', problems: [] });
+        expect(events[3]).toEqual({ type: 'pedal', down: false });
+        expect(events[4]).toEqual({ type: 'problems', problems: [] });
         // Then the recent log lines, so it hears about problems from before it connected.
         await until(() => events.some((e) => e.type === 'log'));
         expect(events.find((e) => e.type === 'log')).toEqual({
@@ -471,6 +472,8 @@ describe('the WebSocket', () => {
         const second = await connect();
         first.socket.send(JSON.stringify({ type: 'note.on', key: 60, velocity: 0.7 }));
         await until(() => second.events.some((e) => e.type === 'keys' && e.keys.includes(60)));
+        first.socket.send(JSON.stringify({ type: 'pedal', down: true }));
+        await until(() => second.events.some((e) => e.type === 'pedal' && e.down));
 
         first.socket.send(JSON.stringify({ type: 'settings.set', values: { 'string.gain': 0.4 } }));
         await until(() =>

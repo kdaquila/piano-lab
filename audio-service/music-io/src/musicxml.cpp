@@ -94,8 +94,9 @@ constexpr std::string_view hairpins =
 /// Warning: dynamics that aren't a plain level, such as sf, sfz and fp.
 constexpr std::string_view accentDynamics =
     "accent dynamics (sf, fp, ...) are not supported yet; ignored";
-/// Warning: pedal markings and pedal playback settings.
-constexpr std::string_view pedals = "pedals are not supported yet; ignored";
+/// Warning: sostenuto and soft pedal markings and playback settings.
+constexpr std::string_view otherPedals =
+    "the sostenuto and soft pedals are not supported yet; ignored";
 /// Warning: alterations that aren't whole semitones.
 constexpr std::string_view microtones =
     "microtones are not supported; rounded to the nearest semitone";
@@ -114,6 +115,18 @@ constexpr std::string_view badBackup =
 struct Change {
     double at = 0.0;
     double value = 0.0;
+};
+
+/// How long a pedal change (`<pedal type="change">`) keeps the pedal up before it goes down
+/// again, in seconds: long enough for the dampers to quiet the old harmony, as a pianist's quick
+/// lift and retake does.
+constexpr double pedalChangeSeconds = 0.1;
+
+/// A move of the sustain pedal at a time in quarter notes from the start, plus `laterSeconds`.
+struct PedalMove {
+    double at = 0.0;
+    bool down = false;
+    double laterSeconds = 0.0;
 };
 
 /// A note being collected, timed in quarter notes from the start of the score.
@@ -141,6 +154,7 @@ struct Tally {
 struct Score {
     std::vector<Change> tempos;
     std::vector<ScoreNote> notes; ///< every part's notes, velocities resolved
+    std::vector<PedalMove> pedal; ///< every part's sustain pedal moves (one piano, one pedal)
     std::map<std::string_view, Tally> unsupported;
 };
 
@@ -229,9 +243,29 @@ std::optional<double> metronomeTempo(const XmlElement& metronome) {
 struct SoundSet {
     bool tempo = false;
     bool dynamics = false;
+    bool pedal = false;
 };
 
-/// Applies a `<sound>` element at time `at`: tempo and dynamics, and reports jumps and pedals.
+/// Whether a yes-no-number pedal attribute puts the pedal down: `yes`, or a number from 50
+/// (percent pressed; half pedalling counts as down from halfway, as MIDI's 64 does). Nothing when
+/// it's neither.
+std::optional<bool> pedalDown(const juce::String& value) {
+    const juce::String text = value.trim();
+    if (text == "yes") {
+        return true;
+    }
+    if (text == "no") {
+        return false;
+    }
+    if (text.containsOnly("0123456789.") && text.containsAnyOf("0123456789")) {
+        constexpr double halfway = 50.0;
+        return text.getDoubleValue() >= halfway;
+    }
+    return std::nullopt;
+}
+
+/// Applies a `<sound>` element at time `at`: tempo, dynamics and the sustain pedal, and reports
+/// jumps and the other pedals.
 SoundSet readSound(const XmlElement& sound, double at, Part& part, Score& score) {
     SoundSet set;
     if (sound.hasAttribute("tempo")) {
@@ -251,19 +285,46 @@ SoundSet readSound(const XmlElement& sound, double at, Part& part, Score& score)
             report(score, part, repeats);
         }
     }
-    for (const char* pedal : {"damper-pedal", "soft-pedal", "sostenuto-pedal"}) {
+    if (sound.hasAttribute("damper-pedal")) {
+        if (const auto down = pedalDown(sound.getStringAttribute("damper-pedal"))) {
+            score.pedal.push_back({.at = at, .down = *down, .laterSeconds = 0.0});
+            set.pedal = true;
+        }
+    }
+    for (const char* pedal : {"soft-pedal", "sostenuto-pedal"}) {
         if (sound.hasAttribute(pedal) && sound.getStringAttribute(pedal) != "no") {
-            report(score, part, pedals);
+            report(score, part, otherPedals);
         }
     }
     return set;
 }
 
-/// Reads a `<direction>`: dynamics, tempo marks, and reports hairpins and pedals.
+/// The sustain pedal moves a `<pedal>` marking at time `at` stands for, added to `moves`.
+/// `start` and `resume` (a line starting with the pedal already down) put it down, `stop`
+/// lifts it, and `change` lifts it and puts it down `pedalChangeSeconds` later. `continue` and
+/// `discontinue` only shape the line. A sostenuto marking is reported.
+void readPedalMarking(const XmlElement& marking, double at, std::vector<PedalMove>& moves,
+                      const Part& part, Score& score) {
+    const juce::String& type = marking.getStringAttribute("type");
+    if (type == "start" || type == "resume") {
+        moves.push_back({.at = at, .down = true, .laterSeconds = 0.0});
+    } else if (type == "stop") {
+        moves.push_back({.at = at, .down = false, .laterSeconds = 0.0});
+    } else if (type == "change") {
+        moves.push_back({.at = at, .down = false, .laterSeconds = 0.0});
+        moves.push_back({.at = at, .down = true, .laterSeconds = pedalChangeSeconds});
+    } else if (type == "sostenuto") {
+        report(score, part, otherPedals);
+    }
+}
+
+/// Reads a `<direction>`: dynamics, tempo marks and the sustain pedal, and reports hairpins and
+/// the other pedals.
 void readDirection(const XmlElement& direction, Part& part, Score& score) {
     const double at = part.cursor + childNumber(direction, "offset").value_or(0.0) / part.divisions;
     std::optional<double> marking;
     std::optional<double> metronome;
+    std::vector<PedalMove> pedalMarks;
     for (const auto* type : direction.getChildIterator()) {
         if (!type->hasTagName("direction-type")) {
             continue;
@@ -283,10 +344,7 @@ void readDirection(const XmlElement& direction, Part& part, Score& score) {
                     report(score, part, hairpins);
                 }
             } else if (item->hasTagName("pedal")) {
-                const juce::String pedalType = item->getStringAttribute("type");
-                if (pedalType != "stop" && pedalType != "continue") {
-                    report(score, part, pedals);
-                }
+                readPedalMarking(*item, at, pedalMarks, part, score);
             } else if (item->hasTagName("metronome")) {
                 metronome = metronomeTempo(*item);
             }
@@ -303,6 +361,9 @@ void readDirection(const XmlElement& direction, Part& part, Score& score) {
     }
     if (!set.tempo && metronome) {
         score.tempos.push_back({.at = at, .value = *metronome});
+    }
+    if (!set.pedal) {
+        score.pedal.insert(score.pedal.end(), pedalMarks.begin(), pedalMarks.end());
     }
 }
 
@@ -639,6 +700,11 @@ std::expected<Reading, Error> readMusicXml(std::string_view xml) {
                                               defaultMidiVelocity / maxVelocity))}});
         reading.performance.events.push_back({.seconds = secondsAt(note.end, score.tempos),
                                               .event = engine_core::NoteOff{.note = note.pitch}});
+    }
+    for (const auto& move : score.pedal) {
+        reading.performance.events.push_back(
+            {.seconds = secondsAt(move.at, score.tempos) + move.laterSeconds,
+             .event = engine_core::SustainPedal{.down = move.down}});
     }
     if (score.notes.empty()) {
         reading.warnings.push_back({"the score has no notes"});

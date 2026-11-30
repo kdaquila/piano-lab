@@ -35,6 +35,7 @@ export class LiveHub {
     readonly #clients = new Set<Client>();
     #settings: SettingValues | undefined;
     #keys: number[] = [];
+    #pedal = false;
     #state: ServiceState = 'starting';
     #problems: Problem[] = [];
     #logLines: LogLine[] = [];
@@ -52,6 +53,7 @@ export class LiveHub {
             send(client, { type: 'settings', values: this.#settings });
         }
         send(client, { type: 'keys', keys: this.#keys });
+        send(client, { type: 'pedal', down: this.#pedal });
         send(client, { type: 'problems', problems: this.#problems });
         for (const line of this.#logLines) {
             send(client, line);
@@ -84,6 +86,10 @@ export class LiveHub {
             // A stopped audio service holds no keys; it reports them afresh once it's back.
             this.#keys = [];
             this.broadcast({ type: 'keys', keys: [] });
+        }
+        if (state === 'restarting' && this.#pedal) {
+            this.#pedal = false;
+            this.broadcast({ type: 'pedal', down: false });
         }
         if (state !== 'running') {
             // Its problems were its devices'; the next one reports its own as it opens them.
@@ -128,6 +134,10 @@ export class LiveHub {
             case 'keys':
                 this.#keys = event.params.keys;
                 this.broadcast({ type: 'keys', keys: event.params.keys });
+                return;
+            case 'pedal':
+                this.#pedal = event.params.down;
+                this.broadcast({ type: 'pedal', down: event.params.down });
                 return;
             case 'level':
                 this.broadcast({ type: 'level', peak: event.params.peak });

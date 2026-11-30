@@ -174,8 +174,18 @@ StringKey strike(StringKey key, float velocity) noexcept {
 }
 
 StringKey release(StringKey key) noexcept {
-    key.state.released = true;
-    key.state.decayChanged = key.state.decayChanged || key.coeffs.releaseChangesDecay;
+    if (!key.state.released) {
+        key.state.released = true;
+        key.state.decayChanged = key.state.decayChanged || key.coeffs.releaseChangesDecay;
+    }
+    return key;
+}
+
+StringKey lift(StringKey key) noexcept {
+    if (key.state.released) {
+        key.state.released = false;
+        key.state.decayChanged = key.state.decayChanged || key.coeffs.releaseChangesDecay;
+    }
     return key;
 }
 

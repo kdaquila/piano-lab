@@ -69,6 +69,7 @@ struct ServiceState {
 /// What the last events said, so the next ones only report changes.
 struct EventState {
     HeldKeys keys{};        ///< the keys held down, as last reported
+    bool sustain = false;   ///< whether the sustain pedal is down, as last reported
     bool levelSent = false; ///< whether the last `level` event was above silence
     /// When the load was last taken, in seconds on the clock `liveEvents` is given; none yet.
     std::optional<double> loadTakenAt;
@@ -79,7 +80,8 @@ struct EventState {
 inline constexpr double loadInterval = 1.0;
 
 /// The events for what the audio side published since the last call, `now` being the time in
-/// seconds on any steady clock: `keys` when the keys held down changed, `level` while anything
+/// seconds on any steady clock: `keys` when the keys held down changed, `pedal` when the sustain
+/// pedal did, `level` while anything
 /// sounds (plus one at 0 when it falls silent), and `load` every `loadInterval`. The first call
 /// starts the load's first interval.
 [[nodiscard]] std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links, double now);

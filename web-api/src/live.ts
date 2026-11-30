@@ -26,6 +26,12 @@ export const NoteOffCommand = Type.Object(
     { additionalProperties: false },
 );
 
+/** The sustain pedal put down or lifted (e.g. on screen). */
+export const PedalCommand = Type.Object(
+    { type: Type.Literal('pedal'), down: Type.Boolean() },
+    { additionalProperties: false },
+);
+
 /**
  * Change some settings, live. All or nothing: if piano-lab refuses any of them, nothing changes
  * and only this client gets an `error` event. Otherwise every client gets a `settings` event.
@@ -36,7 +42,12 @@ export const SetSettingsCommand = Type.Object(
 );
 
 /** Any command a client may send. */
-export const Command = Type.Union([NoteOnCommand, NoteOffCommand, SetSettingsCommand]);
+export const Command = Type.Union([
+    NoteOnCommand,
+    NoteOffCommand,
+    PedalCommand,
+    SetSettingsCommand,
+]);
 export type Command = Type.Static<typeof Command>;
 
 // --- Events: piano-lab to clients ----------------------------------------------------------------
@@ -46,6 +57,15 @@ export const KeysEvent = Type.Object({
     type: Type.Literal('keys'),
     /** MIDI note numbers, lowest first. */
     keys: Type.Array(Type.Integer()),
+});
+
+/**
+ * The sustain pedal went down or came up (from any source: a MIDI pedal or a client), or a client
+ * just connected. It's down while any of them holds it down.
+ */
+export const PedalEvent = Type.Object({
+    type: Type.Literal('pedal'),
+    down: Type.Boolean(),
 });
 
 /** The output level, about 30 times a second while anything sounds, then one 0. */
@@ -121,6 +141,7 @@ export const ErrorEvent = Type.Object({
 /** Any event piano-lab sends. */
 export const Event = Type.Union([
     KeysEvent,
+    PedalEvent,
     LevelEvent,
     LoadEvent,
     LogEvent,

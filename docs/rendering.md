@@ -20,11 +20,13 @@ WAV files are git-ignored; don't commit renders.
 
 ## What gets played
 Each file is turned into the engine's `Performance`: a list of key presses and releases with times in seconds. The conversion keeps what changes the sound, and drops the rest:
-- **Played:** notes, rests, chords, ties, multiple voices and staves, several parts (all on the one piano), tempo and dynamics.
+- **Played:** notes, rests, chords, ties, multiple voices and staves, several parts (all on the one piano), tempo, dynamics and the sustain pedal.
 - **Dropped silently:** visual-only notation (layout, beams, stems, slurs, fingering, lyrics).
-- **Dropped with a warning:** notation that changes the sound but isn't supported yet: repeats and jumps (played straight through), grace notes, fermatas, ornaments, articulations, arpeggios, glissandos, hairpins, accent dynamics (sf, fp) and pedals. One warning per kind, saying where it first appears.
+- **Dropped with a warning:** notation that changes the sound but isn't supported yet: repeats and jumps (played straight through), grace notes, fermatas, ornaments, articulations, arpeggios, glissandos, hairpins, accent dynamics (sf, fp) and the sostenuto and soft pedals. One warning per kind, saying where it first appears.
 
-**MIDI:** every channel plays the piano, and velocity maps to `velocity / 127`. Pedals are reported and skipped.
+**MIDI:** every channel plays the piano, and velocity maps to `velocity / 127`. Controller 64 on any channel is the sustain pedal, down at 64 and above; the sostenuto and soft pedals (66, 67) are reported and skipped.
+
+**MusicXML pedal:** `<pedal>` markings move the sustain pedal: `start` (and `resume`) put it down, `stop` lifts it, and `change` lifts it and puts it down again 0.1 s later, so the dampers clear the old harmony. `<sound damper-pedal="…">` (`yes`, `no`, or a percentage, down from 50) wins over a marking in the same direction, as `<sound>` does for tempo and dynamics.
 
 **MusicXML dynamics:** a note's own `dynamics` attribute wins; otherwise the latest `<sound dynamics="…">` or marking (`p`, `mf`, …) in that part. With no dynamics at all, notes play at mf. Tempo comes from `<sound tempo="…">` (quarter notes per minute) or a metronome mark, and is 120 by default.
 

@@ -257,6 +257,10 @@ struct StringKey {
 /// The key is released: the damper comes down (if the key has one) and the sound dies faster.
 [[nodiscard]] StringKey release(StringKey key) noexcept;
 
+/// The damper leaves the string without striking it (the sustain pedal goes down): a string still
+/// ringing goes back to decaying as if its key were held.
+[[nodiscard]] StringKey lift(StringKey key) noexcept;
+
 /// Adds the string's sound into `out` and returns its new state.
 [[nodiscard]] StringKey renderAdd(StringKey key, std::span<float> out) noexcept;
 

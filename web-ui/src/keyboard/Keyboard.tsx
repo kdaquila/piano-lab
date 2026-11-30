@@ -2,8 +2,11 @@
 // on its own, so chords work), pen or mouse. Sliding a finger across the keys plays each in turn.
 // The overview strip below shows all 88 keys and where the view is: tap or drag it to move.
 // Keys light up while held anywhere: here, on another client, or on a MIDI keyboard.
+// The pedal button puts the sustain pedal down with one tap and lifts it with the next: it's for
+// trying things out, so it doesn't need to be held like a real pedal. It shows the piano's pedal,
+// down from anywhere.
 
-import { Box, Button, Stack, Typography } from '@mui/material';
+import { Box, Button, Stack, ToggleButton, Typography } from '@mui/material';
 import {
     useCallback,
     useEffect,
@@ -116,7 +119,25 @@ function usePlaying(): {
     return { pressed, down, move, lift };
 }
 
-/** The keyboard, with its controls for moving the view. */
+/** The sustain pedal: a tap puts it down, the next lifts it. Lit while it's down anywhere. */
+function PedalButton(): ReactNode {
+    const pedal = usePiano((state) => state.pedal);
+    const sender = useSender();
+    return (
+        <ToggleButton
+            value="pedal"
+            size="large"
+            color="primary"
+            selected={pedal}
+            onChange={() => sender.send({ type: 'pedal', down: !pedal })}
+            sx={{ minHeight: 44, px: 2 }}
+        >
+            Pedal
+        </ToggleButton>
+    );
+}
+
+/** The keyboard, with its controls for moving the view and the sustain pedal. */
 export function Keyboard(): ReactNode {
     const heldKeys = usePiano((state) => state.heldKeys);
     const { pressed, down, move, lift } = usePlaying();
@@ -170,11 +191,14 @@ export function Keyboard(): ReactNode {
                 >
                     ◀
                 </Button>
-                <Typography variant="body2" color="text.secondary" aria-live="polite">
-                    {firstShown !== undefined && lastShown !== undefined
-                        ? `${keyName(firstShown)} – ${keyName(lastShown)}`
-                        : ''}
-                </Typography>
+                <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+                    <Typography variant="body2" color="text.secondary" aria-live="polite">
+                        {firstShown !== undefined && lastShown !== undefined
+                            ? `${keyName(firstShown)} – ${keyName(lastShown)}`
+                            : ''}
+                    </Typography>
+                    <PedalButton />
+                </Stack>
                 <Button
                     size="large"
                     variant="outlined"

@@ -34,9 +34,11 @@ inline constexpr int highestNote = lowestNote + static_cast<int>(keyCount) - 1;
     return static_cast<std::size_t>(note - lowestNote);
 }
 
-/// What a key model must provide: a copyable value plus four functions, found by argument-
+/// What a key model must provide: a copyable value plus five functions, found by argument-
 /// dependent lookup in the model's namespace. Each takes the current key and returns the new one
-/// (state in, state out); `renderAdd` also adds the key's sound into `out`.
+/// (state in, state out); `renderAdd` also adds the key's sound into `out`. `release` lets the
+/// damper fall on the string and `lift` takes it off again without striking (the sustain pedal
+/// going down); both are applied whether or not they change anything.
 ///
 /// Real-time rules: none of these may allocate, lock, block or do I/O, and all are noexcept.
 template <typename K>
@@ -44,6 +46,7 @@ concept KeyModel =
     std::copyable<K> && requires(const K& key, float velocity, std::span<float> out) {
         { strike(key, velocity) } noexcept -> std::same_as<K>;
         { release(key) } noexcept -> std::same_as<K>;
+        { lift(key) } noexcept -> std::same_as<K>;
         { renderAdd(key, out) } noexcept -> std::same_as<K>;
         { isSilent(key) } noexcept -> std::same_as<bool>;
     };
@@ -100,6 +103,11 @@ template <KeyModel K> struct Keyboard {
     std::size_t maxBlock = 1;
     /// What the keyboard has recovered from so far.
     Diagnostics diagnostics;
+    /// Which keys are down: pressed and not yet released. A key's damper falls only when it's up
+    /// and the sustain pedal is up too.
+    std::array<bool, keyCount> keysDown{};
+    /// Whether the sustain pedal is down, lifting every damper.
+    bool sustain = false;
 };
 
 /// Builds a keyboard for a validated render configuration, calling `makeKey(note)` once per key
@@ -108,7 +116,11 @@ template <KeyModel K> struct Keyboard {
 template <KeyModel K, std::invocable<int> F>
     requires std::same_as<std::invoke_result_t<F&, int>, K>
 [[nodiscard]] Keyboard<K> makeKeyboard(const Valid<RenderConfig>& render, F makeKey) {
-    Keyboard<K> keyboard{.keys = {}, .maxBlock = render->maxBlock, .diagnostics = {}};
+    Keyboard<K> keyboard{.keys = {},
+                         .maxBlock = render->maxBlock,
+                         .diagnostics = {},
+                         .keysDown = {},
+                         .sustain = false};
     for (std::size_t index = 0; index < keyCount; ++index) {
         keyboard.keys[index] = makeKey(lowestNote + static_cast<int>(index));
     }
@@ -118,8 +130,11 @@ template <KeyModel K, std::invocable<int> F>
 /// Replaces NaN and infinite samples with silence, recording each one. Returns how many it fixed.
 std::size_t replaceNonFinite(std::span<float> out, Diagnostics& diagnostics) noexcept;
 
-/// Applies one event immediately: strikes or releases the key. Notes off the keyboard are
-/// ignored and velocities outside 0-1 are clamped; both are recorded.
+/// Applies one event immediately: strikes a key, or lets its damper fall when it's released,
+/// unless the sustain pedal is down; or moves the pedal. Going down, it lifts the damper off every
+/// string, so one still ringing after its key came up rings on; coming up, it lets the dampers
+/// fall on every key that isn't down. Notes off the keyboard are ignored and velocities outside 0-1
+/// are clamped; both are recorded.
 template <KeyModel K> void apply(Keyboard<K>& keyboard, const NoteEvent& event) noexcept {
     if (const auto* on = std::get_if<NoteOn>(&event)) {
         const auto index = keyIndex(on->note);
@@ -132,6 +147,7 @@ template <KeyModel K> void apply(Keyboard<K>& keyboard, const NoteEvent& event) 
             record(keyboard.diagnostics, "velocity outside 0-1 (or NaN); clamped");
             velocity = velocity > 1.0F ? 1.0F : 0.0F;
         }
+        keyboard.keysDown[*index] = true;
         keyboard.keys[*index] = strike(keyboard.keys[*index], velocity);
     } else if (const auto* off = std::get_if<NoteOff>(&event)) {
         const auto index = keyIndex(off->note);
@@ -139,7 +155,21 @@ template <KeyModel K> void apply(Keyboard<K>& keyboard, const NoteEvent& event) 
             record(keyboard.diagnostics, "note outside A0-C8; ignored");
             return;
         }
-        keyboard.keys[*index] = release(keyboard.keys[*index]);
+        keyboard.keysDown[*index] = false;
+        if (!keyboard.sustain) {
+            keyboard.keys[*index] = release(keyboard.keys[*index]);
+        }
+    } else if (const auto* pedal = std::get_if<SustainPedal>(&event)) {
+        if (pedal->down == keyboard.sustain) {
+            return;
+        }
+        keyboard.sustain = pedal->down;
+        for (std::size_t index = 0; index < keyCount; ++index) {
+            if (!keyboard.keysDown[index]) {
+                keyboard.keys[index] =
+                    pedal->down ? lift(keyboard.keys[index]) : release(keyboard.keys[index]);
+            }
+        }
     }
 }
 

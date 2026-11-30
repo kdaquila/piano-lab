@@ -63,11 +63,31 @@ bool isHeld(const HeldKeys& held, std::size_t index) noexcept {
     return (held.at(index / 64) >> (index % 64) & 1U) != 0;
 }
 
+/// Records a sustain pedal move from `input`, and returns whether the engine should play it: only
+/// when it changes the pedal, which is down while any input holds it down. Moves from inputs past
+/// `AudioState::sustainBy` always play.
+bool holdPedal(AudioState& state, std::size_t input, bool down) noexcept {
+    if (input >= state.sustainBy.size()) {
+        state.sustain = down;
+        return true;
+    }
+    state.sustainBy.at(input) = down;
+    const bool anyDown = std::ranges::any_of(state.sustainBy, [](bool held) { return held; });
+    if (anyDown == state.sustain) {
+        return false;
+    }
+    state.sustain = anyDown;
+    return true;
+}
+
 /// Records `event` in the keys held down, by its input and in all, and returns whether the engine
 /// should play it. A note-off is dropped while another input still holds its key, so a key held on
-/// two inputs sounds until both let go. Notes off the keyboard, and events from inputs past
-/// `AudioState::heldBy`, always play.
+/// two inputs sounds until both let go; the sustain pedal likewise (see `holdPedal`). Notes off
+/// the keyboard, and events from inputs past `AudioState::heldBy`, always play.
 bool holdKeys(AudioState& state, const LiveEvent& event) noexcept {
+    if (const auto* pedal = std::get_if<engine_core::SustainPedal>(&event.event)) {
+        return holdPedal(state, event.input, pedal->down);
+    }
     const bool tracked = event.input < state.heldBy.size();
     if (tracked) {
         updateHeld(state.heldBy.at(event.input), event.event);
@@ -104,6 +124,7 @@ void collectEvents(AudioState& state, AudioLinks& links) noexcept {
     const auto arrived = std::span(state.arrived).first(count);
     sortByArrival(arrived);
     const HeldKeys before = state.held;
+    const bool sustainBefore = state.sustain;
     std::size_t played = 0;
     for (const auto& event : arrived) {
         if (holdKeys(state, event)) {
@@ -115,6 +136,9 @@ void collectEvents(AudioState& state, AudioLinks& links) noexcept {
         for (std::size_t word = 0; word < state.held.size(); ++word) {
             links.heldKeys.at(word).store(state.held.at(word), std::memory_order_relaxed);
         }
+    }
+    if (state.sustain != sustainBefore) {
+        links.sustain.store(state.sustain, std::memory_order_relaxed);
     }
 }
 
@@ -181,7 +205,7 @@ void receiveMidi(AudioLinks& links, std::size_t input, HeldKeys& held,
         updateHeld(held, *event);
         receiveNote(links, input, *event, arrivedSeconds);
     } else if (std::holds_alternative<UnsupportedPedal>(meaning)) {
-        links.pedalMessages.fetch_add(1, std::memory_order_relaxed);
+        links.otherPedalMessages.fetch_add(1, std::memory_order_relaxed);
     }
 }
 
@@ -195,6 +219,7 @@ void releaseKeys(AudioLinks& links, std::size_t input, HeldKeys& held,
                 arrivedSeconds);
         }
     }
+    receiveNote(links, input, engine_core::SustainPedal{.down = false}, arrivedSeconds);
     held = {};
 }
 
@@ -206,6 +231,10 @@ AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config)
                       .publishedProblems = 0,
                       .held = {},
                       .heldBy = {}};
+}
+
+bool sustainDown(const AudioLinks& links) noexcept {
+    return links.sustain.load(std::memory_order_relaxed);
 }
 
 HeldKeys heldKeys(const AudioLinks& links) noexcept {

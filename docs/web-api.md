@@ -169,6 +169,7 @@ Connect to `ws://localhost:4440/api/v0/live`. There are no requests and replies:
 |---|---|---|
 | `note.on` | `key` (MIDI note number, 0–127; the piano's keys are 21–108), `velocity` (0–1) | A key pressed, e.g. on screen |
 | `note.off` | `key` | A key released |
+| `pedal` | `down` (true or false) | The sustain pedal put down or lifted, e.g. on screen. It's down while any source holds it down: a MIDI pedal, or the clients (which share one pedal between them) |
 | `settings.set` | `values` (settings by name, as for `POST /api/v0/settings`; `server.*` from this computer only) | Change settings live |
 
 ```json
@@ -183,6 +184,7 @@ On one connection, commands are carried out in the order they're sent. If the au
 | `settings` | `values` (every setting) | On connecting, and after any change, from any client |
 | `devices` | `devices` (as `GET /api/v0/devices` answers) | When MIDI inputs are plugged in or out. Not sent on connecting: read `GET /api/v0/devices` then |
 | `keys` | `keys` (MIDI note numbers held down, lowest first) | On connecting, and whenever they change, from any source: a MIDI keyboard or a client |
+| `pedal` | `down` (true or false): whether the sustain pedal is down | On connecting, and whenever it changes, from any source: a MIDI pedal or a client |
 | `level` | `peak` (the loudest sample since the last one, 0 to 1; more when clipping) | About 30 times a second while anything sounds, then one `0` |
 | `load` | `peak` and `average`: how much of the audio blocks' time the piano took to render over the last second, for the busiest block and over them all (1 is all of it; more means late blocks, heard as glitches) | Once a second while an audio output is open |
 | `problems` | `problems`: the lasting problems true now, each with `level` (`warning` or `error`) and `message`, the most serious first; empty when all's well | On connecting, and whenever one begins or ends. A lasting problem is one that stays true until something changes, e.g. no MIDI input plugged in, or an audio output that wouldn't open |

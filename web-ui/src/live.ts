@@ -201,6 +201,9 @@ export class Live {
             case 'keys':
                 store.setHeldKeys(value.keys);
                 return;
+            case 'pedal':
+                store.setPedal(value.down);
+                return;
             case 'level':
                 store.setLevel(value.peak);
                 return;

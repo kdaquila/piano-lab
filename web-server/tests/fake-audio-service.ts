@@ -90,6 +90,8 @@ lines.on('line', (line) => {
             return event('keys', { keys: [params['key']] });
         case 'note.off':
             return event('keys', { keys: [] });
+        case 'pedal':
+            return event('pedal', { down: params['down'] });
         default:
             return fail(-32601, `unknown method '${method}'`);
     }

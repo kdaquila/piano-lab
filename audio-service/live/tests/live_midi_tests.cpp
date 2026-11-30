@@ -50,8 +50,23 @@ TEST_CASE("every MIDI channel plays the piano") {
     }
 }
 
-TEST_CASE("pedal messages are recognised but not played") {
-    for (const std::uint8_t controller : std::array<std::uint8_t, 3>{64, 66, 67}) {
+TEST_CASE("controller 64 is the sustain pedal, down at 64 and above, on any channel") {
+    const auto pedal = [](std::uint8_t status, std::uint8_t value) {
+        const std::array<std::uint8_t, 3> bytes{status, 64, value};
+        const auto meaning = live::readMidiMessage(bytes);
+        REQUIRE(std::holds_alternative<ec::NoteEvent>(meaning));
+        const auto& event = std::get<ec::NoteEvent>(meaning);
+        REQUIRE(std::holds_alternative<ec::SustainPedal>(event));
+        return std::get<ec::SustainPedal>(event).down;
+    };
+    CHECK(pedal(0xB0, 127));
+    CHECK(pedal(0xB5, 64));
+    CHECK_FALSE(pedal(0xB0, 63));
+    CHECK_FALSE(pedal(0xBF, 0));
+}
+
+TEST_CASE("the sostenuto and soft pedals are recognised but not played") {
+    for (const std::uint8_t controller : std::array<std::uint8_t, 2>{66, 67}) {
         const std::array<std::uint8_t, 3> bytes{0xB3, controller, 127};
         const auto meaning = live::readMidiMessage(bytes);
         REQUIRE(std::holds_alternative<live::UnsupportedPedal>(meaning));

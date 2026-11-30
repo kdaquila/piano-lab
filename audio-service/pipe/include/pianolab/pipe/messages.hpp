@@ -56,6 +56,11 @@ struct NoteOff {
     int key = 0; ///< MIDI note number
 };
 
+/// `pedal`: the sustain pedal put down or lifted on screen.
+struct SustainPedal {
+    bool down = false;
+};
+
 /// `settings.init`: the settings to start with, sent once after `ready`. Only then are the devices
 /// opened; until then, other commands are refused. Settings not named keep their built-in value;
 /// the whole set is rejected if any value is unknown or out of range.
@@ -86,7 +91,7 @@ struct StopRecording {};
 struct GetStatus {};
 
 /// A command the web server sends.
-using Command = std::variant<NoteOn, NoteOff, InitSettings, SetSettings, ListDevices,
+using Command = std::variant<NoteOn, NoteOff, SustainPedal, InitSettings, SetSettings, ListDevices,
                              StartRecording, StopRecording, GetStatus>;
 
 /// A command read from the pipe. With an `id`, the web server waits for a reply carrying the same
@@ -241,6 +246,11 @@ struct ActiveKeys {
     std::vector<int> keys; ///< MIDI note numbers, lowest first
 };
 
+/// Event: the sustain pedal went down or came up, from any source: a MIDI pedal or the screen.
+struct PedalState {
+    bool down = false;
+};
+
 /// Event: the output level, a few dozen times a second while anything sounds.
 struct Level {
     double peak = 0.0; ///< the loudest sample since the last one, 0 to 1 (more when clipping)
@@ -268,8 +278,8 @@ struct Problems {
 };
 
 /// Something the audio service tells the web server without being asked.
-using Event =
-    std::variant<Ready, LogLine, ActiveKeys, Level, Load, SettingsChanged, Devices, Problems>;
+using Event = std::variant<Ready, LogLine, ActiveKeys, PedalState, Level, Load, SettingsChanged,
+                           Devices, Problems>;
 
 /// The line for `event`: a JSON-RPC notification whose method is the event's name ("ready",
 /// "log", "keys", "level", "load", "settings", "devices" or "problems").

@@ -45,6 +45,9 @@ TEST_CASE("note commands read as notifications, with their parameters") {
     const auto off = read(R"({"jsonrpc":"2.0","method":"note.off","params":{"key":60}})");
     REQUIRE(std::holds_alternative<pipe::NoteOff>(off.command));
     CHECK(std::get<pipe::NoteOff>(off.command).key == 60);
+    const auto pedal = read(R"({"jsonrpc":"2.0","method":"pedal","params":{"down":true}})");
+    REQUIRE(std::holds_alternative<pipe::SustainPedal>(pedal.command));
+    CHECK(std::get<pipe::SustainPedal>(pedal.command).down);
 }
 
 TEST_CASE("requests keep their id, and methods without parameters need none") {
@@ -246,6 +249,8 @@ TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
           R"("params":{"level":"warning","message":"gone","problem":true}})");
     CHECK(pipe::eventLine(pipe::ActiveKeys{.keys = {60, 64, 67}}) ==
           R"({"jsonrpc":"2.0","method":"keys","params":{"keys":[60,64,67]}})");
+    CHECK(pipe::eventLine(pipe::PedalState{.down = true}) ==
+          R"({"jsonrpc":"2.0","method":"pedal","params":{"down":true}})");
     CHECK(pipe::eventLine(pipe::Level{.peak = 0.25}) ==
           R"({"jsonrpc":"2.0","method":"level","params":{"peak":0.25}})");
     CHECK(pipe::eventLine(pipe::Load{.peak = 0.5, .average = 0.25}) ==

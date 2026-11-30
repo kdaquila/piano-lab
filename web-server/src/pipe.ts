@@ -71,7 +71,7 @@ const resultCheckers = Object.fromEntries(
 
 // --- Notifications (no reply) ------------------------------------------------------------------
 
-/** Every method sent without waiting for a reply: on-screen keys. */
+/** Every method sent without waiting for a reply: on-screen keys and pedal. */
 export const notifications = {
     /** A key pressed on screen. */
     'note.on': Type.Object({
@@ -85,6 +85,8 @@ export const notifications = {
         /** MIDI note number. */
         key: Type.Integer(),
     }),
+    /** The sustain pedal put down or lifted on screen. */
+    pedal: Type.Object({ down: Type.Boolean() }),
 } as const;
 
 /** A method sent without waiting for a reply. */
@@ -109,6 +111,8 @@ export const events = {
     }),
     /** The keys held down changed: MIDI note numbers, lowest first. */
     keys: Type.Object({ keys: Type.Array(Type.Integer()) }),
+    /** The sustain pedal went down or came up, from any source. */
+    pedal: Type.Object({ down: Type.Boolean() }),
     /** The output level: the loudest sample since the last one, 0 to 1 (more when clipping). */
     level: Type.Object({ peak: Type.Number() }),
     /** The load over the last second, once a second while a device is open. */

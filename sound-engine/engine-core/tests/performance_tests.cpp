@@ -133,3 +133,34 @@ TEST_CASE("a repeated note with a zero-length note in between keeps every releas
     CHECK(std::holds_alternative<ec::NoteOn>(events[3].event));
     CHECK(std::holds_alternative<ec::NoteOff>(events[4].event));
 }
+
+TEST_CASE("at the same instant the pedal moves after the releases and before the presses") {
+    // C4 ends at 1 s as E4 starts there with the pedal going down: the pedal catches E4, not C4.
+    constexpr int e4 = 64;
+    const ec::PerformanceEvent pedalDown{.seconds = 1.0, .event = ec::SustainPedal{.down = true}};
+    const ec::Performance performance{
+        {press(0.0, middleC, 0.5F), press(1.0, e4, 0.5F), pedalDown, lift(1.0, middleC)}};
+
+    const auto validated = ec::validate(performance);
+
+    const auto& events = validated.config->events;
+    REQUIRE(events.size() == 4);
+    CHECK(std::holds_alternative<ec::NoteOff>(events[1].event));
+    CHECK(std::holds_alternative<ec::SustainPedal>(events[2].event));
+    CHECK(std::holds_alternative<ec::NoteOn>(events[3].event));
+    CHECK(validated.errors.empty());
+}
+
+TEST_CASE("pedal events keep their order, and one with an impossible time is dropped") {
+    const ec::Performance performance{{{.seconds = 2.0, .event = ec::SustainPedal{.down = false}},
+                                       {.seconds = 2.0, .event = ec::SustainPedal{.down = true}},
+                                       {.seconds = -1.0, .event = ec::SustainPedal{.down = true}}}};
+
+    const auto validated = ec::validate(performance);
+
+    const auto& events = validated.config->events;
+    REQUIRE(events.size() == 2);
+    CHECK_FALSE(std::get<ec::SustainPedal>(events[0].event).down);
+    CHECK(std::get<ec::SustainPedal>(events[1].event).down);
+    CHECK(validated.errors.size() == 1);
+}

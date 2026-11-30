@@ -24,6 +24,10 @@ using PianoKey = std::variant<StringKey>;
 /// Releases the model `key` holds (the damper comes down) and returns the released key.
 [[nodiscard]] PianoKey release(const PianoKey& key) noexcept;
 
+/// Lifts the damper of the model `key` holds off its string, without striking it (the sustain
+/// pedal goes down), and returns the key.
+[[nodiscard]] PianoKey lift(const PianoKey& key) noexcept;
+
 /// Adds the sound of the model `key` holds into `out` and returns the key's new state.
 /// Real-time safe: never allocates or throws.
 [[nodiscard]] PianoKey renderAdd(const PianoKey& key, std::span<float> out) noexcept;

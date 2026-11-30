@@ -10,7 +10,7 @@ import pytest
 
 from pianolab_analysis.measure import level
 
-from .piano import Note, available, play
+from .piano import Note, Pedal, available, play
 
 pytestmark = pytest.mark.skipif(
     not available(), reason="plays piano-lab: run through `npm run test:analysis`"
@@ -259,3 +259,24 @@ def test_a_re_strike_brightens_a_ringing_note_again(tmp_path: Path) -> None:
     later = {round(p.hz / equal_temperament(45)): p.db for p in again.partials}
     # The fifth partial starts each strike the same, measured from just after each onset.
     assert later[5] - later[1] == pytest.approx(by_number[5] - by_number[1], abs=1.0)
+
+
+@pytest.mark.parametrize("as_midi", [False, True], ids=["musicxml", "midi"])
+def test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up(
+    as_midi: bool, tmp_path: Path
+) -> None:
+    """A4 held for half a second with the pedal down from the start: it rings on at its held
+    pace past its release, and the damper stops it once the pedal comes up at 2 s. As a MusicXML
+    score's pedal markings and as a MIDI file's controller 64."""
+    played = play(
+        [Note(A4, start=0.0, beats=0.5)],
+        tmp_path,
+        "[string]\nreleaseT60 = 0.4\n" + NO_PARTIAL_LOSS,
+        pedal=[Pedal(0.0, down=True), Pedal(2.0, down=False)],
+        as_midi=as_midi,
+    )
+    (note,) = played.report.notes
+    held, released = note.decay
+    assert held.t60 == pytest.approx(decay_t60(A4), rel=0.05)
+    assert released.start == pytest.approx(2.0, abs=0.06)
+    assert released.t60 == pytest.approx(0.4, rel=0.05)

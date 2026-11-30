@@ -150,6 +150,7 @@ const std::map<std::string, ParamsReader, std::less<>>& methods() {
     static const std::map<std::string, ParamsReader, std::less<>> table{
         {"note.on", paramsAs<NoteOn>()},
         {"note.off", paramsAs<NoteOff>()},
+        {"pedal", paramsAs<SustainPedal>()},
         {"settings.init",
          [](const std::optional<glz::raw_json>& params,
             std::optional<std::int64_t> id) -> std::expected<Command, RpcError> {
@@ -187,6 +188,7 @@ struct EventName {
     std::string_view operator()(const Ready& /*event*/) const { return "ready"; }
     std::string_view operator()(const LogLine& /*event*/) const { return "log"; }
     std::string_view operator()(const ActiveKeys& /*event*/) const { return "keys"; }
+    std::string_view operator()(const PedalState& /*event*/) const { return "pedal"; }
     std::string_view operator()(const Level& /*event*/) const { return "level"; }
     std::string_view operator()(const Load& /*event*/) const { return "load"; }
     std::string_view operator()(const SettingsChanged& /*event*/) const { return "settings"; }

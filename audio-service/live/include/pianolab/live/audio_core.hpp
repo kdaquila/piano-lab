@@ -67,8 +67,8 @@ struct AudioLinks {
     std::atomic<std::uint64_t> droppedRecordingSamples{0};
     /// Live events that didn't fit in their input's queue.
     std::atomic<std::uint64_t> droppedEvents{0};
-    /// Pedal messages received, which the piano can't play yet.
-    std::atomic<std::uint64_t> pedalMessages{0};
+    /// Sostenuto and soft pedal messages received, which the piano can't play yet.
+    std::atomic<std::uint64_t> otherPedalMessages{0};
     /// Keyboards built from new settings, at the device's sample rate. Producer: the main
     /// thread; consumer: audio, which gives its keys the new settings (`adoptSettings`).
     rt::SpscQueue<models::PianoKeyboard> keyboards{keyboardQueueCapacity};
@@ -81,6 +81,9 @@ struct AudioLinks {
     /// change; read by the main thread. The two words are separate atomics, so a reader may
     /// briefly see one word newer than the other; the next read is right.
     std::array<std::atomic<std::uint64_t>, 2> heldKeys{};
+    /// Whether the sustain pedal is down, as of the last block. Written by audio when it changes;
+    /// read by the main thread.
+    std::atomic<bool> sustain{false};
     /// The loudest output sample since the main thread last took it (`takePeak`), as an
     /// absolute value. Raised by audio every block.
     std::atomic<float> peak{0.0F};
@@ -113,6 +116,9 @@ struct Load {
 /// The keys held down as the audio thread last published them (see `AudioLinks::heldKeys`).
 [[nodiscard]] HeldKeys heldKeys(const AudioLinks& links) noexcept;
 
+/// Whether the sustain pedal is down, as the audio thread last published it.
+[[nodiscard]] bool sustainDown(const AudioLinks& links) noexcept;
+
 /// The loudest output sample since the last call, resetting it to 0. On the main thread.
 [[nodiscard]] float takePeak(AudioLinks& links) noexcept;
 
@@ -120,8 +126,9 @@ struct Load {
 [[nodiscard]] std::unique_ptr<AudioLinks> makeAudioLinks(std::size_t inputCount);
 
 /// On input `input`'s thread: reads one raw MIDI message and passes any note on to the audio
-/// thread, stamped with `arrivedSeconds`. Pedals are counted; a full queue drops the note and
-/// counts it. Never blocks or allocates. Inputs past the end of `links.inputs` are ignored.
+/// thread, stamped with `arrivedSeconds`, the sustain pedal too. The sostenuto and soft pedals
+/// are counted; a full queue drops the event and counts it. Never blocks or allocates. Inputs past
+/// the end of `links.inputs` are ignored.
 void receiveMidi(AudioLinks& links, std::size_t input, std::span<const std::uint8_t> bytes,
                  double arrivedSeconds) noexcept;
 
@@ -130,8 +137,9 @@ void receiveMidi(AudioLinks& links, std::size_t input, std::span<const std::uint
 void receiveMidi(AudioLinks& links, std::size_t input, HeldKeys& held,
                  std::span<const std::uint8_t> bytes, double arrivedSeconds) noexcept;
 
-/// Lets go of every key in `held` through input `input`, stamped `arrivedSeconds`, and clears
-/// `held`: for an input that has gone (e.g. a keyboard unplugged with keys down). Call on the
+/// Lets go of every key in `held` and of the sustain pedal through input `input`, stamped
+/// `arrivedSeconds`, and clears `held`: for an input that has gone (e.g. a keyboard unplugged
+/// with keys or the pedal down). Call on the
 /// input's producer thread, or once its producer has stopped. Never blocks or allocates.
 void releaseKeys(AudioLinks& links, std::size_t input, HeldKeys& held,
                  double arrivedSeconds) noexcept;
@@ -157,6 +165,10 @@ struct AudioState {
     /// The keys each input holds down (MIDI inputs, then the screen): a key is let go only once
     /// no input holds it.
     std::array<HeldKeys, maxMidiInputs + 1> heldBy{};
+    /// Whether the sustain pedal is down on any input, as the engine last heard.
+    bool sustain = false;
+    /// Whether each input holds the sustain pedal down: it comes up only once none does.
+    std::array<bool, maxMidiInputs + 1> sustainBy{};
 };
 
 /// The audio thread's state for a piano built from `config`. Setup code: allocates.
@@ -167,7 +179,7 @@ struct AudioState {
 ///      notes carry on with the new settings;
 ///   2. takes every note waiting in the input queues and applies them at the start of the block,
 ///      in the order they arrived (up to `maxEventsPerBlock`; any more wait for the next block),
-///      publishing the keys held down when that changes;
+///      publishing the keys held down and the sustain pedal when they change;
 ///   3. renders the piano, in pieces of at most the keyboard's `maxBlock`;
 ///   4. raises the published peak to the block's loudest sample;
 ///   5. while recording, copies the block to the recorder (counting what doesn't fit);
