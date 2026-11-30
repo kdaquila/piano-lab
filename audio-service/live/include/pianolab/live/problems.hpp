@@ -40,7 +40,8 @@ struct ProblemBoard {
 /// What changed when a part reported its problems.
 struct ProblemNews {
     std::vector<Problem> begun; ///< the part's problems that weren't true before, to log
-    /// Every problem now (see `allProblems`), when that changed; empty when it didn't.
+    /// Every problem now (see `allProblems`), when that changed (an empty list: all's well now);
+    /// no value when it didn't change.
     std::optional<std::vector<Problem>> all;
 };
 
