@@ -70,11 +70,19 @@ struct ServiceState {
 struct EventState {
     HeldKeys keys{};        ///< the keys held down, as last reported
     bool levelSent = false; ///< whether the last `level` event was above silence
+    /// When the load was last taken, in seconds on the clock `liveEvents` is given; none yet.
+    std::optional<double> loadTakenAt;
+    pipe::Load load; ///< the load as last reported, for `status`
 };
 
-/// The events for what the audio side published since the last call: `keys` when the keys held
-/// down changed, and `level` while anything sounds (plus one at 0 when it falls silent).
-[[nodiscard]] std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links);
+/// How often the load is reported, in seconds.
+inline constexpr double loadInterval = 1.0;
+
+/// The events for what the audio side published since the last call, `now` being the time in
+/// seconds on any steady clock: `keys` when the keys held down changed, `level` while anything
+/// sounds (plus one at 0 when it falls silent), and `load` every `loadInterval`. The first call
+/// starts the load's first interval.
+[[nodiscard]] std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links, double now);
 
 /// The MIDI note numbers of the keys in `keys`, lowest first.
 [[nodiscard]] std::vector<int> heldNotes(const HeldKeys& keys);

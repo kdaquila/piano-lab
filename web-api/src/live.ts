@@ -55,6 +55,15 @@ export const LevelEvent = Type.Object({
     peak: Type.Number(),
 });
 
+/** How much of the audio blocks' time the piano took to render, once a second while audio runs. */
+export const LoadEvent = Type.Object({
+    type: Type.Literal('load'),
+    /** The busiest block's share of its time over the last second: 1 is all of it. */
+    peak: Type.Number(),
+    /** The share over all the blocks in the last second. */
+    average: Type.Number(),
+});
+
 /**
  * A line from piano-lab's log (from `info` up). A client that connects is sent the recent lines
  * first, so it hears about problems from before it connected (e.g. a device that didn't open).
@@ -113,6 +122,7 @@ export const ErrorEvent = Type.Object({
 export const Event = Type.Union([
     KeysEvent,
     LevelEvent,
+    LoadEvent,
     LogEvent,
     SettingsEvent,
     DevicesEvent,

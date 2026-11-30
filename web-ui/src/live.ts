@@ -204,6 +204,9 @@ export class Live {
             case 'level':
                 store.setLevel(value.peak);
                 return;
+            case 'load':
+                store.setLoad({ peak: value.peak, average: value.average });
+                return;
             case 'log':
                 if (value.level !== 'debug') {
                     store.addPianoLabLog({

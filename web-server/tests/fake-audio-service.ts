@@ -26,6 +26,7 @@ const status = {
     midiInputs: [],
     recording: false,
     lateBlocks: 0,
+    load: { peak: 0, average: 0 },
 };
 let settings: Record<string, unknown> = { 'string.gain': 0.25, 'tuning.a4Hz': 440 };
 let started = false;

@@ -82,12 +82,28 @@ struct AudioLinks {
     /// Blocks that took the audio thread longer to render than they last (`timeBlock`): each
     /// one is almost certainly an audible glitch. Raised by audio; read by anyone.
     std::atomic<std::uint64_t> lateBlocks{0};
+    /// The highest load of any block since the main thread last took it (`takeLoad`): the time
+    /// the block took to render over the time it lasts. Raised by audio every block.
+    std::atomic<double> loadPeak{0.0};
+    /// The time the audio thread spent rendering, and the time those blocks last, in nanoseconds,
+    /// since the main thread last took them (`takeLoad`). Added to by audio every block.
+    std::atomic<std::uint64_t> busyNanoseconds{0};
+    std::atomic<std::uint64_t> blockNanoseconds{0};
 };
 
 /// On the audio thread, after a block of `samples` samples at `sampleRate` hertz that took
 /// `seconds` to render: counts it in `AudioLinks::lateBlocks` when that's longer than the block
-/// lasts. Never blocks or allocates.
+/// lasts, and adds it to the load (`takeLoad`). Never blocks or allocates.
 void timeBlock(AudioLinks& links, std::size_t samples, double sampleRate, double seconds) noexcept;
+
+/// How much of the audio blocks' time rendering took: 1 is all of it, and more is late.
+struct Load {
+    double peak = 0.0;    ///< the busiest block's share
+    double average = 0.0; ///< the share over all the blocks
+};
+
+/// The load since the last call, resetting it. On the main thread. Both are 0 when no blocks ran.
+[[nodiscard]] Load takeLoad(AudioLinks& links) noexcept;
 
 /// The keys held down as the audio thread last published them (see `AudioLinks::heldKeys`).
 [[nodiscard]] HeldKeys heldKeys(const AudioLinks& links) noexcept;

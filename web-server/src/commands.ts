@@ -71,6 +71,7 @@ export function describeStatus(status: Status): string {
                 : `audio: ${audio.audioOutput} (${audio.audioType}), ${audio.sampleRate} Hz, ${audio.bufferSize}-sample blocks`,
             `MIDI: ${audio.midiInputs.length === 0 ? 'no inputs open' : audio.midiInputs.join(', ')}`,
             `recording: ${audio.recording ? 'yes' : 'no'}`,
+            `load: ${Math.round(audio.load.peak * 100)}% at its busiest, ${Math.round(audio.load.average * 100)}% on average, over the last second`,
             `glitches: ${audio.lateBlocks} late block${audio.lateBlocks === 1 ? '' : 's'}${audio.driverXruns === undefined ? '' : `, ${audio.driverXruns} counted by the driver`}`,
         );
     }

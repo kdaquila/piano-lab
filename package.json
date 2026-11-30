@@ -40,6 +40,7 @@
         "analyze": "node scripts/analyze.ts",
         "acceptance": "node scripts/web/acceptance.ts",
         "fuzz": "node scripts/audio/fuzz.ts",
+        "benchmark": "node scripts/audio/benchmark.ts",
         "audit": "node scripts/audit.ts"
     },
     "devDependencies": {

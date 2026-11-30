@@ -7,6 +7,7 @@ add_subdirectory(engine-core)
 add_subdirectory(rt)
 add_subdirectory(models)
 add_subdirectory(calibration)
+add_subdirectory(benchmark)
 
 # Each engine target and the only targets it may link (target=allowed,allowed). Header-only
 # third-party code with only standard includes (rigtorp/SPSCQueue in rt) is included, not linked,
@@ -19,4 +20,5 @@ pianolab_engine_rules(
         "pianolab_rt="
         "pianolab_models=pianolab::engine_core"
         "pianolab_calibration=pianolab::engine_core,pianolab::models"
+        "pianolab_voice_benchmark=pianolab::models"
 )

@@ -3,6 +3,7 @@
 // with no nested trees, so each component picks out exactly what it shows.
 
 import type {
+    AudioLoad,
     ClientInfo,
     Devices,
     LogLevel,
@@ -72,6 +73,11 @@ export interface PianoState {
     heldKeys: Record<number, true>;
     /** The output level: the loudest recent sample, 0 to 1 (more when clipping). */
     level: number;
+    /**
+     * How much of the audio blocks' time the piano took to render over the last second, while
+     * the audio service runs; undefined until it says.
+     */
+    load: AudioLoad | undefined;
     /** piano-lab's lasting problems true now, the most serious first; empty until it says. */
     problems: Problem[];
     /** The log lines, oldest first, by id. */
@@ -104,6 +110,7 @@ export interface PianoActions {
     setDevices(devices: Devices): void;
     setHeldKeys(keys: readonly number[]): void;
     setLevel(peak: number): void;
+    setLoad(load: AudioLoad): void;
     setProblems(problems: readonly Problem[]): void;
     /** A one-off line from this page. */
     addLog(level: LogEntry['level'], message: string, at?: number): void;
@@ -129,6 +136,7 @@ export const initialState: PianoState = {
     devices: undefined,
     heldKeys: {},
     level: 0,
+    load: undefined,
     problems: [],
     logIds: [],
     logById: {},
@@ -188,16 +196,26 @@ export function createPianoStore() {
             set(
                 connection === 'open'
                     ? { connection }
-                    : { connection, heldKeys: {}, level: 0, service: undefined, problems: [] },
+                    : {
+                          connection,
+                          heldKeys: {},
+                          level: 0,
+                          load: undefined,
+                          service: undefined,
+                          problems: [],
+                      },
             ),
         setClient: (client) => set({ client }),
-        setService: (service) => set({ service }),
+        // The load is only known while the audio service runs; it says again once a second.
+        setService: (service) =>
+            set(service === 'running' ? { service } : { service, load: undefined }),
         setSettings: (values) => set({ settings: { ...values } }),
         setSchema: (infos) => set({ schema: Object.fromEntries(infos.map((i) => [i.name, i])) }),
         setDevices: (devices) => set({ devices }),
         setHeldKeys: (keys) =>
             set({ heldKeys: Object.fromEntries(keys.map((key) => [key, true as const])) }),
         setLevel: (level) => set({ level }),
+        setLoad: (load) => set({ load }),
         setProblems: (problems) => set({ problems: [...problems] }),
         addLog: (level, message, at = Date.now()) =>
             set((state) =>

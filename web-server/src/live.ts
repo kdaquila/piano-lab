@@ -132,6 +132,13 @@ export class LiveHub {
             case 'level':
                 this.broadcast({ type: 'level', peak: event.params.peak });
                 return;
+            case 'load':
+                this.broadcast({
+                    type: 'load',
+                    peak: event.params.peak,
+                    average: event.params.average,
+                });
+                return;
             case 'log':
                 this.log(
                     event.params.level,

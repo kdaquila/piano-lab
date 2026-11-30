@@ -248,6 +248,8 @@ TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
           R"({"jsonrpc":"2.0","method":"keys","params":{"keys":[60,64,67]}})");
     CHECK(pipe::eventLine(pipe::Level{.peak = 0.25}) ==
           R"({"jsonrpc":"2.0","method":"level","params":{"peak":0.25}})");
+    CHECK(pipe::eventLine(pipe::Load{.peak = 0.5, .average = 0.25}) ==
+          R"({"jsonrpc":"2.0","method":"load","params":{"peak":0.5,"average":0.25}})");
     CHECK(pipe::eventLine(pipe::SettingsChanged{
               .values = {{"midi.inputs", std::vector<std::string>{"Pads"}}}}) ==
           R"({"jsonrpc":"2.0","method":"settings","params":{"values":{"midi.inputs":["Pads"]}}})");

@@ -84,6 +84,12 @@ describe('readMessage', () => {
             event: { event: 'level', params: { peak: 0.5 } },
         });
         expect(
+            readMessage('{"jsonrpc":"2.0","method":"load","params":{"peak":0.5,"average":0.25}}'),
+        ).toEqual({
+            kind: 'event',
+            event: { event: 'load', params: { peak: 0.5, average: 0.25 } },
+        });
+        expect(
             readMessage(
                 '{"jsonrpc":"2.0","method":"devices","params":{"audio":[{"type":"ASIO","outputs":[]}],"midi":["Pads"]}}',
             ),
@@ -162,6 +168,7 @@ describe('checkResult', () => {
             recording: false,
             lateBlocks: 0,
             driverXruns: 0,
+            load: { peak: 0.04, average: 0.02 },
         };
         expect(checkResult('status', status)).toEqual({ ok: true, value: status });
 

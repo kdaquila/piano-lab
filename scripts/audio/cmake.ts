@@ -15,10 +15,10 @@ import {
 } from '../lib/run.ts';
 
 /**
- * The presets: everyday debug, optimised, the sound engine under AddressSanitizer, and the audio
- * service's fuzz targets.
+ * The presets: everyday debug, optimised, the sound engine under AddressSanitizer, the voice-cost
+ * benchmark, and the audio service's fuzz targets.
  */
-export const presets = ['dev', 'release', 'asan', 'fuzz'] as const;
+export const presets = ['dev', 'release', 'asan', 'benchmark', 'fuzz'] as const;
 export type Preset = (typeof presets)[number];
 
 /** Reads the optional preset argument of build:audio and test:audio: `dev` when there's none. */

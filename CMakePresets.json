@@ -43,6 +43,17 @@
             }
         },
         {
+            "name": "benchmark",
+            "displayName": "Voice-cost benchmark",
+            "description": "The sound engine's benchmark, optimised, without JUCE or tests (npm run benchmark).",
+            "inherits": "windows-msvc",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "PIANOLAB_BUILD_AUDIO_SERVICE": "OFF",
+                "PIANOLAB_BUILD_TESTS": "OFF"
+            }
+        },
+        {
             "name": "fuzz",
             "displayName": "Fuzz targets",
             "description": "The audio service's parsers as libFuzzer targets, under AddressSanitizer (npm run fuzz). MSVC's libFuzzer support is experimental, so nothing else depends on this preset.",
@@ -60,6 +71,11 @@
         { "name": "dev", "configurePreset": "dev" },
         { "name": "release", "configurePreset": "release" },
         { "name": "asan", "configurePreset": "asan" },
+        {
+            "name": "benchmark",
+            "configurePreset": "benchmark",
+            "targets": ["pianolab_voice_benchmark"]
+        },
         { "name": "fuzz", "configurePreset": "fuzz", "targets": ["pianolab_fuzzers"] }
     ],
     "testPresets": [

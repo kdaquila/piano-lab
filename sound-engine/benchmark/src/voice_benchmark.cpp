@@ -1,0 +1,160 @@
+// What a voice costs (step 1.3): times the sound engine rendering ringing strings, for the
+// benchmark in the quality gate (scripts/audio/benchmark.ts). Prints one JSON object on stdout.
+//
+// Each case renders one second of held, ringing strings at 48 kHz in 480-sample blocks (10 ms, a
+// typical audio block), through the same `render` the audio service calls. Each is run many
+// times and the fastest run kept: the fastest is the run the rest of the computer disturbed
+// least, so it repeats best.
+//
+// Times on their own change with the computer, its power plan and how warm it is, so each case
+// is also given relative to a fixed reference workload timed in the same run: a bare loop of the
+// arithmetic one mode does each sample (turning a point on the unit circle). The gate compares
+// those relative costs, which a faster or slower computer changes far less than the times.
+
+#include <pianolab/engine_core/keyboard.hpp>
+#include <pianolab/engine_core/note_event.hpp>
+#include <pianolab/models/piano_key.hpp>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstddef>
+#include <cstdio>
+#include <limits>
+#include <numbers>
+#include <print>
+#include <span>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+namespace ec = pianolab::engine_core;
+namespace models = pianolab::models;
+
+constexpr double sampleRate = 48'000.0;
+constexpr std::size_t blockSize = 480;
+/// How long each case renders, in samples: one second.
+constexpr std::size_t renderSamples = 48'000;
+/// How many times each case is run; the fastest counts.
+constexpr int runs = 31;
+
+/// Keeps the compiler from optimising away work whose result nothing else reads.
+volatile double sink = 0.0;
+
+/// Seconds since `start`.
+double secondsSince(std::chrono::steady_clock::time_point start) {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+/// The fastest of `runs` runs of a case and of its reference, in seconds.
+struct Timing {
+    double seconds = std::numeric_limits<double>::infinity();
+    double reference = std::numeric_limits<double>::infinity();
+};
+
+/// Times `work` and `reference` `runs` times each, taking turns, so a stretch when the computer
+/// is busier or slower falls on both alike; keeps the fastest of each.
+template <typename W, typename R> Timing fastest(W work, R reference) {
+    Timing best;
+    for (int run = 0; run < runs; ++run) {
+        best.reference = std::min(best.reference, reference());
+        best.seconds = std::min(best.seconds, work());
+    }
+    return best;
+}
+
+/// The reference workload: `modes` points each turned on the unit circle once a sample for one
+/// second, the arithmetic of the string's inner loop without anything around it. One point at a
+/// time through the whole second, as the keyboard renders one key at a time: each step depends on
+/// the last, so the compiler can't spread points across vector lanes, which would make the
+/// reference's speed depend on the CPU's vector width while the strings' doesn't.
+double timeReference(std::size_t modes) {
+    const double step = 2.0 * std::numbers::pi * 440.0 / sampleRate;
+    const double cosStep = std::cos(step);
+    const double sinStep = std::sin(step);
+    const auto start = std::chrono::steady_clock::now();
+    double sum = 0.0;
+    for (std::size_t m = 0; m < modes; ++m) {
+        double cos = 1.0;
+        double sin = 0.0;
+        for (std::size_t sample = 0; sample < renderSamples; ++sample) {
+            sum += sin;
+            const double turned = (cos * cosStep) - (sin * sinStep);
+            sin = (sin * cosStep) + (cos * sinStep);
+            cos = turned;
+        }
+    }
+    const double took = secondsSince(start);
+    sink = sink + sum;
+    return took;
+}
+
+/// Renders one second of the keys from `lowest` to `highest` (MIDI notes) struck at full velocity
+/// and held, from a fresh `keyboard`. Returns the time the rendering took, in seconds.
+double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest) {
+    models::PianoKeyboard keyboard = fresh;
+    std::vector<ec::TimedEvent> strikes;
+    for (int note = lowest; note <= highest; ++note) {
+        strikes.push_back(ec::noteOn(0, note, 1.0F));
+    }
+    std::vector<float> block(blockSize);
+    const auto start = std::chrono::steady_clock::now();
+    for (std::size_t done = 0; done < renderSamples; done += blockSize) {
+        const auto events = done == 0 ? std::span<const ec::TimedEvent>(strikes)
+                                      : std::span<const ec::TimedEvent>{};
+        ec::render(keyboard, block, events);
+    }
+    const double took = secondsSince(start);
+    sink = sink + static_cast<double>(block.back());
+    return took;
+}
+
+/// Prints one case as a JSON object member.
+void printCase(std::string_view name, const Timing& timing, bool last) {
+    std::println(R"(    "{}": {{ "seconds": {:.9f}, "relative": {:.4f} }}{})", name, timing.seconds,
+                 timing.seconds / timing.reference, last ? "" : ",");
+}
+
+/// Runs every case and prints the results. Returns the exit code.
+int run() {
+    models::PianoConfig config;
+    config.render.sampleRate = sampleRate;
+    config.render.maxBlock = blockSize;
+    const auto validated = models::validate(config);
+    if (!validated.errors.empty()) {
+        std::println(stderr, "the benchmark's configuration is invalid: {}",
+                     validated.errors.front().message);
+        return 1;
+    }
+    const models::PianoKeyboard keyboard = models::makePianoKeyboard(validated.config);
+    constexpr int a4 = 69;
+
+    // Each case against a reference doing the same number of mode-samples.
+    const Timing oneString =
+        fastest([&] { return timeStrings(keyboard, a4, a4); }, [] { return timeReference(1); });
+    const Timing allStrings =
+        fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote); },
+                [] { return timeReference(ec::keyCount); });
+
+    std::println("{{");
+    std::println(R"(  "sampleRate": {}, "blockSize": {}, "seconds": 1, "runs": {},)", sampleRate,
+                 blockSize, runs);
+    std::println(R"(  "cases": {{)");
+    printCase("one string", oneString, false);
+    printCase("88 strings", allStrings, true);
+    std::println("  }}");
+    std::println("}}");
+    return 0;
+}
+
+} // namespace
+
+int main() {
+    try {
+        return run();
+    } catch (...) { // only when out of memory, or stdout is gone
+        std::fputs("error: the benchmark couldn't run\n", stderr);
+        return 1;
+    }
+}

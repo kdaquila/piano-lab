@@ -525,6 +525,22 @@ describe('the live hub', () => {
         }
     });
 
+    it('passes the load on to every client', () => {
+        const hub = new LiveHub();
+        const sent: string[][] = [[], []];
+        for (const into of sent) {
+            hub.add({ bufferedAmount: 0, send: (data) => into.push(data) });
+        }
+        hub.fromService({ event: 'load', params: { peak: 0.04, average: 0.02 } });
+        for (const into of sent) {
+            expect(JSON.parse(into.at(-1) ?? '')).toEqual({
+                type: 'load',
+                peak: 0.04,
+                average: 0.02,
+            });
+        }
+    });
+
     it('keeps the lasting problems, tells new clients, and forgets them when the service stops', () => {
         const hub = new LiveHub();
         hub.setState('running');
@@ -589,6 +605,7 @@ describe('the piano-lab command', () => {
                 'audio: Speakers (Windows Audio), 48000 Hz, 480-sample blocks',
                 'MIDI: no inputs open',
                 'recording: no',
+                'load: 0% at its busiest, 0% on average, over the last second',
                 'glitches: 0 late blocks',
             ].join('\n'),
             err: '',
