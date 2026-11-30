@@ -3,9 +3,11 @@
 //
 // The benchmark gives each case's time relative to a reference workload timed in the same run
 // (see sound-engine/benchmark/src/voice_benchmark.cpp), so a faster or slower computer moves the
-// numbers far less than the code does. The gate fails when a case costs more than `margin` times
-// its baseline: the string model got slower. When a change makes it slower on purpose (more
-// modes, say), `npm run benchmark -- --update` stores the new costs as the baseline, in the same
+// numbers far less than the code does. The reference does one mode's arithmetic for each partial
+// the case sounds, so the relative cost is the cost per partial: more partials cost more time,
+// but not more relative cost. The gate fails when a case costs more than `margin` times its
+// baseline: the string model got slower. When a change makes it slower on purpose (more work per
+// partial, say), `npm run benchmark -- --update` stores the new costs as the baseline, in the same
 // PR, so the review sees the cost change.
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -26,6 +28,8 @@ interface Case {
     seconds: number;
     /** The time relative to the reference workload. */
     relative: number;
+    /** How many modes (partials) the case sounds. */
+    modes: number;
 }
 
 /** What the benchmark program prints. */
@@ -85,7 +89,7 @@ export function compareWithBaseline(results: Results): void {
     for (const [name, c] of Object.entries(results.cases)) {
         const stored = baseline?.relative[name];
         const share = `${(c.seconds * 100).toFixed(2)}% of real time`;
-        const time = `${(c.seconds * 1000).toFixed(2)} ms per second`;
+        const time = `${(c.seconds * 1000).toFixed(2)} ms per second, ${c.modes} partials`;
         if (stored === undefined) {
             console.log(`${name}: ${time} (${share}); no baseline`);
             failures.push(`"${name}" has no baseline`);

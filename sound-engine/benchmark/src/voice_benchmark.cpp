@@ -14,6 +14,7 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/models/string_key.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -25,6 +26,7 @@
 #include <print>
 #include <span>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace {
@@ -110,10 +112,20 @@ double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest) 
     return took;
 }
 
+/// How many modes (partials) the keys from `lowest` to `highest` (MIDI notes) sound together.
+std::size_t modesOf(const models::PianoKeyboard& keyboard, int lowest, int highest) {
+    std::size_t modes = 0;
+    for (int note = lowest; note <= highest; ++note) {
+        const auto& key = keyboard.keys[static_cast<std::size_t>(note - ec::lowestNote)];
+        modes += std::get<models::StringKey>(key).coeffs.modeCount;
+    }
+    return modes;
+}
+
 /// Prints one case as a JSON object member.
-void printCase(std::string_view name, const Timing& timing, bool last) {
-    std::println(R"(    "{}": {{ "seconds": {:.9f}, "relative": {:.4f} }}{})", name, timing.seconds,
-                 timing.seconds / timing.reference, last ? "" : ",");
+void printCase(std::string_view name, const Timing& timing, std::size_t modes, bool last) {
+    std::println(R"(    "{}": {{ "seconds": {:.9f}, "relative": {:.4f}, "modes": {} }}{})", name,
+                 timing.seconds, timing.seconds / timing.reference, modes, last ? "" : ",");
 }
 
 /// Runs every case and prints the results. Returns the exit code.
@@ -130,19 +142,21 @@ int run() {
     const models::PianoKeyboard keyboard = models::makePianoKeyboard(validated.config);
     constexpr int a4 = 69;
 
-    // Each case against a reference doing the same number of mode-samples.
-    const Timing oneString =
-        fastest([&] { return timeStrings(keyboard, a4, a4); }, [] { return timeReference(1); });
+    // Each case against a reference doing the same number of mode-samples: one per partial.
+    const std::size_t oneModes = modesOf(keyboard, a4, a4);
+    const std::size_t allModes = modesOf(keyboard, ec::lowestNote, ec::highestNote);
+    const Timing oneString = fastest([&] { return timeStrings(keyboard, a4, a4); },
+                                     [&] { return timeReference(oneModes); });
     const Timing allStrings =
         fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote); },
-                [] { return timeReference(ec::keyCount); });
+                [&] { return timeReference(allModes); });
 
     std::println("{{");
     std::println(R"(  "sampleRate": {}, "blockSize": {}, "seconds": 1, "runs": {},)", sampleRate,
                  blockSize, runs);
     std::println(R"(  "cases": {{)");
-    printCase("one string", oneString, false);
-    printCase("88 strings", allStrings, true);
+    printCase("one string", oneString, oneModes, false);
+    printCase("88 strings", allStrings, allModes, true);
     std::println("  }}");
     std::println("}}");
     return 0;

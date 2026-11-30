@@ -114,3 +114,88 @@ def test_notes_start_when_they_are_played(tmp_path: Path) -> None:
         pytest.approx(1.25, abs=0.005),
     ]
     assert [[p.note for p in n.pitches] for n in played.report.notes] == [["C4"], ["E4"], ["G4"]]
+
+
+# --- Partials ------------------------------------------------------------------------------------
+
+#: The hammers for the partial tests, set out in full so the tests say what they expect: struck
+#: at 1/8 of the string at A0 and 1/16 at C8, with contacts of 4 ms and 0.7 ms.
+HAMMER = (
+    "[hammer]\nstrikePositionLow = 0.125\nstrikePositionHigh = 0.0625\n"
+    "massLow = 11\nmassHigh = 3.5\nstiffnessLow = 6800\nstiffnessHigh = 70000\n"
+)
+
+
+def along_keyboard(low: float, high: float, midi: int) -> float:
+    """`low` at A0 and `high` at C8, spread evenly between on a log scale."""
+    return float(low * (high / low) ** ((midi - 21) / 87))
+
+
+def partial_db(midi: int, number: int) -> float:
+    """How loud `HAMMER` starts partial `number` of `midi`, in dB against its fundamental: the
+    strike position's sin(n pi b) times the contact's 1 / (1 + (2 f t)^2)."""
+    position = along_keyboard(0.125, 0.0625, midi)
+    mass = along_keyboard(11.0, 3.5, midi) / 1000.0
+    contact = math.pi * math.sqrt(mass / along_keyboard(6800.0, 70000.0, midi))
+    f0 = equal_temperament(midi)
+
+    def strength(n: int) -> float:
+        return abs(math.sin(n * math.pi * position)) / (1.0 + (2.0 * n * f0 * contact) ** 2)
+
+    return 20.0 * math.log10(strength(number) / strength(1))
+
+
+@pytest.mark.parametrize("midi", [21, 33, A4, 96, 108])
+def test_a_note_sounds_its_harmonic_partials(midi: int, tmp_path: Path) -> None:
+    """A0, A1, A4, C7 and C8: every partial at a whole multiple of the fundamental, none at or
+    above the Nyquist frequency, and as many as fit below it (up to 40, the most reported)."""
+    played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
+    (note,) = played.report.notes
+    f0 = equal_temperament(midi)
+    numbers = [p.hz / f0 for p in note.partials]
+    assert all(abs(n - round(n)) < 0.001 for n in numbers), numbers
+    assert all(p.hz < played.audio.rate / 2 for p in note.partials)
+    if midi == 108:
+        # C8 (4186 Hz): 5 partials fit below 24 kHz, and the 6th (25 kHz) is left out.
+        assert [round(n) for n in numbers] == [1, 2, 3, 4, 5]
+
+
+@pytest.mark.parametrize("midi", [33, A4, 96])
+def test_the_partials_are_as_loud_as_the_hammer_makes_them(midi: int, tmp_path: Path) -> None:
+    """A1, A4 and C7: each partial within 1 dB of the model's level, down to 40 dB below the
+    fundamental."""
+    played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
+    (note,) = played.report.notes
+    f0 = equal_temperament(midi)
+    fundamental = next(p for p in note.partials if abs(p.hz / f0 - 1.0) < 0.001)
+    checked = 0
+    for p in note.partials:
+        number = round(p.hz / f0)
+        expected = partial_db(midi, number)
+        if expected > -40.0:
+            assert p.db - fundamental.db == pytest.approx(expected, abs=1.0), number
+            checked += 1
+    assert checked >= (3 if midi == 96 else 8)
+
+
+def test_a_strike_cant_sound_the_partials_with_a_node_where_it_lands(tmp_path: Path) -> None:
+    """A0 struck at 1/8 of its length: the 8th and 16th partials are missing, while their
+    neighbours sound."""
+    played = play([Note(21, start=0.0, beats=1.5)], tmp_path, HAMMER)
+    (note,) = played.report.notes
+    numbers = {round(p.hz / equal_temperament(21)) for p in note.partials}
+    assert {7, 9, 15, 17} <= numbers
+    assert not {8, 16} & numbers
+
+
+def test_more_detail_adds_partials_and_changes_nothing_else(tmp_path: Path) -> None:
+    """A4 with one mode (a sine) and with every partial: the same pitch, decay and peak."""
+    sine = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "sine", "[string]\ndetail = 1\n")
+    rich = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "rich")
+    (one,) = sine.report.notes
+    (every,) = rich.report.notes
+    assert len(one.partials) == 1
+    assert len(every.partials) > 10
+    assert every.pitches[0].hz == pytest.approx(one.pitches[0].hz, abs=0.01)
+    assert every.decay[0].t60 == pytest.approx(one.decay[0].t60, rel=0.03)
+    assert rich.report.sample_peak_db == pytest.approx(sine.report.sample_peak_db, abs=0.3)

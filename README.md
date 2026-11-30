@@ -72,7 +72,7 @@ Everything runs through npm, from any terminal. The commands set up the Visual S
 
 | Command | What it does |
 |---|---|
-| `npm run build` | Builds the debug preset (configuring first when needed) |
+| `npm run build` | Builds the dev preset (configuring first when needed) |
 | `npm test` | Builds, then runs the tests |
 | `npm run format` | Reformats the C++ with clang-format, the TypeScript with oxfmt, and the Python with ruff |
 | `npm run lint` | Runs clang-tidy on every C++ file, oxlint on the TypeScript, and ruff and mypy on the Python |
@@ -88,7 +88,7 @@ Everything runs through npm, from any terminal. The commands set up the Visual S
 
 Each one runs every part of the project. To run one part only, add its name: `npm run build:audio` builds just the C++ (the sound engine and the audio service), `npm run build:web` the web server and the web API (compiled to their `dist/` folders), and `npm run build:ui` the web UI. The Python has `test:analysis`, `format:analysis`, `lint:analysis` and `check:analysis`.
 
-`build:audio` and `test:audio` take a preset after `--`: `dev` (debug, the default), `release` (optimised) `asan` (the sound engine and its tests under AddressSanitizer, built without JUCE), or, for `build:audio` only, `benchmark` (the voice-cost benchmark, optimised) or `fuzz` (the fuzz targets). For example `npm run test:audio -- release`. Output goes to `build/<preset>/`.
+`build:audio` and `test:audio` take a preset after `--`: `dev` (the default: optimised, with debug info, so the piano plays in real time), `release` (optimised, without debug info), `asan` (the sound engine and its tests under AddressSanitizer, built without JUCE), or, for `build:audio` only, `benchmark` (the voice-cost benchmark, optimised) or `fuzz` (the fuzz targets). For example `npm run test:audio -- release`. Output goes to `build/<preset>/`.
 
 ### The quality check
 One command runs everything: a type check of the task scripts; for the C++, formatting (checked, never changed), the build and tests, clang-tidy, the AddressSanitizer build and tests, the voice-cost benchmark against its baseline (it fails when the string model gets more than 25% slower), and a 10-second run of each fuzz target; for the web server, the web API and the web UI, formatting, the build, the tests and oxlint; for the sound analysis, formatting, ruff, mypy and the tests, including the sound-quality tests, which render with the real piano-lab and measure the result. The web UI's end-to-end tests need a sound device, so they run with `npm run acceptance`. It's the same gate for people and AI agents. It requires LLVM 23, so formatting is identical on every machine.

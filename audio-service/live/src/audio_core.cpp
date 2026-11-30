@@ -1,4 +1,5 @@
 #include <pianolab/engine_core/config.hpp>
+#include <pianolab/engine_core/diagnostics.hpp>
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/live/audio_core.hpp>
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <utility>
 #include <variant>
 
 // The audio thread must never wait on a lock, so everything it shares through atomics must be
@@ -248,8 +250,15 @@ float takePeak(AudioLinks& links) noexcept {
 }
 
 void processBlock(AudioState& state, AudioLinks& links, std::span<float> out) noexcept {
-    while (const auto keyboard = links.keyboards.tryPop()) {
+    while (auto keyboard = links.keyboards.tryPop()) {
         engine_core::adoptSettings(state.keyboard, *keyboard);
+        // Sent back to be freed: moving it hands its keys over, so nothing is freed here. The
+        // queue has room for every keyboard the main thread can have sent (see
+        // `AudioLinks::spentKeyboards`); if it ever hasn't, it's freed here, and that's recorded.
+        if (!links.spentKeyboards.tryPush(std::move(*keyboard))) {
+            engine_core::record(state.keyboard.diagnostics,
+                                "a spent keyboard was freed on the audio thread");
+        }
     }
     collectEvents(state, links);
 

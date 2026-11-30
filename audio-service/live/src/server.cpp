@@ -415,10 +415,13 @@ void stopRig(juce::AudioDeviceManager& manager, Rig& rig, const logging::Log& lo
     rig.recorder.reset();
 }
 
-/// Hands the waiting keyboard, if any, to the audio thread, unless its queue is full (then it
-/// waits for the next try).
+/// Frees the keyboards the audio thread has finished with, then hands it the waiting keyboard, if
+/// any, unless its queue is full (then it waits for the next try).
 void flushKeyboard(Rig& rig) {
-    if (rig.pendingKeyboard && rig.links->keyboards.tryPush(*rig.pendingKeyboard)) {
+    while (rig.links->spentKeyboards.tryPop()) {
+        // Each is freed here, on the main thread.
+    }
+    if (rig.pendingKeyboard && rig.links->keyboards.tryPush(std::move(*rig.pendingKeyboard))) {
         rig.pendingKeyboard.reset();
     }
 }

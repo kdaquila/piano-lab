@@ -3,6 +3,7 @@
 // The settings file's sections, listed once for the library's own files.
 
 #include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/hammer.hpp>
 #include <pianolab/models/string_key.hpp>
 #include <pianolab/settings/settings.hpp>
 
@@ -50,6 +51,13 @@ template <typename S, typename F> void forEachSection(S& settings, const F& visi
                   .notSettable = {},
                   .notSettableReason = {}},
           settings.piano.string, models::stringConfigFields);
+    visit(Section{.name = "hammer",
+                  .about =
+                      "The hammers: where each strikes its string, and how long its felt stays on",
+                  .devices = false,
+                  .notSettable = {},
+                  .notSettableReason = {}},
+          settings.piano.hammer, models::hammerConfigFields);
     visit(Section{.name = "render",
                   .about = "How the engine renders (the sample rate comes from the audio device)",
                   .devices = false,
