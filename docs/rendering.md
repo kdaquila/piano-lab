@@ -19,7 +19,7 @@ Paths are relative to the folder npm was run from. Once built, `node web-server\
 WAV files are git-ignored; don't commit renders.
 
 ## What gets played
-Each file is turned into the engine's `Performance`: a list of key presses and releases with times in seconds. The conversion keeps what changes the sound, and drops the rest:
+Each file is turned into the engine's `Performance`: a list of key presses, key releases and sustain pedal moves, with times in seconds. The conversion keeps what changes the sound, and drops the rest:
 - **Played:** notes, rests, chords, ties, multiple voices and staves, several parts (all on the one piano), tempo, dynamics and the sustain pedal.
 - **Dropped silently:** visual-only notation (layout, beams, stems, slurs, fingering, lyrics).
 - **Dropped with a warning:** notation that changes the sound but isn't supported yet: repeats and jumps (played straight through), grace notes, fermatas, ornaments, articulations, arpeggios, glissandos, hairpins, accent dynamics (sf, fp) and the sostenuto and soft pedals. One warning per kind, saying where it first appears.

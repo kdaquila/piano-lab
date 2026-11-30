@@ -439,3 +439,35 @@ TEST_CASE("the sostenuto and soft pedals are reported once") {
     CHECK(reading.warnings[0].message == "the sostenuto and soft pedals are not supported yet; "
                                          "ignored (2 times, first in part P1, measure 1)");
 }
+
+TEST_CASE("a stop right after a pedal change still leaves the pedal up") {
+    // At 240 quarters a minute a sixteenth lasts 0.0625 s, less than the change's lift.
+    const auto reading = read(score(
+        measure(1, R"(<direction><direction-type><metronome><beat-unit>quarter</beat-unit>)"
+                   R"(<per-minute>240</per-minute></metronome></direction-type></direction>)" +
+                       pedalMark("start") + "<attributes><divisions>4</divisions></attributes>" +
+                       note("C", 4, 4) + pedalMark("change") + note("D", 4, 1) + pedalMark("stop") +
+                       note("E", 4, 3))));
+
+    const auto moves = pedalMoves(reading);
+    REQUIRE(moves.size() == 4);
+    // Down at the start; at the change, up, then down again no later than the stop, which wins.
+    CHECK_FALSE(moves[1].down);
+    CHECK(moves[2].down);
+    CHECK_FALSE(moves[3].down);
+    CHECK(moves[2].seconds <= moves[3].seconds);
+    CHECK_THAT(moves[3].seconds, WithinAbs(0.25 + 0.0625, 1e-9));
+}
+
+TEST_CASE("a pedal change keeps its lift when <sound damper-pedal> says down") {
+    const auto reading =
+        read(score(measure(1, pedalMark("start") + note("C", 4, 1) +
+                                  pedalMark("change", R"(damper-pedal="yes")") + note("D", 4, 1))));
+
+    const auto moves = pedalMoves(reading);
+    REQUIRE(moves.size() == 3);
+    CHECK_FALSE(moves[1].down);
+    CHECK_THAT(moves[1].seconds, WithinAbs(0.5, 1e-9));
+    CHECK(moves[2].down);
+    CHECK_THAT(moves[2].seconds, WithinAbs(0.6, 1e-9));
+}

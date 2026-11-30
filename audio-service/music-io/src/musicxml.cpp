@@ -362,6 +362,14 @@ void readDirection(const XmlElement& direction, Part& part, Score& score) {
     if (!set.tempo && metronome) {
         score.tempos.push_back({.at = at, .value = *metronome});
     }
+    // A <sound> gives the exact playback, but a change marked where it says "down" is still a
+    // change: without its lift, the old harmony would never be damped.
+    const bool change = std::ranges::any_of(
+        pedalMarks, [](const PedalMove& move) { return move.laterSeconds > 0.0; });
+    if (set.pedal && change && score.pedal.back().down) {
+        score.pedal.pop_back();
+        set.pedal = false;
+    }
     if (!set.pedal) {
         score.pedal.insert(score.pedal.end(), pedalMarks.begin(), pedalMarks.end());
     }
@@ -701,10 +709,25 @@ std::expected<Reading, Error> readMusicXml(std::string_view xml) {
         reading.performance.events.push_back({.seconds = secondsAt(note.end, score.tempos),
                                               .event = engine_core::NoteOff{.note = note.pitch}});
     }
+    // A change's retake comes a moment after its lift, but never after the next move: a stop
+    // right after a change must still leave the pedal up.
+    std::vector<std::pair<double, PedalMove>> moves;
+    moves.reserve(score.pedal.size());
     for (const auto& move : score.pedal) {
+        moves.emplace_back(secondsAt(move.at, score.tempos), move);
+    }
+    std::ranges::stable_sort(moves, {}, &std::pair<double, PedalMove>::first);
+    for (std::size_t index = 0; index < moves.size(); ++index) {
+        const auto& [seconds, move] = moves[index];
+        double when = seconds + move.laterSeconds;
+        for (std::size_t next = index + 1; move.laterSeconds > 0.0 && next < moves.size(); ++next) {
+            if (moves[next].first > seconds) {
+                when = std::min(when, moves[next].first);
+                break;
+            }
+        }
         reading.performance.events.push_back(
-            {.seconds = secondsAt(move.at, score.tempos) + move.laterSeconds,
-             .event = engine_core::SustainPedal{.down = move.down}});
+            {.seconds = when, .event = engine_core::SustainPedal{.down = move.down}});
     }
     if (score.notes.empty()) {
         reading.warnings.push_back({"the score has no notes"});

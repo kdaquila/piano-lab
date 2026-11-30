@@ -65,7 +65,9 @@ bool isHeld(const HeldKeys& held, std::size_t index) noexcept {
 
 /// Records a sustain pedal move from `input`, and returns whether the engine should play it: only
 /// when it changes the pedal, which is down while any input holds it down. Moves from inputs past
-/// `AudioState::sustainBy` always play.
+/// `AudioState::sustainBy` always play, and set the pedal outright; the service never makes such
+/// inputs (it has at most `maxMidiInputs` MIDI inputs and the screen), so they can't disagree
+/// with the inputs it tracks.
 bool holdPedal(AudioState& state, std::size_t input, bool down) noexcept {
     if (input >= state.sustainBy.size()) {
         state.sustain = down;
