@@ -141,10 +141,12 @@ def onsets(audio: Audio, min_gap: float = 0.03, threshold: float = 1.0) -> list[
 
 @dataclass(frozen=True)
 class Partial:
-    """A sinusoidal component: its frequency in hertz and its amplitude in dB."""
+    """A sinusoidal component: its frequency in hertz and its amplitude in dB, and, when measured
+    (see `partial_level`), the time it takes to fall 60 dB."""
 
     hz: float
     db: float
+    t60: float | None = None
 
 
 def partials(audio: Audio, start: float, length: float, range_db: float = 60.0) -> list[Partial]:
@@ -172,6 +174,29 @@ def partials(audio: Audio, start: float, length: float, range_db: float = 60.0) 
         if hz >= 20.0:
             found.append(Partial(hz=float(hz), db=float(at - 0.25 * (below - above) * offset)))
     return found
+
+
+def partial_level(
+    audio: Audio, hz: float, start: float, end: float, *, spacing: float, hop: float = 0.01
+) -> Level:
+    """The level over time of the one partial at `hz`, from `start` to `end` seconds: the
+    amplitude of a Blackman-Harris-windowed DFT taken at exactly `hz`, every `hop` seconds.
+
+    The window is long enough to keep out the partials `spacing` hertz away (its main lobe is
+    4 / length wide each side; its side lobes are 92 dB down), and at least `LEVEL_WINDOW`.
+    """
+    length = max(16, round(max(LEVEL_WINDOW, 4.5 / spacing) * audio.rate))
+    step = max(1, round(hop * audio.rate))
+    first = max(0, round(start * audio.rate))
+    piece = audio.samples[first : max(first, round(end * audio.rate))]
+    if len(piece) < length:
+        return Level(times=np.zeros(0), db=np.zeros(0))
+    window = blackmanharris(length, sym=False)
+    probe = window * np.exp(-2j * np.pi * hz * np.arange(length) / audio.rate)
+    frames = sliding_window_view(piece, length)[::step]
+    amplitude = np.abs(frames @ probe) / (window.sum() / 2.0)
+    times = start + (np.arange(len(frames)) * step + length / 2) / audio.rate
+    return Level(times=times, db=_to_db(amplitude, power=False))
 
 
 @dataclass(frozen=True)

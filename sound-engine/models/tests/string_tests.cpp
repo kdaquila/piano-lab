@@ -440,6 +440,7 @@ TEST_CASE("a struck string peaks at its gain, whatever its detail") {
             // A slow decay, so the level hardly changes over the stretch measured.
             config.string.decayT60Low = 120.0;
             config.string.decayT60High = 120.0;
+            config.string.partialLossT60 = 1000.0;
             auto keyboard = models::testing::makeTestKeyboard(config);
             const std::array events{ec::noteOn(0, note, 1.0F)};
             const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
@@ -513,4 +514,115 @@ TEST_CASE("the sound doesn't depend on how it's cut into blocks") {
         return ec::renderOffline(keyboard, events, seconds(0.5));
     };
     CHECK(render(256) == render(37));
+}
+
+// --- Partial decay
+// --------------------------------------------------------------------------------
+
+namespace {
+
+/// How much faster than the string's level partial `number` of a string at `frequency` decays,
+/// per second, with `config`: b3 (omega_n^2 - omega_1^2).
+double extraLoss(const models::StringConfig& config, double frequency, int number) {
+    const double tenKilohertz = 2.0 * std::numbers::pi * 10'000.0;
+    const double b3 = std::log(1000.0) / (config.partialLossT60 * tenKilohertz * tenKilohertz);
+    const double omega = 2.0 * std::numbers::pi * frequency;
+    return b3 * ((number * omega) * (number * omega) - (omega * omega));
+}
+
+} // namespace
+
+TEST_CASE("each partial decays faster than the string by b3 times its frequency squared") {
+    const auto keyboard = makeKeyboard();
+    const auto& key = stringKey(keyboard, a4);
+    const models::StringConfig config;
+    CHECK(key.coeffs.modes[0].heldDecay == 1.0F); // the fundamental keeps the string's pace
+    for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
+        const int number = static_cast<int>(n) + 1;
+        INFO("partial " << number);
+        CHECK_THAT(key.coeffs.modes.at(n).heldDecay,
+                   WithinRel(std::exp(-extraLoss(config, 440.0, number) / sampleRate), 1e-6));
+    }
+    // Faster the higher it is.
+    CHECK(key.coeffs.modes[40].heldDecay < key.coeffs.modes[10].heldDecay);
+}
+
+TEST_CASE("released, a damped partial dies at the damper's pace or its own, whichever is faster") {
+    const auto keyboard = makeKeyboard();
+    const auto& key = stringKey(keyboard, a4); // damped
+    const models::StringConfig config;
+    const double damper = std::log(1000.0) / config.releaseT60;
+    const double string = std::log(1000.0) / models::decayT60(config, a4);
+    for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
+        const int number = static_cast<int>(n) + 1;
+        const double own = string + extraLoss(config, 440.0, number);
+        const double extra = std::max(own, damper) - std::max(string, damper);
+        INFO("partial " << number);
+        CHECK_THAT(key.coeffs.modes.at(n).releasedDecay,
+                   WithinRel(std::exp(-extra / sampleRate), 1e-6));
+    }
+    // Undamped (C8): releasing changes nothing.
+    const auto& top = stringKey(keyboard, ec::highestNote);
+    CHECK_FALSE(top.coeffs.releaseChangesDecay);
+    CHECK(key.coeffs.releaseChangesDecay);
+}
+
+TEST_CASE("a held partial's size follows its decay") {
+    auto keyboard = makeKeyboard();
+    const std::array events{ec::noteOn(0, 45, 1.0F)}; // A2
+    static_cast<void>(ec::renderOffline(keyboard, events, seconds(1.0)));
+    const auto& key = stringKey(keyboard, 45);
+    const models::StringConfig config;
+    // Full size once grown, after the strike's first boundaries; decaying from there.
+    const auto grown = static_cast<double>(models::regrowthChunks * models::chunkSize);
+    const double decaying = (static_cast<double>(seconds(1.0)) - grown) / sampleRate;
+    for (const int number : {2, 10, 30}) {
+        INFO("partial " << number);
+        const double expected = std::exp(-extraLoss(config, 110.0, number) * decaying);
+        CHECK_THAT(key.state.modes.at(static_cast<std::size_t>(number - 1)).radius,
+                   WithinRel(expected, 1e-3));
+    }
+}
+
+TEST_CASE("a re-strike grows the faded partials back smoothly") {
+    // Two seconds of the built-in loss leave A2's partials part faded: about 0.6 of full size at
+    // the 10th, 0.01 at the 30th. Jumping them back to full size at the re-strike would click.
+    const std::size_t again = seconds(2.0) + 123; // mid-chunk
+    const std::array events{ec::noteOn(0, 45, 1.0F), ec::noteOn(again, 45, 1.0F)};
+    const auto sizes = [&events](std::size_t samples) {
+        auto keyboard = makeKeyboard();
+        static_cast<void>(ec::renderOffline(keyboard, events, samples));
+        const auto& modes = stringKey(keyboard, 45).state.modes;
+        std::array<float, models::maxModes> result{};
+        for (std::size_t n = 0; n < result.size(); ++n) {
+            result.at(n) = std::hypot(modes.at(n).cos, modes.at(n).sin);
+        }
+        CHECK(keyboard.diagnostics.total == 0);
+        return result;
+    };
+    const auto before = sizes(again);
+    const auto just = sizes(again + 10);
+    // Past the regrowth (at most `regrowthChunks` boundaries, 256 samples).
+    const auto after = sizes(again + 300);
+    for (const std::size_t n : {std::size_t{9}, std::size_t{29}}) {
+        INFO("partial " << n + 1);
+        REQUIRE(before.at(n) < 0.7F);
+        // Ten samples in, it has hardly grown: a twentieth of the way, on a log scale.
+        CHECK(just.at(n) < before.at(n) * std::pow(1.0F / before.at(n), 0.06F));
+        CHECK(just.at(n) > before.at(n));
+        // And then it's back near full size.
+        CHECK(after.at(n) > 0.9F);
+    }
+}
+
+TEST_CASE("a partial faded beyond hearing stops") {
+    models::PianoConfig config = models::testing::testConfig();
+    config.string.partialLossT60 = 0.01;
+    auto keyboard = models::testing::makeTestKeyboard(config);
+    const std::array events{ec::noteOn(0, 45, 1.0F)};
+    static_cast<void>(ec::renderOffline(keyboard, events, seconds(1.0)));
+    const auto& top = stringKey(keyboard, 45).state.modes.at(63);
+    CHECK(top.radius == 0.0F);
+    CHECK(top.cos == 0.0F);
+    CHECK(top.sin == 0.0F);
 }
