@@ -231,7 +231,7 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
     // once, instead of waiting on each step of one mode before the next.
     //
     // Chunks end every `chunkSize` samples of the string's own count, wherever the blocks split,
-    // and that's when the modes are put back on the unit circle (see below). So the sound doesn't
+    // and that's when the modes are put back on their circles (see `trueUp`). So the sound doesn't
     // depend on how it's cut into blocks: a live render and an offline one match sample for
     // sample.
     for (std::size_t start = 0; start < out.size();) {

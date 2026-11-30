@@ -13,7 +13,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
 from scipy.ndimage import maximum_filter1d
-from scipy.signal import find_peaks
+from scipy.signal import fftconvolve, find_peaks
 from scipy.signal.windows import blackmanharris, hann
 
 from .audio import Audio, Samples
@@ -192,10 +192,13 @@ def partial_level(
     if len(piece) < length:
         return Level(times=np.zeros(0), db=np.zeros(0))
     window = blackmanharris(length, sym=False)
-    probe = window * np.exp(-2j * np.pi * hz * np.arange(length) / audio.rate)
-    frames = sliding_window_view(piece, length)[::step]
-    amplitude = np.abs(frames @ probe) / (window.sum() / 2.0)
-    times = start + (np.arange(len(frames)) * step + length / 2) / audio.rate
+    # Shifted down by `hz`, the partial sits at 0 Hz, and each window's DFT at `hz` is the shifted
+    # signal summed under the window: a correlation with it, done by FFT so the memory used grows
+    # with the note, not with the note times the window.
+    shifted = piece * np.exp(-2j * np.pi * hz * np.arange(len(piece)) / audio.rate)
+    sums = fftconvolve(shifted, window[::-1], mode="valid")[::step]
+    amplitude = np.abs(sums) / (window.sum() / 2.0)
+    times = start + (np.arange(len(sums)) * step + length / 2) / audio.rate
     return Level(times=times, db=_to_db(amplitude, power=False))
 
 

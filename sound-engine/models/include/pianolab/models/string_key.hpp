@@ -202,7 +202,7 @@ struct StringState {
     std::size_t soundingModes = 0;
     double level = 0.0;    ///< the level the string rings at, decaying every sample
     double envelope = 0.0; ///< the level heard, gliding toward `level` (the attack)
-    /// Samples rendered since the modes were last put back on the unit circle (see `renderAdd`).
+    /// Samples rendered since the modes were last put back on their circles (see `renderAdd`).
     std::size_t sinceTrued = 0;
     /// How many more `chunkSize` boundaries the modes keep growing back after a strike.
     std::size_t growing = 0;

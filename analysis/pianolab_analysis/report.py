@@ -99,8 +99,10 @@ def _with_decay(
 ) -> Partial:
     """`partial` with its own decay measured over the note: the T60 of its first stage (while
     held), or None when it holds steady or is too short to measure. Its level is measured over
-    windows that keep out its nearest neighbour among `found`."""
-    spacing = min((abs(p.hz - partial.hz) for p in found if p.hz != partial.hz), default=partial.hz)
+    windows that keep out its nearest neighbour among `found`, but at most a quarter of the note
+    long, so a stray peak close by can't leave it unmeasured."""
+    nearest = min((abs(p.hz - partial.hz) for p in found if p.hz != partial.hz), default=partial.hz)
+    spacing = max(nearest, 4.5 * 4 / (end - onset))
     curve = partial_level(audio, partial.hz, onset, end, spacing=spacing)
     stages = decay(curve, onset, end)
     return replace(partial, t60=stages[0].t60 if stages else None)
