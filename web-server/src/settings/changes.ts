@@ -42,8 +42,8 @@ function problemWith(info: SettingInfo, value: SettingValue): string | undefined
 
 /**
  * `current` with `changes` applied, or every problem with them: an unknown name ("unknown setting
- * 'sine.gian'"), a value of the wrong kind ("sine.gain: expected a number, found text") or out of
- * range ("sine.gain: 2 is outside 0-1"), a text that isn't one of the setting's choices, or a
+ * 'string.gian'"), a value of the wrong kind ("string.gain: expected a number, found text") or out of
+ * range ("string.gain: 2 is outside 0-1"), a text that isn't one of the setting's choices, or a
  * setting read only at start-up (`startupOnly`). Problems come in the schema's order, then unknown names
  * in alphabetical order. Unlike the file, which falls back to the built-in value, a bad change is
  * refused, so nothing changes unless all of `changes` are valid.

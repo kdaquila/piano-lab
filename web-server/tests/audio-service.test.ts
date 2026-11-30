@@ -85,8 +85,8 @@ describe('AudioService', () => {
 
         const status = await service.request('status', {});
         expect(status.audioOutput).toBe('Speakers');
-        const values = await service.request('settings.set', { 'sine.gain': 0.5 });
-        expect(values['sine.gain']).toBe(0.5);
+        const values = await service.request('settings.set', { 'string.gain': 0.5 });
+        expect(values['string.gain']).toBe(0.5);
         await until(() => events.some((e) => e.event === 'settings'));
 
         expect(service.notify('note.on', { key: 60, velocity: 1 })).toBe('sent');
@@ -124,7 +124,7 @@ describe('AudioService', () => {
         await until(() => log.lines.some((line) => line.includes('refused its settings')));
         expect(service.state).not.toBe('running');
         expect(log.lines.find((line) => line.includes('refused its settings'))).toBe(
-            'error: the audio service refused its settings (sine.gain: 7 is outside 0-1); ending it',
+            'error: the audio service refused its settings (string.gain: 7 is outside 0-1); ending it',
         );
         await until(() => log.lines.some((line) => line.includes('stopped unexpectedly')));
         await service.stop();
@@ -161,12 +161,12 @@ describe('AudioService', () => {
     it('rejects a request the audio service refuses, with its message', async () => {
         const { service } = fake('normal');
         await service.start();
-        const refused = service.request('settings.set', { 'sine.gain': 7 });
+        const refused = service.request('settings.set', { 'string.gain': 7 });
         await expect(refused).rejects.toBeInstanceOf(AudioServiceError);
         await expect(refused).rejects.toMatchObject({
             kind: 'rejected',
             code: -32000,
-            message: 'sine.gain: 7 is out of range (0 to 1)',
+            message: 'string.gain: 7 is out of range (0 to 1)',
         });
     });
 

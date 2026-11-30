@@ -1,5 +1,6 @@
-// Engine-correctness tests for the sine key model (Milestone 0, step 0.2), ported from the Rust
-// prototype: timing, clicks, determinism, silence and settings. How it sounds is measured by the
+// Engine-correctness tests for the modal string (step 1.2; first written for the sine key in step
+// 0.2, ported from the Rust prototype): timing, clicks, determinism, decay, dampers, silence and
+// settings. How it sounds is measured by the
 // sound-quality tests in analysis/tests/test_sound.py (step 1.1). Every test renders through the
 // real keyboard, built from a validated configuration by the test harness, and also checks that the
 // engine had nothing to recover from.
@@ -11,7 +12,7 @@
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/engine_core/render_offline.hpp>
 #include <pianolab/models/piano_key.hpp>
-#include <pianolab/models/sine_key.hpp>
+#include <pianolab/models/string_key.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -31,11 +32,12 @@ namespace {
 namespace ec = pianolab::engine_core;
 namespace models = pianolab::models;
 using Catch::Matchers::WithinAbs;
+using Catch::Matchers::WithinRel;
 
 using models::testing::sampleRate;
 constexpr int a4 = 69;
 
-/// A fresh keyboard of sine keys from the test configuration.
+/// A fresh keyboard of strings from the test configuration.
 models::PianoKeyboard makeKeyboard() {
     return models::testing::makeTestKeyboard();
 }
@@ -43,6 +45,11 @@ models::PianoKeyboard makeKeyboard() {
 /// The number of samples in `s` seconds at the test sample rate.
 std::size_t seconds(double s) {
     return static_cast<std::size_t>(std::lround(s * sampleRate));
+}
+
+/// An amplitude in decibels relative to full scale (1.0 = 0 dB).
+double decibels(float amplitude) {
+    return 20.0 * std::log10(static_cast<double>(amplitude));
 }
 
 /// The largest absolute sample value.
@@ -70,10 +77,15 @@ double measureFrequency(std::span<const float> samples) {
     return periods * sampleRate / (crossings.back() - crossings.front());
 }
 
-/// The sine key for MIDI `note`, which must be on the keyboard (A0-C8).
-const models::SineKey& sineKey(const models::PianoKeyboard& keyboard, int note) {
-    return std::get<models::SineKey>(
+/// The string for MIDI `note`, which must be on the keyboard (A0-C8).
+const models::StringKey& stringKey(const models::PianoKeyboard& keyboard, int note) {
+    return std::get<models::StringKey>(
         keyboard.keys.at(static_cast<std::size_t>(note - ec::lowestNote)));
+}
+
+/// The level a held A4 struck at full velocity rings at after `s` seconds, with `config`.
+double heldLevel(const models::StringConfig& config, double s) {
+    return config.gain * std::pow(10.0, -3.0 * s / models::decayT60(config, a4));
 }
 
 } // namespace
@@ -87,7 +99,7 @@ TEST_CASE("a released key falls silent and stops") {
     const auto out = ec::renderOffline(keyboard, events, seconds(1.5));
 
     CHECK(out.back() == 0.0F);
-    CHECK(models::isSilent(sineKey(keyboard, a4)));
+    CHECK(models::isSilent(stringKey(keyboard, a4)));
     CHECK(keyboard.diagnostics.total == 0);
 }
 
@@ -111,7 +123,7 @@ TEST_CASE("re-striking a ringing key does not click") {
 
     // A smooth sine of amplitude A changes by at most 2*pi*f/SR*A per sample. Allow twice that
     // for the attack glide; a click would be far bigger.
-    const double maxAmplitude = models::SineConfig{}.gain;
+    const double maxAmplitude = models::StringConfig{}.gain;
     const double limit = 2.0 * 2.0 * std::numbers::pi * 440.0 / sampleRate * maxAmplitude;
     double maxStep = 0.0;
     for (std::size_t i = 1; i < out.size(); ++i) {
@@ -148,7 +160,7 @@ TEST_CASE("piano validation fixes every part and names the setting") {
     models::PianoConfig config;
     config.render.sampleRate = 0.0;
     config.tuning.a4Hz = 1000.0;
-    config.sine.attackT60 = -0.1;
+    config.string.attackT60 = -0.1;
 
     const auto result = models::validate(config);
 
@@ -156,10 +168,10 @@ TEST_CASE("piano validation fixes every part and names the setting") {
     CHECK(result.errors[0].message.starts_with("render.sampleRate: 0 Hz is outside"));
     CHECK(result.errors[1].message.starts_with("tuning.a4Hz: 1000 Hz is outside"));
     CHECK(result.errors[2].message ==
-          "sine.attackT60: -0.1 s is outside 0.0005-1 s; using the default 0.005 s");
+          "string.attackT60: -0.1 s is outside 0.0005-1 s; using the default 0.005 s");
     CHECK(result.config->render.sampleRate == ec::RenderConfig{}.sampleRate);
     CHECK(result.config->tuning.a4Hz == ec::TuningConfig{}.a4Hz);
-    CHECK(result.config->sine.attackT60 == models::SineConfig{}.attackT60);
+    CHECK(result.config->string.attackT60 == models::StringConfig{}.attackT60);
 }
 
 TEST_CASE("a fixed configuration still makes a working keyboard") {
@@ -186,9 +198,9 @@ TEST_CASE("the tuning reference changes the pitch") {
     CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))), WithinAbs(432.0, 0.1));
 }
 
-TEST_CASE("the sine settings change the sound") {
+TEST_CASE("the string settings change the sound") {
     models::PianoConfig config = models::testing::testConfig();
-    config.sine.gain = 0.5;
+    config.string.gain = 0.5;
     auto keyboard = models::testing::makeTestKeyboard(config);
     const std::array events{ec::noteOn(0, a4, 1.0F)};
     const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
@@ -229,10 +241,11 @@ TEST_CASE("a ringing key takes new settings without a click") {
     // As in the re-strike test: a smooth sine at full gain changes by at most 2*pi*f/SR*A per
     // sample, and a click would be far bigger.
     const double limit =
-        2.0 * 2.0 * std::numbers::pi * 442.0 / sampleRate * models::SineConfig{}.gain;
+        2.0 * 2.0 * std::numbers::pi * 442.0 / sampleRate * models::StringConfig{}.gain;
     CHECK(maxStep(out) < limit);
     CHECK_THAT(measureFrequency(after), WithinAbs(442.0, 0.1));
-    CHECK_THAT(peak(after), WithinAbs(models::SineConfig{}.gain, 0.01));
+    // It keeps ringing where it was: the loudest point is right after the change.
+    CHECK_THAT(peak(after), WithinRel(heldLevel(models::StringConfig{}, 0.2), 0.02));
     CHECK(keyboard.diagnostics.total == 0);
 }
 
@@ -242,15 +255,16 @@ TEST_CASE("a fading key takes the new release time") {
         const std::array events{ec::noteOn(0, a4, 1.0F), ec::noteOff(seconds(0.1), a4)};
         static_cast<void>(ec::renderOffline(keyboard, events, seconds(0.15)));
         models::PianoConfig config = models::testing::testConfig();
-        config.sine.releaseT60 = releaseT60;
+        config.string.releaseT60 = releaseT60;
         ec::adoptSettings(keyboard, models::testing::makeTestKeyboard(config));
         const auto later = ec::renderOffline(keyboard, {}, seconds(0.5));
         return peak(std::span(later).last(seconds(0.05)));
     };
-    // At the change the key has faded to about 0.063. With the built-in 0.25 s it is silent half
-    // a second later; with 10 s it has only fallen to about 0.045 (10^(-3 * 0.5 / 10) of it).
-    CHECK(fadeWith(models::SineConfig{}.releaseT60) < 1e-3F);
-    CHECK(fadeWith(10.0) > 0.03F);
+    // At the change the key has faded to about 0.06. With the built-in 0.25 s it is silent half
+    // a second later; with 10 s it fades at the string's own pace instead (A4's held T60, about
+    // 4.6 s), so half a second later it's still about half as loud.
+    CHECK(fadeWith(models::StringConfig{}.releaseT60) < 1e-3F);
+    CHECK(fadeWith(10.0) > 0.02F);
 }
 
 TEST_CASE("a gain change is heard from the next strike") {
@@ -259,12 +273,105 @@ TEST_CASE("a gain change is heard from the next strike") {
     static_cast<void>(ec::renderOffline(keyboard, first, seconds(0.1)));
 
     models::PianoConfig louder = models::testing::testConfig();
-    louder.sine.gain = 0.5;
+    louder.string.gain = 0.5;
     ec::adoptSettings(keyboard, models::testing::makeTestKeyboard(louder));
     const auto ringing = ec::renderOffline(keyboard, {}, seconds(0.1));
-    CHECK_THAT(peak(ringing), WithinAbs(models::SineConfig{}.gain, 0.01));
+    CHECK_THAT(peak(ringing), WithinRel(heldLevel(models::StringConfig{}, 0.1), 0.02));
 
     const std::array again{ec::noteOn(0, a4, 1.0F)};
     const auto struck = ec::renderOffline(keyboard, again, seconds(0.2));
-    CHECK_THAT(peak(std::span(struck).last(seconds(0.05))), WithinAbs(0.5, 0.01));
+    CHECK_THAT(peak(std::span(struck).last(seconds(0.05))),
+               WithinRel(heldLevel(louder.string, 0.15), 0.02));
+}
+
+// --- Decay and dampers
+// --------------------------------------------------------------------------------
+
+TEST_CASE("a held note's decay time follows the keyboard") {
+    const models::StringConfig config;
+    CHECK_THAT(models::decayT60(config, ec::lowestNote), WithinRel(config.decayT60Low, 1e-12));
+    CHECK_THAT(models::decayT60(config, ec::highestNote), WithinRel(config.decayT60High, 1e-12));
+    // Evenly spread on a log scale: halfway along, the geometric mean.
+    const double middle = std::sqrt(config.decayT60Low * config.decayT60High);
+    const double halfway = (ec::lowestNote + ec::highestNote) / 2.0;
+    CHECK(models::decayT60(config, static_cast<int>(std::floor(halfway))) > middle);
+    CHECK(models::decayT60(config, static_cast<int>(std::ceil(halfway))) < middle);
+}
+
+TEST_CASE("a held note dies away by itself at its decay rate") {
+    auto keyboard = makeKeyboard();
+    const std::array events{ec::noteOn(0, a4, 1.0F)};
+    const auto out = ec::renderOffline(keyboard, events, seconds(2.0));
+    const auto at = [&out](double s) {
+        return static_cast<double>(peak(std::span(out).subspan(seconds(s), seconds(0.01))));
+    };
+    const models::StringConfig config;
+    CHECK_THAT(at(1.0), WithinRel(heldLevel(config, 1.0), 0.01));
+    CHECK_THAT(at(1.9) / at(0.9),
+               WithinRel(std::pow(10.0, -3.0 / models::decayT60(config, a4)), 0.01));
+    CHECK(keyboard.diagnostics.total == 0);
+}
+
+TEST_CASE("keys above the highest damper ring on when released") {
+    const auto render = [](int note, bool releaseIt) {
+        auto keyboard = makeKeyboard();
+        std::vector events{ec::noteOn(0, note, 1.0F)};
+        if (releaseIt) {
+            events.push_back(ec::noteOff(seconds(0.1), note));
+        }
+        return ec::renderOffline(keyboard, events, seconds(0.5));
+    };
+    const int lastDamped = static_cast<int>(models::StringConfig{}.highestDamper);
+    // Undamped: releasing changes nothing at all.
+    CHECK(render(lastDamped + 1, true) == render(lastDamped + 1, false));
+    CHECK(render(ec::highestNote, true) == render(ec::highestNote, false));
+    // Damped: the damper cuts it short.
+    const auto damped = render(lastDamped, true);
+    const auto held = render(lastDamped, false);
+    CHECK(peak(std::span(damped).last(seconds(0.1))) <
+          peak(std::span(held).last(seconds(0.1))) * 0.01F);
+}
+
+TEST_CASE("an undamped key still falls silent and stops once released") {
+    auto keyboard = makeKeyboard();
+    const std::array events{ec::noteOn(0, ec::highestNote, 1.0F),
+                            ec::noteOff(seconds(0.1), ec::highestNote)};
+    // C8 rings out over its own T60 (1 s): below -100 dB after about 1.7 s.
+    const auto out = ec::renderOffline(keyboard, events, seconds(2.5));
+    CHECK(out.back() == 0.0F);
+    CHECK(models::isSilent(stringKey(keyboard, ec::highestNote)));
+}
+
+TEST_CASE("a held key that has died away falls silent and stops") {
+    // Without this a held string's level would decay on into denormals, which are slow.
+    auto keyboard = makeKeyboard();
+    const std::array events{ec::noteOn(0, ec::highestNote, 1.0F)};
+    const auto out = ec::renderOffline(keyboard, events, seconds(2.5));
+    CHECK(out.back() == 0.0F);
+    const auto& key = stringKey(keyboard, ec::highestNote);
+    CHECK_FALSE(key.state.released);
+    CHECK(models::isSilent(key));
+    CHECK(key.state.level == 0.0);
+}
+
+TEST_CASE("every key can have a damper, from the settings") {
+    models::PianoConfig config = models::testing::testConfig();
+    config.string.highestDamper = static_cast<std::size_t>(ec::highestNote);
+    auto keyboard = models::testing::makeTestKeyboard(config);
+    const std::array events{ec::noteOn(0, ec::highestNote, 1.0F),
+                            ec::noteOff(seconds(0.1), ec::highestNote)};
+    const auto out = ec::renderOffline(keyboard, events, seconds(0.5));
+    // The damper's 0.25 s T60, not C8's own 1 s: well under -60 dB 0.35 s after release.
+    CHECK(decibels(peak(std::span(out).last(seconds(0.05)))) < -60.0);
+}
+
+TEST_CASE("detail and the highest damper are checked") {
+    models::PianoConfig config = models::testing::testConfig();
+    config.string.detail = models::maxModes + 1;
+    config.string.highestDamper = 109;
+    const auto result = models::validate(config);
+    REQUIRE(result.errors.size() == 2);
+    CHECK(result.errors[0].message.starts_with("string.highestDamper: 109 is outside 21-108"));
+    CHECK(result.errors[1].message.starts_with("string.detail: 2 modes is outside 1-1 modes"));
+    CHECK(result.config->string.detail == models::StringConfig{}.detail);
 }

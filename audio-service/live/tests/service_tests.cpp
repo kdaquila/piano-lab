@@ -151,14 +151,14 @@ TEST_CASE("notes from the screen are played, with no reply") {
 TEST_CASE("settings.init starts with the settings given, and opens the devices") {
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
-                                    R"({"sine.gain":0.5,"midi.inputs":["Pads"]}})");
+                                    R"({"string.gain":0.5,"midi.inputs":["Pads"]}})");
     REQUIRE(lines.size() == 2);
     CHECK(lines[0].starts_with(R"({"jsonrpc":"2.0","id":1,"result":{)"));
-    CHECK(lines[0].contains(R"("sine.gain":0.5)"));
+    CHECK(lines[0].contains(R"("string.gain":0.5)"));
     CHECK(lines[0].contains(R"("tuning.a4Hz":440)")); // the rest are the built-in values
     CHECK(lines[1].starts_with(R"({"jsonrpc":"2.0","method":"settings","params":{"values":{)"));
     REQUIRE(service.calls.restarts.size() == 1);
-    CHECK(service.calls.restarts[0].piano.sine.gain == 0.5);
+    CHECK(service.calls.restarts[0].piano.string.gain == 0.5);
     CHECK(service.calls.restarts[0].midi.inputs == std::vector<std::string>{"Pads"});
     CHECK(service.state.started);
 
@@ -184,9 +184,9 @@ TEST_CASE("until settings.init, nothing else is done and no device is opened") {
 TEST_CASE("settings.init keeps the built-in value for one it can't use, and starts anyway") {
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
-                                    R"({"sine.gain":2,"tuning.a4Hz":442,"sine.gian":1}})");
+                                    R"({"string.gain":2,"tuning.a4Hz":442,"string.gian":1}})");
     REQUIRE(lines.size() == 2);
-    CHECK(lines[0].contains(R"("sine.gain":0.25)")); // the built-in value
+    CHECK(lines[0].contains(R"("string.gain":0.25)")); // the built-in value
     CHECK(lines[0].contains(R"("tuning.a4Hz":442)"));
     CHECK(service.state.started);
     REQUIRE(service.calls.restarts.size() == 1);
@@ -197,45 +197,47 @@ TEST_CASE("settings.init keeps the built-in value for one it can't use, and star
             warnings.push_back(line.message);
         }
     }
-    CHECK(warnings == std::vector<std::string>{
-                          "settings.init: sine.gain: 2 is outside 0-1; using the built-in value",
-                          "settings.init: unknown setting 'sine.gian'; using the built-in value"});
+    CHECK(warnings ==
+          std::vector<std::string>{
+              "settings.init: string.gain: 2 is outside 0-1; using the built-in value",
+              "settings.init: unknown setting 'string.gian'; using the built-in value"});
 }
 
 TEST_CASE("a piano setting changes the playing piano") {
     Service service;
     const auto lines = service.send(
-        R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"sine.gain":0.5}})");
+        R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"string.gain":0.5}})");
     REQUIRE(lines.size() == 2);
     CHECK(lines[0].starts_with(R"({"jsonrpc":"2.0","id":3,"result":{)"));
     CHECK(lines[1].starts_with(R"({"jsonrpc":"2.0","method":"settings","params":{"values":{)"));
-    CHECK(lines[1].contains(R"("sine.gain":0.5)"));
+    CHECK(lines[1].contains(R"("string.gain":0.5)"));
     REQUIRE(service.calls.pianos.size() == 1);
-    CHECK(service.calls.pianos[0].sine.gain == 0.5);
+    CHECK(service.calls.pianos[0].string.gain == 0.5);
     CHECK(service.calls.restarts.empty());
 }
 
 TEST_CASE("a device setting reopens the devices") {
     Service service;
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":4,"method":"settings.set","params":)"
-                                    R"({"midi.inputs":["Digital Piano"],"sine.gain":0.5}})");
+                                    R"({"midi.inputs":["Digital Piano"],"string.gain":0.5}})");
     REQUIRE(lines.size() == 2);
     REQUIRE(service.calls.restarts.size() == 1);
     CHECK(service.calls.restarts[0].midi.inputs == std::vector<std::string>{"Digital Piano"});
-    CHECK(service.calls.restarts[0].piano.sine.gain == 0.5); // the new devices get the new piano
+    CHECK(service.calls.restarts[0].piano.string.gain == 0.5); // the new devices get the new piano
     CHECK(service.calls.pianos.empty());
 }
 
 TEST_CASE("bad setting changes are rejected whole, and nothing changes") {
     Service service;
-    const auto lines = service.send(R"({"jsonrpc":"2.0","id":5,"method":"settings.set","params":)"
-                                    R"({"sine.gain":0.5,"sine.releaseT60":100,"sine.gian":1}})");
+    const auto lines =
+        service.send(R"({"jsonrpc":"2.0","id":5,"method":"settings.set","params":)"
+                     R"({"string.gain":0.5,"string.releaseT60":100,"string.gian":1}})");
     REQUIRE(lines.size() == 1);
     CHECK(lines[0] == R"({"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":)"
-                      R"("sine.releaseT60: 100 s is outside 0.01-30 s; )"
-                      R"(unknown setting 'sine.gian'"}})");
+                      R"("string.releaseT60: 100 s is outside 0.01-30 s; )"
+                      R"(unknown setting 'string.gian'"}})");
     CHECK(service.calls.pianos.empty());
-    CHECK(service.state.settings.piano.sine.gain == pianolab::models::SineConfig{}.gain);
+    CHECK(service.state.settings.piano.string.gain == pianolab::models::StringConfig{}.gain);
 }
 
 TEST_CASE("setting a value it already has changes nothing") {

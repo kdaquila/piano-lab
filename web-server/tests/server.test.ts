@@ -245,13 +245,13 @@ describe('the browser protections', () => {
         const evil = { origin: 'http://evil.example' };
         const refused = await call('POST', '/api/v0/settings', {
             headers: evil,
-            body: '{"sine.gain":0.3}',
+            body: '{"string.gain":0.3}',
         });
         expect(refused.status).toBe(403);
         expect((await call('GET', '/api/v0/settings', { headers: evil })).status).toBe(200);
         const own = { origin: `http://localhost:${port}` };
         expect(
-            (await call('POST', '/api/v0/settings', { headers: own, body: '{"sine.gain":0.3}' }))
+            (await call('POST', '/api/v0/settings', { headers: own, body: '{"string.gain":0.3}' }))
                 .status,
         ).toBe(200);
     });
@@ -259,7 +259,7 @@ describe('the browser protections', () => {
     it('refuse bodies that aren’t JSON, and oversized ones', async () => {
         const form = await call('POST', '/api/v0/settings', {
             headers: { 'content-type': 'text/plain' },
-            body: '{"sine.gain":0.3}',
+            body: '{"string.gain":0.3}',
         });
         expect(form.status).toBe(415);
         expect(form.body).toMatchObject({ error: { code: 'unsupported-media-type' } });
@@ -296,19 +296,25 @@ describe('the requests', () => {
         expect((await call('GET', '/api/v0/settings')).body).toMatchObject({ 'tuning.a4Hz': 442 });
 
         const outOfRange = await call('POST', '/api/v0/settings', {
-            body: '{"sine.gain":7,"sine.gian":1}',
+            body: '{"string.gain":7,"string.gian":1}',
         });
         expect(outOfRange).toEqual({
             status: 422,
             body: {
                 error: {
                     code: 'refused',
-                    message: "sine.gain: 7 is outside 0-1; unknown setting 'sine.gian'",
+                    message: "string.gain: 7 is outside 0-1; unknown setting 'string.gian'",
                 },
             },
         });
 
-        for (const body of ['{"bad name":1}', '{"sine.gain":true}', '[1]', '{"sine.gain":', '']) {
+        for (const body of [
+            '{"bad name":1}',
+            '{"string.gain":true}',
+            '[1]',
+            '{"string.gain":',
+            '',
+        ]) {
             const reply = await call('POST', '/api/v0/settings', { body });
             expect(reply.status, body).toBe(400);
             expect(reply.body, body).toMatchObject({ error: { code: 'invalid-request' } });
@@ -444,7 +450,7 @@ describe('the WebSocket', () => {
         expect(events[0]).toEqual({ type: 'service', state: 'running' });
         expect(events[1]).toMatchObject({
             type: 'settings',
-            values: { 'sine.gain': expect.any(Number) },
+            values: { 'string.gain': expect.any(Number) },
         });
         expect(events[2]).toEqual({ type: 'keys', keys: [] });
         expect(events[3]).toEqual({ type: 'problems', problems: [] });
@@ -466,14 +472,14 @@ describe('the WebSocket', () => {
         first.socket.send(JSON.stringify({ type: 'note.on', key: 60, velocity: 0.7 }));
         await until(() => second.events.some((e) => e.type === 'keys' && e.keys.includes(60)));
 
-        first.socket.send(JSON.stringify({ type: 'settings.set', values: { 'sine.gain': 0.4 } }));
+        first.socket.send(JSON.stringify({ type: 'settings.set', values: { 'string.gain': 0.4 } }));
         await until(() =>
-            second.events.some((e) => e.type === 'settings' && e.values['sine.gain'] === 0.4),
+            second.events.some((e) => e.type === 'settings' && e.values['string.gain'] === 0.4),
         );
         // The sender hears about its own change the same way.
         await expect
             .poll(() =>
-                first.events.some((e) => e.type === 'settings' && e.values['sine.gain'] === 0.4),
+                first.events.some((e) => e.type === 'settings' && e.values['string.gain'] === 0.4),
             )
             .toBe(true);
         first.socket.close();
@@ -490,11 +496,11 @@ describe('the WebSocket', () => {
         ]) {
             sender.socket.send(text);
         }
-        sender.socket.send(JSON.stringify({ type: 'settings.set', values: { 'sine.gain': 7 } }));
+        sender.socket.send(JSON.stringify({ type: 'settings.set', values: { 'string.gain': 7 } }));
         await until(() => sender.events.filter((e) => e.type === 'error').length === 4);
         expect(sender.events.findLast((e) => e.type === 'error')).toEqual({
             type: 'error',
-            message: 'sine.gain: 7 is outside 0-1',
+            message: 'string.gain: 7 is outside 0-1',
         });
         expect(other.events.some((e) => e.type === 'error')).toBe(false);
         sender.socket.close();

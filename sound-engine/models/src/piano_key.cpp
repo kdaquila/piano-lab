@@ -4,7 +4,7 @@
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
 #include <pianolab/models/piano_key.hpp>
-#include <pianolab/models/sine_key.hpp>
+#include <pianolab/models/string_key.hpp>
 
 #include <iterator>
 #include <span>
@@ -15,9 +15,9 @@
 
 namespace pianolab::models {
 
-static_assert(engine_core::KeyModel<SineKey>);
+static_assert(engine_core::KeyModel<StringKey>);
 static_assert(engine_core::KeyModel<PianoKey>);
-static_assert(engine_core::AdoptsSettings<SineKey>);
+static_assert(engine_core::AdoptsSettings<StringKey>);
 static_assert(engine_core::AdoptsSettings<PianoKey>);
 
 namespace {
@@ -70,25 +70,25 @@ bool isSilent(const PianoKey& key) noexcept {
 engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
     auto render = engine_core::validate(config.render, "render.");
     auto tuning = engine_core::validate(config.tuning, "tuning.");
-    auto sine = validate(config.sine, "sine.");
+    auto string = validate(config.string, "string.");
 
     std::vector<engine_core::Error> errors;
-    for (auto* part : {&render.errors, &tuning.errors, &sine.errors}) {
+    for (auto* part : {&render.errors, &tuning.errors, &string.errors}) {
         errors.insert(errors.end(), std::make_move_iterator(part->begin()),
                       std::make_move_iterator(part->end()));
     }
     const PianoConfig checked{
-        .render = *render.config, .tuning = *tuning.config, .sine = *sine.config};
+        .render = *render.config, .tuning = *tuning.config, .string = *string.config};
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }
 
 PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config) {
     const auto render = engine_core::validPart(config, &PianoConfig::render);
-    const auto sine = engine_core::validPart(config, &PianoConfig::sine);
+    const auto string = engine_core::validPart(config, &PianoConfig::string);
     const double a4Hz = config->tuning.a4Hz;
     const double sampleRate = render->sampleRate;
     return engine_core::makeKeyboard<PianoKey>(render, [&](int note) -> PianoKey {
-        return makeSineKey(engine_core::equalTemperament(note, a4Hz), sine, sampleRate);
+        return makeStringKey(note, engine_core::equalTemperament(note, a4Hz), string, sampleRate);
     });
 }
 

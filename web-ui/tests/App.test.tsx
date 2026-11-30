@@ -40,8 +40,8 @@ function connect(store: ReturnType<typeof createPianoStore>): void {
         const state = store.getState();
         state.setConnection('open');
         state.setService('running');
-        state.setSchema([number('sine.gain', 0, 1), number('sine.releaseT60', 0.01, 30, 's')]);
-        state.setSettings({ 'sine.gain': 0.25, 'sine.releaseT60': 0.25 });
+        state.setSchema([number('string.gain', 0, 1), number('string.releaseT60', 0.01, 30, 's')]);
+        state.setSettings({ 'string.gain': 0.25, 'string.releaseT60': 0.25 });
     });
 }
 
@@ -64,7 +64,7 @@ describe('the web UI', () => {
         expect(release.getAttribute('aria-valuetext')).toBe('0.25 s');
 
         fireEvent.keyDown(volume, { key: 'PageUp' });
-        expect(sender.setSettings).toHaveBeenLastCalledWith({ 'sine.gain': 0.3 });
+        expect(sender.setSettings).toHaveBeenLastCalledWith({ 'string.gain': 0.3 });
     });
 
     it('keeps a released slider’s value while piano-lab confirms it, and goes back if it doesn’t', () => {
@@ -76,7 +76,9 @@ describe('the web UI', () => {
             fireEvent.keyDown(volume, { key: 'PageUp' });
             // Not confirmed yet: the slider keeps the new value rather than snapping back.
             expect(volume.getAttribute('aria-valuetext')).toBe('30%');
-            act(() => store.getState().setSettings({ 'sine.gain': 0.3, 'sine.releaseT60': 0.25 }));
+            act(() =>
+                store.getState().setSettings({ 'string.gain': 0.3, 'string.releaseT60': 0.25 }),
+            );
             expect(volume.getAttribute('aria-valuetext')).toBe('30%');
 
             // A change piano-lab never confirms gives way to the value it has.

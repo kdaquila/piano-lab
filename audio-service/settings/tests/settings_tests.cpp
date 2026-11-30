@@ -29,11 +29,11 @@ std::vector<std::string> messages(const std::vector<pianolab::engine_core::Error
 
 TEST_CASE("out-of-range values are replaced by validation, which names the setting") {
     settings::Settings given;
-    given.piano.sine.attackT60 = -0.1;
+    given.piano.string.attackT60 = -0.1;
     given.audio.sampleRate = 1.0;
     const auto piano = pianolab::models::validate(given.piano);
     CHECK(messages(piano.errors) ==
-          std::vector<std::string>{"sine.attackT60: -0.1 s is outside 0.0005-1 s; using the "
+          std::vector<std::string>{"string.attackT60: -0.1 s is outside 0.0005-1 s; using the "
                                    "default 0.005 s"});
     const auto audio = settings::validate(given.audio);
     CHECK(messages(audio.errors) ==
@@ -44,7 +44,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 11);
+    REQUIRE(infos.size() == 15);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -53,13 +53,17 @@ TEST_CASE("every setting is described, in the file's order") {
         REQUIRE(info != infos.end());
         return *info;
     };
-    const auto gain = find("sine.gain");
+    const auto gain = find("string.gain");
     CHECK(gain.kind == settings::Kind::Number);
     CHECK(gain.min == 0.0);
     CHECK(gain.max == 1.0);
-    CHECK(std::get<double>(gain.defaultValue) == pianolab::models::SineConfig{}.gain);
+    CHECK(std::get<double>(gain.defaultValue) == pianolab::models::StringConfig{}.gain);
     CHECK_FALSE(gain.integer);
     CHECK_FALSE(gain.restartsDevices);
+
+    const auto damper = find("string.highestDamper");
+    CHECK(damper.integer);
+    CHECK(std::get<double>(damper.defaultValue) == 90.0);
 
     const auto bufferSize = find("audio.bufferSize");
     CHECK(bufferSize.integer);
@@ -80,7 +84,7 @@ TEST_CASE("every section is described, in the file's order") {
     for (const auto& section : sections) {
         names.push_back(section.name);
     }
-    CHECK(names == std::vector<std::string>{"audio", "midi", "tuning", "sine", "render"});
+    CHECK(names == std::vector<std::string>{"audio", "midi", "tuning", "string", "render"});
     CHECK(sections[0].devices);
     CHECK(sections[1].devices);
     CHECK_FALSE(sections[2].devices);
@@ -111,12 +115,12 @@ TEST_CASE("values are read by name") {
 
 TEST_CASE("valid changes are applied by name") {
     const auto changed = settings::withChanges(
-        {}, {{"sine.gain", 0.5},
+        {}, {{"string.gain", 0.5},
              {"render.maxBlock", 256.0},
              {"audio.type", std::string("ASIO")},
              {"midi.inputs", std::vector<std::string>{"Digital Piano", "Pads"}}});
     REQUIRE(changed);
-    CHECK(changed->piano.sine.gain == 0.5);
+    CHECK(changed->piano.string.gain == 0.5);
     CHECK(changed->piano.render.maxBlock == 256);
     CHECK(changed->audio.type == "ASIO");
     CHECK(changed->midi.inputs == std::vector<std::string>{"Digital Piano", "Pads"});
@@ -124,8 +128,8 @@ TEST_CASE("valid changes are applied by name") {
 }
 
 TEST_CASE("bad changes are rejected together, each with its reason") {
-    const auto changed = settings::withChanges({}, {{"sine.gain", 2.0},
-                                                    {"sine.gian", 0.5},
+    const auto changed = settings::withChanges({}, {{"string.gain", 2.0},
+                                                    {"string.gian", 0.5},
                                                     {"tuning.a4Hz", std::string("high")},
                                                     {"audio.sampleRate", 1.0},
                                                     {"audio.bufferSize", 64.5},
@@ -141,10 +145,10 @@ TEST_CASE("bad changes are rejected together, each with its reason") {
               "audio.bufferSize: expected a whole number, 0 or more, found 64.5",
               "midi.inputs: expected a list of names, found text",
               "tuning.a4Hz: expected a number, found text",
-              "sine.gain: 2 is outside 0-1",
+              "string.gain: 2 is outside 0-1",
               "render.maxBlock: 0 samples is outside 1-8192 samples",
               "unknown setting 'render.sampleRate'",
-              "unknown setting 'sine.gian'",
+              "unknown setting 'string.gian'",
           });
 }
 
@@ -153,7 +157,7 @@ TEST_CASE("numbers that can't be valid are rejected, not converted") {
                              std::numeric_limits<double>::infinity()}) {
         INFO(bad);
         CHECK_FALSE(settings::withChanges({}, {{"render.maxBlock", bad}}));
-        CHECK_FALSE(settings::withChanges({}, {{"sine.gain", bad}}));
+        CHECK_FALSE(settings::withChanges({}, {{"string.gain", bad}}));
     }
     const auto huge = settings::withChanges({}, {{"audio.bufferSize", 1e20}});
     REQUIRE_FALSE(huge);

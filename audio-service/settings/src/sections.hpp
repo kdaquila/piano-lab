@@ -3,7 +3,7 @@
 // The settings file's sections, listed once for the library's own files.
 
 #include <pianolab/engine_core/tuning.hpp>
-#include <pianolab/models/sine_key.hpp>
+#include <pianolab/models/string_key.hpp>
 #include <pianolab/settings/settings.hpp>
 
 #include <string_view>
@@ -13,7 +13,7 @@ namespace pianolab::settings::detail {
 
 /// One section of the settings file.
 struct Section {
-    std::string_view name;  ///< e.g. "sine"; settings are named "sine.gain"
+    std::string_view name;  ///< e.g. "string"; settings are named "string.gain"
     std::string_view about; ///< one line on what it's for, for the file
     bool devices = false;   ///< it sets up the audio or MIDI devices, not the piano
     /// A name the file can't set in this section although people may expect it to; empty when
@@ -44,12 +44,12 @@ template <typename S, typename F> void forEachSection(S& settings, const F& visi
                   .notSettable = {},
                   .notSettableReason = {}},
           settings.piano.tuning, engine_core::tuningConfigFields);
-    visit(Section{.name = "sine",
-                  .about = "The sine key model: one sine per key",
+    visit(Section{.name = "string",
+                  .about = "The strings: how each key's string rings, decays and is damped",
                   .devices = false,
                   .notSettable = {},
                   .notSettableReason = {}},
-          settings.piano.sine, models::sineConfigFields);
+          settings.piano.string, models::stringConfigFields);
     visit(Section{.name = "render",
                   .about = "How the engine renders (the sample rate comes from the audio device)",
                   .devices = false,

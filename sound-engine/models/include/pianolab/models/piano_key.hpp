@@ -4,7 +4,7 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
-#include <pianolab/models/sine_key.hpp>
+#include <pianolab/models/string_key.hpp>
 
 #include <cstddef>
 #include <span>
@@ -15,7 +15,7 @@ namespace pianolab::models {
 
 /// Any key model. A new model is added here, and the compiler then checks every place that
 /// handles keys knows about it.
-using PianoKey = std::variant<SineKey>;
+using PianoKey = std::variant<StringKey>;
 
 /// Strikes the model `key` holds with `velocity` (0-1) and returns the struck key.
 [[nodiscard]] PianoKey strike(const PianoKey& key, float velocity) noexcept;
@@ -42,15 +42,15 @@ using PianoKeyboard = engine_core::Keyboard<PianoKey>;
 struct PianoConfig {
     engine_core::RenderConfig render;
     engine_core::TuningConfig tuning;
-    SineConfig sine;
+    StringConfig string;
 };
 
 /// Validates the whole piano configuration. Always returns a usable one: every out-of-range
 /// value is replaced with its built-in default and reported as an `Error` naming the setting,
-/// e.g. "sine.attackT60: ...".
+/// e.g. "string.attackT60: ...".
 [[nodiscard]] engine_core::Validated<PianoConfig> validate(const PianoConfig& config);
 
-/// A keyboard of sine keys in equal temperament, built from a validated configuration. Setup
+/// A keyboard of modal strings in equal temperament, built from a validated configuration. Setup
 /// code: call before audio starts. Can't fail, because the configuration is already valid.
 [[nodiscard]] PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config);
 

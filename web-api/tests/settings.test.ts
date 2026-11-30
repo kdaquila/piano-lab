@@ -11,7 +11,7 @@ describe('SettingValues', () => {
     it('accepts settings by name', () => {
         expect(values.Check({})).toBe(true);
         expect(
-            values.Check({ 'sine.gain': 0.5, 'audio.type': 'ASIO', 'midi.inputs': ['A', 'B'] }),
+            values.Check({ 'string.gain': 0.5, 'audio.type': 'ASIO', 'midi.inputs': ['A', 'B'] }),
         ).toBe(true);
     });
 
@@ -19,11 +19,11 @@ describe('SettingValues', () => {
         for (const name of [
             '',
             'bad name',
-            'sine.',
+            'string.',
             '.gain',
             '1st.gain',
             '__proto__.x',
-            'sine..gain',
+            'string..gain',
         ]) {
             expect(values.Check({ [name]: 1 }), name).toBe(false);
         }
@@ -40,7 +40,7 @@ describe('SettingValues', () => {
             'x'.repeat(257),
             Array(65).fill('x'),
         ]) {
-            expect(values.Check({ 'sine.gain': value }), JSON.stringify(value).slice(0, 40)).toBe(
+            expect(values.Check({ 'string.gain': value }), JSON.stringify(value).slice(0, 40)).toBe(
                 false,
             );
         }

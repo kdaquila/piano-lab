@@ -111,7 +111,7 @@ describe('the link to piano-lab', () => {
         const socket = sockets[0];
         socket?.open();
         socket?.receive({ type: 'service', state: 'running' });
-        socket?.receive({ type: 'settings', values: { 'sine.gain': 0.5 } });
+        socket?.receive({ type: 'settings', values: { 'string.gain': 0.5 } });
         socket?.receive({ type: 'keys', keys: [60, 64] });
         socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
         socket?.receive({
@@ -125,16 +125,16 @@ describe('the link to piano-lab', () => {
             type: 'problems',
             problems: [{ level: 'warning', message: 'no MIDI inputs found' }],
         });
-        socket?.receive({ type: 'error', message: 'sine.gain: 7 is out of range' });
+        socket?.receive({ type: 'error', message: 'string.gain: 7 is out of range' });
         const state = store.getState();
         expect(state.service).toBe('running');
-        expect(state.settings).toEqual({ 'sine.gain': 0.5 });
+        expect(state.settings).toEqual({ 'string.gain': 0.5 });
         expect(state.heldKeys).toEqual({ 60: true, 64: true });
         expect(state.devices).toEqual({ audio: [], midi: ['Pads'] });
         expect(state.problems).toEqual([{ level: 'warning', message: 'no MIDI inputs found' }]);
         expect(state.logIds.map((id) => state.logById[id]?.message)).toEqual([
             'no MIDI inputs found',
-            'sine.gain: 7 is out of range',
+            'string.gain: 7 is out of range',
         ]);
         expect(state.logById[state.logIds[0] ?? 0]).toMatchObject({ at: 5, problem: true });
     });
@@ -155,10 +155,10 @@ describe('the link to piano-lab', () => {
         expect(live.send({ type: 'note.on', key: 60, velocity: 1 })).toBe(false);
         socket?.open();
         expect(live.send({ type: 'note.on', key: 60, velocity: 1 })).toBe(true);
-        expect(live.setSettings({ 'sine.gain': 0.3 })).toBe(true);
+        expect(live.setSettings({ 'string.gain': 0.3 })).toBe(true);
         expect(socket?.sent).toEqual([
             { type: 'note.on', key: 60, velocity: 1 },
-            { type: 'settings.set', values: { 'sine.gain': 0.3 } },
+            { type: 'settings.set', values: { 'string.gain': 0.3 } },
         ]);
     });
 
@@ -195,7 +195,7 @@ describe('the link to piano-lab', () => {
             at: 1,
             problem: true,
         });
-        sockets[0]?.receive({ type: 'error', message: 'sine.gain: 7 is out of range' });
+        sockets[0]?.receive({ type: 'error', message: 'string.gain: 7 is out of range' });
         sockets[0]?.drop();
         await vi.advanceTimersByTimeAsync(firstRetryMs);
         sockets[1]?.open();
@@ -208,7 +208,7 @@ describe('the link to piano-lab', () => {
         });
         const state = store.getState();
         expect(state.logIds.map((id) => state.logById[id]?.message)).toEqual([
-            'sine.gain: 7 is out of range',
+            'string.gain: 7 is out of range',
             'no MIDI inputs found',
         ]);
     });

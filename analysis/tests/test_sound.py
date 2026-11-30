@@ -55,15 +55,54 @@ def test_loudness_follows_velocity(tmp_path: Path) -> None:
 
 
 def test_the_damper_stops_a_note_in_its_release_time(tmp_path: Path) -> None:
-    played = play([Note(A4, start=0.0, beats=1.0)], tmp_path, "[sine]\nreleaseT60 = 0.4\n")
+    played = play([Note(A4, start=0.0, beats=1.0)], tmp_path, "[string]\nreleaseT60 = 0.4\n")
     (note,) = played.report.notes
-    released = note.decay[-1]
+    held, released = note.decay
+    assert held.t60 == pytest.approx(decay_t60(A4), rel=0.05)
     assert released.start == pytest.approx(1.0, abs=0.06)
     assert released.t60 == pytest.approx(0.4, rel=0.05)
-    # The render runs until the piano is silent (below -100 dB): about 1.67 T60 after release.
-    assert played.audio.duration == pytest.approx(1.0 + 0.4 * 100 / 60, abs=0.1)
+    # The render runs until the piano is silent: below -100 dB, 0.4 s for every 60 dB down.
+    assert played.audio.duration == pytest.approx(
+        1.0 + 0.4 * (released.start_db + 100) / 60, abs=0.05
+    )
     curve = level(played.audio)
     assert float(np.min(curve.db[curve.times > 1.0])) < -90.0
+
+
+#: Held-note decay times for the decay tests: 20 s at A0, 2 s at C8, spread evenly between on a
+#: log scale.
+DECAY = "[string]\ndecayT60Low = 20\ndecayT60High = 2\n"
+
+
+def decay_t60(midi: int, low: float = 30.0, high: float = 1.0) -> float:
+    """A held note's T60: `low` at A0 and `high` at C8 (piano-lab's built-in values by default),
+    spread evenly between on a log scale."""
+    return float(low * (high / low) ** ((midi - 21) / 87))
+
+
+@pytest.mark.parametrize("midi", [21, 45, A4, 84, 108])
+def test_a_held_note_dies_away_in_its_decay_time(midi: int, tmp_path: Path) -> None:
+    """A0, A2, A4, C6 and C8, held for 3 s (C8 for 1 s, before it fades into silence)."""
+    beats = 1.0 if midi == 108 else 3.0
+    played = play([Note(midi, start=0.0, beats=beats)], tmp_path, DECAY)
+    (note,) = played.report.notes
+    assert note.decay[0].t60 == pytest.approx(decay_t60(midi, 20.0, 2.0), rel=0.03)
+
+
+def test_the_top_keys_have_no_dampers(tmp_path: Path) -> None:
+    """Above F#6 a released key rings on at its own pace, as on a grand; F#6 is damped."""
+    for midi, damped in [(90, True), (91, False), (100, False)]:
+        played = play([Note(midi, start=0.0, beats=0.5)], tmp_path / str(midi), DECAY)
+        (note,) = played.report.notes
+        own = decay_t60(midi, 20.0, 2.0)
+        if damped:
+            held, released = note.decay
+            assert held.t60 == pytest.approx(own, rel=0.05)
+            assert released.t60 == pytest.approx(0.25, rel=0.05)
+        else:
+            (ringing,) = note.decay
+            assert ringing.t60 == pytest.approx(own, rel=0.03)
+            assert ringing.end > 1.0 + own * 0.5
 
 
 def test_notes_start_when_they_are_played(tmp_path: Path) -> None:

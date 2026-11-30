@@ -42,7 +42,7 @@ inline constexpr int failed = -32'000;
 /// One setting's value: a number, a text, or a list of texts (e.g. MIDI input names).
 using SettingValue = std::variant<double, std::string, std::vector<std::string>>;
 
-/// Settings by name, e.g. `{"sine.gain": 0.5}`.
+/// Settings by name, e.g. `{"string.gain": 0.5}`.
 using SettingValues = std::map<std::string, SettingValue>;
 
 /// `note.on`: a key pressed on screen.
@@ -112,7 +112,7 @@ struct RpcError {
 
 /// How one setting is described in the settings schema (see `SettingsSchema`).
 struct SettingInfo {
-    std::string name;             ///< e.g. "sine.gain"
+    std::string name;             ///< e.g. "string.gain"
     std::string kind;             ///< "number", "text" or "textList"
     std::optional<double> min;    ///< numbers only: the smallest valid value
     std::optional<double> max;    ///< numbers only: the largest valid value
@@ -126,7 +126,7 @@ struct SettingInfo {
 
 /// One section of the settings file, as the web server's settings layer reads and writes it.
 struct SectionInfo {
-    std::string name;              ///< e.g. "sine"
+    std::string name;              ///< e.g. "string"
     std::string about;             ///< one line on what it's for, for the file
     bool devices = false;          ///< it sets up the audio or MIDI devices, not the piano
     std::string notSettable;       ///< a name the section can't set; empty when there's none

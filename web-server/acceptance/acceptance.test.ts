@@ -138,15 +138,15 @@ async function levelOfA4(live: { socket: WebSocket; events: Event[] }, ms = 400)
 describe('step 0.6 acceptance', () => {
     it('a scripted client changes the volume and sees the level change', async () => {
         const live = await client();
-        live.socket.send(JSON.stringify({ type: 'settings.set', values: { 'sine.gain': 0.05 } }));
+        live.socket.send(JSON.stringify({ type: 'settings.set', values: { 'string.gain': 0.05 } }));
         await until(() =>
-            live.events.some((e) => e.type === 'settings' && e.values['sine.gain'] === 0.05),
+            live.events.some((e) => e.type === 'settings' && e.values['string.gain'] === 0.05),
         );
         const quiet = await levelOfA4(live);
 
-        live.socket.send(JSON.stringify({ type: 'settings.set', values: { 'sine.gain': 0.2 } }));
+        live.socket.send(JSON.stringify({ type: 'settings.set', values: { 'string.gain': 0.2 } }));
         await until(() =>
-            live.events.some((e) => e.type === 'settings' && e.values['sine.gain'] === 0.2),
+            live.events.some((e) => e.type === 'settings' && e.values['string.gain'] === 0.2),
         );
         const louder = await levelOfA4(live);
 
@@ -160,7 +160,7 @@ describe('step 0.6 acceptance', () => {
     it('a flood of control messages causes no audio glitches', async () => {
         const before = (await api<Status>('GET', '/api/v0/status')).audio as AudioStatus;
         const live = await client();
-        await api('POST', '/api/v0/settings', { 'sine.gain': 0.02 });
+        await api('POST', '/api/v0/settings', { 'string.gain': 0.02 });
         const started = Date.now();
         let sent = 0;
         for (let round = 0; round < 50; round++) {

@@ -5,7 +5,7 @@ piano-lab's C++ is written in a **pragmatic functional style**: plain data, free
 ## The rules
 
 ### 1. Data is plain structs
-- Use aggregates: public fields, no getters or setters, default member values, and designated initializers to build them (`SineConfig{.gain = 0.25}`).
+- Use aggregates: public fields, no getters or setters, default member values, and designated initializers to build them (`StringConfig{.gain = 0.25}`).
 - A `class` with private state is the exception. Use one only when it genuinely protects an invariant or owns a resource (RAII). It should be rare.
 
 ### 2. Behaviour is free functions
@@ -15,7 +15,7 @@ piano-lab's C++ is written in a **pragmatic functional style**: plain data, free
 - Maths (tuning, coefficients, modal frequencies, hammer curves) is always pure functions. They're the easiest code to test.
 
 ### 3. Immutable by default, mutable on purpose
-- Prefer `const` locals and returning new values over modifying existing ones. Small state structs are cheap to copy: `SineState next = strike(state, coeffs, velocity);`
+- Prefer `const` locals and returning new values over modifying existing ones. Small state structs are cheap to copy: `StringState next = strike(state, coeffs, velocity);`
 - **Mutation is allowed** when it's needed for performance or the problem is inherently stateful. Typical cases are audio buffers, per-block state on the audio thread, and storage allocated up front.
 - When something is mutated, keep it local and visible: a non-`const` reference or `std::span<float>` parameter means "this function writes here". Don't mutate casually, and don't mutate through hidden or shared state.
 
@@ -62,30 +62,30 @@ piano-lab's C++ is written in a **pragmatic functional style**: plain data, free
 - Modelling code cites its sources (paper, book, or URL) in a comment next to the decision it informs.
 
 ## Example
-From `sound-engine/models/include/pianolab/models/sine_key.hpp`:
+From `sound-engine/models/include/pianolab/models/string_key.hpp`:
 ```cpp
 // Plain data: configuration (defaults = built-in settings), derived coefficients, running state.
-struct SineConfig { double gain = 0.25; double attackT60 = 0.005; double releaseT60 = 0.25; /*...*/ };
-struct SineCoeffs { double phaseStep; double gain; double attackCoeff; double releaseCoeff; /*...*/ };
-struct SineState  { double phase; double amplitude; double target; double coeff; bool released; };
-struct SineKey    { SineCoeffs coeffs; SineState state; };
+struct StringConfig { double gain = 0.25; double decayT60Low = 30.0; double releaseT60 = 0.25; /*...*/ };
+struct StringCoeffs { std::array<ModeCoeffs, maxModes> modes; double heldRate; double releasedRate; /*...*/ };
+struct StringState  { std::array<ModeState, maxModes> modes; double level; double envelope; bool released; };
+struct StringKey    { StringCoeffs coeffs; StringState state; };
 
 // Each setting declared once: name, member, range, unit, description.
-inline constexpr std::tuple sineConfigFields{
-    Field<SineConfig, double>{.name = "gain", .member = &SineConfig::gain, .min = 0.0, .max = 1.0, /*...*/},
+inline constexpr std::tuple stringConfigFields{
+    Field<StringConfig, double>{.name = "gain", .member = &StringConfig::gain, .min = 0.0, .max = 1.0, /*...*/},
     /*...*/
 };
 
 // Errors as values: always a usable config, plus an Error for each value that was replaced.
-[[nodiscard]] Validated<SineConfig> validate(const SineConfig& config, std::string_view prefix = "");
+[[nodiscard]] Validated<StringConfig> validate(const StringConfig& config, std::string_view prefix = "");
 
 // Setup: only accepts a validated config, so it can't fail.
-[[nodiscard]] SineKey makeSineKey(double frequency, const Valid<SineConfig>& config, double sampleRate) noexcept;
+[[nodiscard]] StringKey makeStringKey(int note, double frequency, const Valid<StringConfig>& config, double sampleRate) noexcept;
 
 // Pure: an event takes the old key and returns the new one.
-[[nodiscard]] SineKey strike(SineKey key, float velocity) noexcept;
+[[nodiscard]] StringKey strike(StringKey key, float velocity) noexcept;
 
 // Mutation on purpose: adds into the audio buffer, and returns the key's updated state.
-[[nodiscard]] SineKey renderAdd(SineKey key, std::span<float> out) noexcept;
+[[nodiscard]] StringKey renderAdd(StringKey key, std::span<float> out) noexcept;
 ```
-Key models are combined as `using PianoKey = std::variant<SineKey /*, ...*/>;`, and the keyboard accepts any type that provides these functions (the `KeyModel` concept in `engine_core/keyboard.hpp`).
+Key models are combined as `using PianoKey = std::variant<StringKey /*, ...*/>;`, and the keyboard accepts any type that provides these functions (the `KeyModel` concept in `engine_core/keyboard.hpp`).

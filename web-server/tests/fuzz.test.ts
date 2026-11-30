@@ -117,7 +117,7 @@ const key = fc.oneof(
 
 /** Setting names, valid and not. */
 const settingName = fc.oneof(
-    fc.constantFrom('sine.gain', 'sine.releaseT60', 'audio.output', 'midi.inputs', 'a.b.c'),
+    fc.constantFrom('string.gain', 'string.releaseT60', 'audio.output', 'midi.inputs', 'a.b.c'),
     fc.string({ maxLength: 80 }),
 );
 

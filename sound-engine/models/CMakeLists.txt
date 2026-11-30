@@ -1,9 +1,9 @@
-# Physical models of piano keys: strings, hammers, bridge, soundboard. Today: the sine key, and
+# Physical models of piano keys: strings, hammers, bridge, soundboard. Today: the modal string, and
 # PianoKey, the variant of every model the keyboard can hold.
 
 add_library(pianolab_models
     src/piano_key.cpp
-    src/sine_key.cpp
+    src/string_key.cpp
 )
 add_library(pianolab::models ALIAS pianolab_models)
 target_include_directories(pianolab_models PUBLIC include)
@@ -11,7 +11,7 @@ target_link_libraries(pianolab_models PUBLIC pianolab::engine_core)
 pianolab_set_warnings(pianolab_models)
 
 pianolab_add_tests(pianolab_models_tests
-    SOURCES tests/sine_tests.cpp
+    SOURCES tests/string_tests.cpp
     LINK pianolab::models
 )
 

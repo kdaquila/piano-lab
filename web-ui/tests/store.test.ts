@@ -35,10 +35,12 @@ describe('the store', () => {
             at: 1,
             problem: true,
         });
-        store.getState().addLog('error', 'sine.gain: 7 is out of range', 2);
+        store.getState().addLog('error', 'string.gain: 7 is out of range', 2);
         store.getState().dropPianoLabLog();
         const { logIds, logById } = store.getState();
-        expect(logIds.map((id) => logById[id]?.message)).toEqual(['sine.gain: 7 is out of range']);
+        expect(logIds.map((id) => logById[id]?.message)).toEqual([
+            'string.gain: 7 is out of range',
+        ]);
     });
 
     it('shows a lasting problem only while it lasts', () => {
@@ -61,14 +63,14 @@ describe('the store', () => {
 
     it('shows the most serious lasting problem before any one-off', () => {
         const store = createPianoStore();
-        store.getState().addLog('error', 'sine.gain: 7 is out of range');
+        store.getState().addLog('error', 'string.gain: 7 is out of range');
         store.getState().setProblems([
             { level: 'warning', message: 'no MIDI inputs found' },
             { level: 'error', message: 'no audio output found' },
         ]);
         expect(statusProblem(store.getState())?.message).toBe('no audio output found');
         store.getState().setProblems([]);
-        expect(statusProblem(store.getState())?.message).toBe('sine.gain: 7 is out of range');
+        expect(statusProblem(store.getState())?.message).toBe('string.gain: 7 is out of range');
     });
 
     it('shows a one-off problem until the log panel has shown it', () => {
@@ -115,7 +117,7 @@ describe('the store', () => {
         const store = createPianoStore();
         store.getState().setSchema([
             {
-                name: 'sine.gain',
+                name: 'string.gain',
                 kind: 'number',
                 min: 0,
                 max: 1,
@@ -127,6 +129,6 @@ describe('the store', () => {
                 startupOnly: false,
             },
         ]);
-        expect(store.getState().schema['sine.gain']?.max).toBe(1);
+        expect(store.getState().schema['string.gain']?.max).toBe(1);
     });
 });

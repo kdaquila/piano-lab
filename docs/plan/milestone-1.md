@@ -11,7 +11,7 @@ Milestone 0's render command and headless tests are the base: this milestone mea
 | Step | What | Status |
 |---|---|---|
 | [1.1](#11-audio-analysis-for-agents) | Audio analysis for agents: Python tools that measure a render and draw its spectrogram; sound-quality metric tests use them | Done ([#27](https://github.com/kdaquila/piano-lab/pull/27)) |
-| [1.2](#12-the-damped-modal-string) | The damped modal string: notes decay by themselves, per key, with a **detail** setting from day one | Not started |
+| [1.2](#12-the-damped-modal-string) | The damped modal string: notes decay by themselves, per key, with a **detail** setting from day one | Done ([#29](https://github.com/kdaquila/piano-lab/pull/29)) |
 | [1.3](#13-what-a-voice-costs) | What a voice costs: a cost-per-voice benchmark in the gate, and the block-time budget share in the monitor and the web UI | Not started |
 
 ## Languages, decided for this milestone
@@ -64,6 +64,14 @@ piano-lab uses each of its three languages for its strengths ([vision](../vision
 - The damper stops a note in its release time; a held note keeps sounding as long as it's audible
 - The engine-correctness tests still pass: exact timing, no allocation, determinism, click-free re-strikes and settings changes
 - Manual: you play it, and it sounds like a struck note rather than an organ
+
+**Decided while building it:**
+- **No dampers on the top keys, as on a grand** (the owner's choice). `string.highestDamper` is the MIDI note of the highest damped key, F#6 (90) by default, so G6–C8 ring out at their own pace when released; 108 damps every key. Makers draw this line in different places, and no single count is standard, so F#6 is a reasonable starting point, not a measurement.
+- **Each mode is a point turning on the unit circle** (one complex multiply a sample), put back on the circle once a block against rounding drift: an exact pitch, and a waveform that starts at zero, so a strike never jumps. The string's level decays by a constant factor each sample, and the heard level glides to it with the attack's 5 ms T60 (the hammer replaces that in milestone 4). Modes sit in a fixed-size array (`maxModes`, 1 for now), so nothing allocates.
+- **Held-note decay: 30 s at A0 and 1 s at C8 by default** (`string.decayT60Low`, `string.decayT60High`), spread evenly on a log scale, so middle C rings about 6.5 s and A4 about 4.6 s. These are a starting point for voicing by ear, not a copy of any piano.
+- **Released, a damped string dies at the damper's pace (`string.releaseT60`), or its own if that's faster.** An undamped one keeps its own pace, and stops being rendered once silent, like any released key. A held string that has died away below the silence threshold stops too, so its level never decays on into slow denormal numbers.
+- **The settings are counts where they're whole:** `highestDamper` and `detail` are whole numbers, since the settings layer's whole numbers are never negative.
+- **What the tests check:** in C++, the decay times along the keyboard, a held note falling at its rate, releasing an undamped key changing nothing at all (byte for byte), every key damped when `highestDamper` is 108, and the new settings' ranges. In Python, on real renders: each held T60 within 3% at A0, A2, A4, C6 and C8, the damper's release time, and G6 and above ringing on undamped while F#6 is damped.
 
 ## 1.3 What a voice costs
 

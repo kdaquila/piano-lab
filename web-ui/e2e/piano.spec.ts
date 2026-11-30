@@ -49,7 +49,7 @@ test.beforeEach(async ({ request }) => {
         )
         .toBe('running');
     // Quiet, so the tests don't startle anyone.
-    const reply = await request.post(`${api}/settings`, { data: { 'sine.gain': 0.03 } });
+    const reply = await request.post(`${api}/settings`, { data: { 'string.gain': 0.03 } });
     expect(reply.ok()).toBe(true);
 });
 
@@ -131,7 +131,7 @@ test('the volume control changes the piano’s volume', async ({ page, request }
         .poll(
             async () =>
                 ((await (await request.get(`${api}/settings`)).json()) as Record<string, number>)[
-                    'sine.gain'
+                    'string.gain'
                 ],
         )
         .toBeCloseTo(0.08, 3);

@@ -96,13 +96,13 @@ describe('readMessage', () => {
         });
         expect(
             readMessage(
-                '{"jsonrpc":"2.0","method":"settings","params":{"values":{"sine.gain":0.5,"midi.inputs":[]}}}',
+                '{"jsonrpc":"2.0","method":"settings","params":{"values":{"string.gain":0.5,"midi.inputs":[]}}}',
             ),
         ).toEqual({
             kind: 'event',
             event: {
                 event: 'settings',
-                params: { values: { 'sine.gain': 0.5, 'midi.inputs': [] } },
+                params: { values: { 'string.gain': 0.5, 'midi.inputs': [] } },
             },
         });
     });
@@ -175,7 +175,7 @@ describe('checkResult', () => {
         expect(checkResult('devices.list', devices).ok).toBe(true);
 
         const values = JSON.parse(
-            '{"audio.bufferSize":0,"audio.output":"","midi.inputs":[],"sine.silenceThreshold":1E-5}',
+            '{"audio.bufferSize":0,"audio.output":"","midi.inputs":[],"string.silenceThreshold":1E-5}',
         ) as unknown;
         expect(checkResult('settings.init', values).ok).toBe(true);
         expect(checkResult('settings.set', values).ok).toBe(true);
@@ -195,8 +195,8 @@ describe('writing', () => {
         expect(requestLine(1, 'status', {})).toBe(
             '{"jsonrpc":"2.0","id":1,"method":"status","params":{}}\n',
         );
-        expect(requestLine(2, 'settings.set', { 'sine.gain': 0.5 })).toBe(
-            '{"jsonrpc":"2.0","id":2,"method":"settings.set","params":{"sine.gain":0.5}}\n',
+        expect(requestLine(2, 'settings.set', { 'string.gain': 0.5 })).toBe(
+            '{"jsonrpc":"2.0","id":2,"method":"settings.set","params":{"string.gain":0.5}}\n',
         );
         expect(notificationLine('note.on', { key: 60, velocity: 0.8 })).toBe(
             '{"jsonrpc":"2.0","method":"note.on","params":{"key":60,"velocity":0.8}}\n',

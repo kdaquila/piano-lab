@@ -61,12 +61,12 @@ function Piano(): ReactNode {
                 <Paper variant="outlined" sx={{ p: 2, maxWidth: 720, mx: 'auto' }}>
                     <Stack spacing={1}>
                         <SettingSlider
-                            name="sine.gain"
+                            name="string.gain"
                             label="Volume"
                             format={(gain) => `${Math.round(gain * 100)}%`}
                             extra={<LevelMeter />}
                         />
-                        <SettingSlider name="sine.releaseT60" label="Release" />
+                        <SettingSlider name="string.releaseT60" label="Release" />
                     </Stack>
                 </Paper>
             </Box>

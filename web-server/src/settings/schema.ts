@@ -8,9 +8,9 @@ import { Type } from 'typebox';
 import { Compile } from 'typebox/compile';
 import { SettingInfo, type SettingValue, type SettingValues } from '@piano-lab/web-api';
 
-/** One section of the settings file, e.g. `[sine]`. */
+/** One section of the settings file, e.g. `[string]`. */
 export const SectionInfo = Type.Object({
-    /** e.g. `sine`; its settings are named `sine.gain`, ... */
+    /** e.g. `string`; its settings are named `string.gain`, ... */
     name: Type.String({ minLength: 1 }),
     /** One line on what it's for, written above it in the file. */
     about: Type.String(),
@@ -35,7 +35,7 @@ export type SettingsSchema = Type.Static<typeof SettingsSchema>;
 
 const checkSchema = Compile(SettingsSchema);
 
-/** A setting's section and its name within it: `sine.gain` is `gain` in `[sine]`. */
+/** A setting's section and its name within it: `string.gain` is `gain` in `[string]`. */
 export function splitName(name: string): { section: string; key: string } {
     const dot = name.indexOf('.');
     return { section: name.slice(0, dot), key: name.slice(dot + 1) };
