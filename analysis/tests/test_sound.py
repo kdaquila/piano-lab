@@ -55,7 +55,10 @@ def test_loudness_follows_velocity(tmp_path: Path) -> None:
 
 
 def test_the_damper_stops_a_note_in_its_release_time(tmp_path: Path) -> None:
-    played = play([Note(A4, start=0.0, beats=1.0)], tmp_path, "[string]\nreleaseT60 = 0.4\n")
+    """With no extra loss for the high partials, so the note's level falls at the string's pace."""
+    played = play(
+        [Note(A4, start=0.0, beats=1.0)], tmp_path, "[string]\nreleaseT60 = 0.4\n" + NO_PARTIAL_LOSS
+    )
     (note,) = played.report.notes
     held, released = note.decay
     assert held.t60 == pytest.approx(decay_t60(A4), rel=0.05)
@@ -73,6 +76,10 @@ def test_the_damper_stops_a_note_in_its_release_time(tmp_path: Path) -> None:
 #: log scale.
 DECAY = "[string]\ndecayT60Low = 20\ndecayT60High = 2\n"
 
+#: Within a `[string]` section: no extra loss for the high partials, so every partial, and the
+#: note's level, decays at the string's own pace.
+NO_PARTIAL_LOSS = "partialLossT60 = 1000\n"
+
 
 def decay_t60(midi: int, low: float = 30.0, high: float = 1.0) -> float:
     """A held note's T60: `low` at A0 and `high` at C8 (piano-lab's built-in values by default),
@@ -82,17 +89,22 @@ def decay_t60(midi: int, low: float = 30.0, high: float = 1.0) -> float:
 
 @pytest.mark.parametrize("midi", [21, 45, A4, 84, 108])
 def test_a_held_note_dies_away_in_its_decay_time(midi: int, tmp_path: Path) -> None:
-    """A0, A2, A4, C6 and C8, held for 3 s (C8 for 1 s, before it fades into silence)."""
+    """A0, A2, A4, C6 and C8, held for 3 s (C8 for 1 s, before it fades into silence): the
+    fundamental dies at the string's own pace."""
     beats = 1.0 if midi == 108 else 3.0
     played = play([Note(midi, start=0.0, beats=beats)], tmp_path, DECAY)
     (note,) = played.report.notes
-    assert note.decay[0].t60 == pytest.approx(decay_t60(midi, 20.0, 2.0), rel=0.03)
+    fundamental = note.partials[0]
+    assert fundamental.hz == pytest.approx(equal_temperament(midi), rel=0.001)
+    assert fundamental.t60 == pytest.approx(decay_t60(midi, 20.0, 2.0), rel=0.03)
 
 
 def test_the_top_keys_have_no_dampers(tmp_path: Path) -> None:
     """Above F#6 a released key rings on at its own pace, as on a grand; F#6 is damped."""
     for midi, damped in [(90, True), (91, False), (100, False)]:
-        played = play([Note(midi, start=0.0, beats=0.5)], tmp_path / str(midi), DECAY)
+        played = play(
+            [Note(midi, start=0.0, beats=0.5)], tmp_path / str(midi), DECAY + NO_PARTIAL_LOSS
+        )
         (note,) = played.report.notes
         own = decay_t60(midi, 20.0, 2.0)
         if damped:
@@ -119,10 +131,12 @@ def test_notes_start_when_they_are_played(tmp_path: Path) -> None:
 # --- Partials ------------------------------------------------------------------------------------
 
 #: The hammers for the partial tests, set out in full so the tests say what they expect: struck
-#: at 1/8 of the string at A0 and 1/16 at C8, with contacts of 4 ms and 0.7 ms.
+#: at 1/8 of the string at A0 and 1/16 at C8, with contacts of 4 ms and 0.7 ms. The partials all
+#: decay at the string's pace, so their levels stay as the hammer started them.
 HAMMER = (
     "[hammer]\nstrikePositionLow = 0.125\nstrikePositionHigh = 0.0625\n"
     "massLow = 11\nmassHigh = 3.5\nstiffnessLow = 6800\nstiffnessHigh = 70000\n"
+    "[string]\n" + NO_PARTIAL_LOSS
 )
 
 
@@ -197,5 +211,51 @@ def test_more_detail_adds_partials_and_changes_nothing_else(tmp_path: Path) -> N
     assert len(one.partials) == 1
     assert len(every.partials) > 10
     assert every.pitches[0].hz == pytest.approx(one.pitches[0].hz, abs=0.01)
-    assert every.decay[0].t60 == pytest.approx(one.decay[0].t60, rel=0.03)
+    assert every.partials[0].t60 == pytest.approx(one.partials[0].t60, rel=0.03)
     assert rich.report.sample_peak_db == pytest.approx(sine.report.sample_peak_db, abs=0.3)
+
+
+# --- Partial decay -------------------------------------------------------------------------------
+
+
+def partial_t60(midi: int, number: int, loss_t60: float, held_t60: float) -> float:
+    """The T60 of partial `number` of `midi`: the string's own decay rate (from `held_t60`)
+    plus b3 (omega_n^2 - omega_1^2), with b3 set so the extra loss alone gives a 10 kHz partial a
+    T60 of `loss_t60`."""
+    sixty = math.log(1000.0)
+    omega = 2.0 * math.pi * equal_temperament(midi)
+    b3 = sixty / (loss_t60 * (2.0 * math.pi * 10_000.0) ** 2)
+    rate = sixty / held_t60 + b3 * ((number * omega) ** 2 - omega**2)
+    return sixty / rate
+
+
+@pytest.mark.parametrize("midi", [33, 45, A4])
+def test_each_partial_dies_at_its_own_pace(midi: int, tmp_path: Path) -> None:
+    """A1, A2 and A4 held for 3 s: every partial loud enough to measure (within 40 dB of the
+    loudest) falls at the model's rate, and the higher ones fall faster."""
+    settings = DECAY + "partialLossT60 = 0.2\n"
+    played = play([Note(midi, start=0.0, beats=3.0)], tmp_path, settings)
+    (note,) = played.report.notes
+    f0 = equal_temperament(midi)
+    loudest = max(p.db for p in note.partials)
+    checked = []
+    for p in note.partials:
+        if p.db < loudest - 40.0 or p.t60 is None:
+            continue
+        number = round(p.hz / f0)
+        expected = partial_t60(midi, number, 0.2, decay_t60(midi, 20.0, 2.0))
+        assert p.t60 == pytest.approx(expected, rel=0.05), number
+        checked.append((number, p.t60))
+    assert len(checked) >= 5
+    assert [t60 for _, t60 in checked] == sorted((t60 for _, t60 in checked), reverse=True)
+
+
+def test_a_re_strike_brightens_a_ringing_note_again(tmp_path: Path) -> None:
+    """A2 held 3 s, its high partials faded, then struck again: they are back."""
+    notes = [Note(45, start=0.0, beats=3.0), Note(45, start=3.0, beats=1.0)]
+    played = play(notes, tmp_path)
+    first, again = played.report.notes
+    by_number = {round(p.hz / equal_temperament(45)): p.db for p in first.partials}
+    later = {round(p.hz / equal_temperament(45)): p.db for p in again.partials}
+    # The fifth partial starts each strike the same, measured from just after each onset.
+    assert later[5] - later[1] == pytest.approx(by_number[5] - by_number[1], abs=1.0)

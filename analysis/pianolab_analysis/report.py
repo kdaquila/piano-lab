@@ -1,6 +1,6 @@
 """A whole render measured note by note: what `piano-lab-analyze` prints."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -14,6 +14,7 @@ from .measure import (
     decay,
     level,
     onsets,
+    partial_level,
     partials,
     pitches,
 )
@@ -85,10 +86,26 @@ def _note(audio: Audio, curve: Level, onset: float, end: float, previous: float)
         onset=onset,
         end=end,
         pitches=pitches(started or found),
-        partials=sorted(loudest, key=lambda p: p.hz),
+        partials=[
+            _with_decay(audio, p, found, onset, end) for p in sorted(loudest, key=lambda p: p.hz)
+        ],
         peak_db=float(curve.db[inside].max()) if inside.any() else float("-inf"),
         decay=decay(curve, onset, settled),
     )
+
+
+def _with_decay(
+    audio: Audio, partial: Partial, found: list[Partial], onset: float, end: float
+) -> Partial:
+    """`partial` with its own decay measured over the note: the T60 of its first stage (while
+    held), or None when it holds steady or is too short to measure. Its level is measured over
+    windows that keep out its nearest neighbour among `found`, but at most a quarter of the note
+    long, so a stray peak close by can't leave it unmeasured."""
+    nearest = min((abs(p.hz - partial.hz) for p in found if p.hz != partial.hz), default=partial.hz)
+    spacing = max(nearest, 4.5 * 4 / (end - onset))
+    curve = partial_level(audio, partial.hz, onset, end, spacing=spacing)
+    stages = decay(curve, onset, end)
+    return replace(partial, t60=stages[0].t60 if stages else None)
 
 
 def analyse(audio: Audio) -> Report:
@@ -149,7 +166,14 @@ def to_json(report: Report) -> dict[str, object]:
                     }
                     for stage in note.decay
                 ],
-                "partials": [{"hz": round(p.hz, 3), "db": round(p.db, 2)} for p in note.partials],
+                "partials": [
+                    {
+                        "hz": round(p.hz, 3),
+                        "db": round(p.db, 2),
+                        "t60": None if p.t60 is None else round(p.t60, 3),
+                    }
+                    for p in note.partials
+                ],
             }
             for note in report.notes
         ],

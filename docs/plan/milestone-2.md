@@ -10,8 +10,8 @@
 
 | Step | What | Status |
 |---|---|---|
-| [2.1](#21-harmonic-partials) | Harmonic partials: up to 64 modes per string, with levels from the strike position and the hammer's contact | In review |
-| [2.2](#22-partials-that-die-at-their-own-pace) | Partials that die at their own pace: higher partials decay faster, and the analysis measures each one's decay | Not started |
+| [2.1](#21-harmonic-partials) | Harmonic partials: up to 64 modes per string, with levels from the strike position and the hammer's contact | Done ([#35](https://github.com/kdaquila/piano-lab/pull/35)) |
+| [2.2](#22-partials-that-die-at-their-own-pace) | Partials that die at their own pace: higher partials decay faster, and the analysis measures each one's decay | In review |
 | [2.3](#23-the-sustain-pedal) | The sustain pedal: lifts every damper, live from MIDI, and from MIDI files and MusicXML | Not started |
 
 ## 2.1 Harmonic partials
@@ -60,6 +60,16 @@
 - A held note's spectrogram shows the high partials dying first
 - The damper and the undamped top keys work as before
 - Manual: a held bass note darkens as it rings, instead of only getting quieter
+
+**Decided while building it:**
+- **Each partial decays at sigma = b1 + b3 omega^2,** the loss of Chaigne and Askenfelt's string equation (damping terms -2 b1 dy/dt and +2 b3 d3y/dt3; for a mode of frequency omega that works out to an amplitude decay rate of b1 + b3 omega^2). The equation was checked on Julius Smith's CCRMA pages on piano string modelling; the papers' own tables of b1 and b3 couldn't be fetched, so the default is a voicing starting point.
+- **The fundamental keeps the string's own decay,** so `decayT60Low` and `decayT60High` still mean what they did, and each partial decays faster than the string's level by b3 (omega_n^2 - omega_1^2). **`string.partialLossT60`** sets b3, as the T60 that loss alone gives a partial at 10 kHz: 0.35 s by default, about the 20 per second measured for upper partials above 10 kHz. So a 2.6 kHz partial loses 1.3 per second on top of its string's decay: middle C's 10th partial dies in 2.9 s against its fundamental's 6.5 s. 1000 s turns it off.
+- **Released, a damped partial dies at the damper's pace or its own, whichever is faster,** as the whole string did; an undamped partial keeps its own.
+- **The decay is in each mode's turn:** each step also shrinks the mode's point, so a partial decays smoothly sample by sample at no extra cost. Every 64 samples the point is put back to the size its decay should have reached (computed from the decay over 64 samples), which also keeps rounding drift out. When a release or a settings change alters the decay between two of those boundaries, the next one takes the size as it is. A partial faded 120 dB below its string stops, before it reaches slow denormal numbers, and starts again from zero at the next strike.
+- **A re-strike grows the faded partials back over about 5 ms,** like the attack (four 64-sample boundaries, `regrowthChunks`): the hammer brightens the note again, and jumping a faded partial straight back to full size would click. The benchmark is unchanged (+2%).
+- **The analysis measures each partial's own T60** (`partial_level`: the spectrum at exactly its frequency, over windows long enough to keep its neighbours out), and `npm run analyze` reports it with each partial.
+- **The sound-quality tests that measured the string's decay from the note's level now use its fundamental's T60,** since the note's level now falls faster than the string's as the high partials go. The damper, undamped-key and hammer tests turn the extra loss off (`partialLossT60 = 1000`), so they keep measuring only what they test.
+- **What the tests check:** in C++, each partial's decay factor held and released against the model, a held partial's size after a second, the faded partials growing back smoothly after a re-strike (it fails if they jump back at once), and a faded partial stopping. In Python, on synthetic sounds, each partial's T60 to 2%, a quiet fast partial between two loud slow ones to 3%, and a steady partial having none; on real renders, every partial within 40 dB of the loudest at A1, A2 and A4 falling at the model's rate within 5%, the higher ones faster, and a re-strike restoring the high partials' levels.
 
 ## 2.3 The sustain pedal
 

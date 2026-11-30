@@ -13,7 +13,7 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
 from scipy.ndimage import maximum_filter1d
-from scipy.signal import find_peaks
+from scipy.signal import fftconvolve, find_peaks
 from scipy.signal.windows import blackmanharris, hann
 
 from .audio import Audio, Samples
@@ -141,10 +141,12 @@ def onsets(audio: Audio, min_gap: float = 0.03, threshold: float = 1.0) -> list[
 
 @dataclass(frozen=True)
 class Partial:
-    """A sinusoidal component: its frequency in hertz and its amplitude in dB."""
+    """A sinusoidal component: its frequency in hertz and its amplitude in dB, and, when measured
+    (see `partial_level`), the time it takes to fall 60 dB."""
 
     hz: float
     db: float
+    t60: float | None = None
 
 
 def partials(audio: Audio, start: float, length: float, range_db: float = 60.0) -> list[Partial]:
@@ -172,6 +174,32 @@ def partials(audio: Audio, start: float, length: float, range_db: float = 60.0) 
         if hz >= 20.0:
             found.append(Partial(hz=float(hz), db=float(at - 0.25 * (below - above) * offset)))
     return found
+
+
+def partial_level(
+    audio: Audio, hz: float, start: float, end: float, *, spacing: float, hop: float = 0.01
+) -> Level:
+    """The level over time of the one partial at `hz`, from `start` to `end` seconds: the
+    amplitude of a Blackman-Harris-windowed DFT taken at exactly `hz`, every `hop` seconds.
+
+    The window is long enough to keep out the partials `spacing` hertz away (its main lobe is
+    4 / length wide each side; its side lobes are 92 dB down), and at least `LEVEL_WINDOW`.
+    """
+    length = max(16, round(max(LEVEL_WINDOW, 4.5 / spacing) * audio.rate))
+    step = max(1, round(hop * audio.rate))
+    first = max(0, round(start * audio.rate))
+    piece = audio.samples[first : max(first, round(end * audio.rate))]
+    if len(piece) < length:
+        return Level(times=np.zeros(0), db=np.zeros(0))
+    window = blackmanharris(length, sym=False)
+    # Shifted down by `hz`, the partial sits at 0 Hz, and each window's DFT at `hz` is the shifted
+    # signal summed under the window: a correlation with it, done by FFT so the memory used grows
+    # with the note, not with the note times the window.
+    shifted = piece * np.exp(-2j * np.pi * hz * np.arange(len(piece)) / audio.rate)
+    sums = fftconvolve(shifted, window[::-1], mode="valid")[::step]
+    amplitude = np.abs(sums) / (window.sum() / 2.0)
+    times = start + (np.arange(len(sums)) * step + length / 2) / audio.rate
+    return Level(times=times, db=_to_db(amplitude, power=False))
 
 
 @dataclass(frozen=True)

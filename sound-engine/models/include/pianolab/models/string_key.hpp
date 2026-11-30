@@ -50,6 +50,11 @@ struct StringConfig {
     /// How long a note takes to fall by 60 dB once the damper is on it (the key is released),
     /// in seconds. A string that dies faster by itself keeps its own pace.
     double releaseT60 = 0.25;
+    /// How fast the high partials die, beyond the string's own decay: the T60 a partial at 10 kHz
+    /// would have from the loss that grows with frequency alone, in seconds. That loss grows with
+    /// the square of the frequency, so a partial at 5 kHz gets a quarter of it; the fundamental
+    /// keeps the string's own decay (`decayT60Low`, `decayT60High`).
+    double partialLossT60 = 0.35;
     /// The MIDI note of the highest key with a damper. Keys above it ring out by themselves when
     /// released, as on a grand. 90 is F#6; 108 (C8) damps every key.
     std::size_t highestDamper = 90;
@@ -104,6 +109,14 @@ inline constexpr std::tuple stringConfigFields{
         .unit = "s",
         .description = "Time for the sound to fall by 60 dB once the damper is on the string",
     },
+    engine_core::Field<StringConfig, double>{
+        .name = "partialLossT60",
+        .member = &StringConfig::partialLossT60,
+        .min = 0.01,
+        .max = 1000.0,
+        .unit = "s",
+        .description = "How fast high partials die: a 10 kHz partial's T60 from that loss alone",
+    },
     engine_core::Field<StringConfig, std::size_t>{
         .name = "highestDamper",
         .member = &StringConfig::highestDamper,
@@ -139,11 +152,18 @@ inline constexpr std::tuple stringConfigFields{
 ///
 /// Single precision, like the mode's state, so the CPU turns twice as many modes at once. It's
 /// plenty: the phase step's rounding moves a pitch by well under a thousandth of a cent, and the
-/// slow drift off the unit circle is put right every block.
+/// slow drift off its circle is put right every `chunkSize` samples.
 struct ModeCoeffs {
     float cosStep = 1.0F; ///< cos of the phase step per sample
     float sinStep = 0.0F; ///< sin of the phase step per sample
     float weight = 0.0F;  ///< its share of the string's level; 0 for a padding mode
+    /// How much faster than the string's level it decays, as a factor per sample: 1 for the
+    /// fundamental, less for higher partials. While the key is held, and once it's released.
+    float heldDecay = 1.0F;
+    float releasedDecay = 1.0F;
+    /// The same factors over `chunkSize` samples.
+    float heldChunkDecay = 1.0F;
+    float releasedChunkDecay = 1.0F;
 };
 
 /// Values derived once from the configuration, the key and the sample rate.
@@ -156,13 +176,19 @@ struct StringCoeffs {
     double attackCoeff = 0.0;  ///< per-sample glide toward the struck level
     double heldRate = 1.0;     ///< per-sample level factor while the key is held
     double releasedRate = 1.0; ///< per-sample level factor once the key is released
+    /// True when releasing the key changes how fast some mode decays beyond the string's level.
+    bool releaseChangesDecay = false;
     double silenceThreshold = 0.0;
 };
 
-/// A mode's running state: where it is in its cycle, as a point on the unit circle.
+/// A mode's running state: where it is in its cycle, as a point on a circle whose radius is how
+/// far the mode has decayed beyond the string's level (1 just after a strike).
 struct ModeState {
     float cos = 1.0F;
-    float sin = 0.0F; ///< the mode's waveform; starts at 0, so a strike doesn't jump
+    float sin = 0.0F;    ///< the mode's waveform; starts at 0, so a strike doesn't jump
+    float radius = 1.0F; ///< the radius the point should be at, put right every `chunkSize`
+    /// While it grows back after a re-strike (see `strike`): its growth factor per sample.
+    float growth = 1.0F;
     /// How loud it sounds: its weight from the last strike. Hammer and detail settings shape the
     /// strike, so a change to them is heard from the next one, never mid-note.
     float weight = 0.0F;
@@ -176,14 +202,24 @@ struct StringState {
     std::size_t soundingModes = 0;
     double level = 0.0;    ///< the level the string rings at, decaying every sample
     double envelope = 0.0; ///< the level heard, gliding toward `level` (the attack)
-    /// Samples rendered since the modes were last put back on the unit circle (see `renderAdd`).
+    /// Samples rendered since the modes were last put back on their circles (see `renderAdd`).
     std::size_t sinceTrued = 0;
+    /// How many more `chunkSize` boundaries the modes keep growing back after a strike.
+    std::size_t growing = 0;
+    /// True when something changed the modes' decay partway between two boundaries (a release,
+    /// new settings): the next boundary takes their radii as they are, instead of putting them
+    /// right.
+    bool decayChanged = false;
     bool released = true;
 };
 
-/// How many samples the string renders between putting its modes back on the unit circle, and
-/// the most it sums at once.
+/// How many samples the string renders between putting its modes back on their circles, and the
+/// most it sums at once.
 inline constexpr std::size_t chunkSize = 64;
+
+/// How many `chunkSize` boundaries a re-struck mode takes to grow back to full size: about 5 ms,
+/// like the attack, so a re-strike brightens the note again without a click.
+inline constexpr std::size_t regrowthChunks = 4;
 
 /// One key's string: its fixed coefficients and its running state.
 struct StringKey {

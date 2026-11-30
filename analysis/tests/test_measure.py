@@ -14,6 +14,7 @@ from pianolab_analysis.measure import (
     level,
     name_pitch,
     onsets,
+    partial_level,
     partials,
     pitches,
 )
@@ -178,6 +179,39 @@ class TestDecay:
 
     def test_silence_has_none(self) -> None:
         assert decay(level(audio(np.zeros(RATE))), 0, 1) == []
+
+
+class TestPartialDecay:
+    @staticmethod
+    def partials_decaying(parts: Sequence[tuple[float, float, float]], seconds: float) -> Samples:
+        """A sum of sines, `parts` as (hertz, amplitude, T60), each decaying at its own pace."""
+        t = np.arange(round(seconds * RATE)) / RATE
+        result: Samples = np.zeros(len(t))
+        for hz, amplitude, t60 in parts:
+            result += amplitude * np.exp(-math.log(1000) * t / t60) * np.sin(2 * np.pi * hz * t)
+        return result
+
+    def test_measures_each_partials_own_t60(self) -> None:
+        """A2 and its next two partials, each dying at its own pace, the faster ones quieter."""
+        parts = [(110.0, 0.25, 6.0), (220.0, 0.1, 3.0), (330.0, 0.02, 1.0)]
+        sound = audio(self.partials_decaying(parts, seconds=4))
+        for hz, _, t60 in parts:
+            stages = decay(partial_level(sound, hz, 0, 4, spacing=110.0), 0, 4)
+            assert len(stages) == 1
+            assert stages[0].t60 == pytest.approx(t60, rel=0.02), hz
+
+    def test_a_louder_neighbour_doesnt_leak_in(self) -> None:
+        """A quiet partial dying fast between two loud, slow ones is still measured to -60 dB."""
+        parts = [(55.0, 0.25, 20.0), (110.0, 0.005, 0.5), (165.0, 0.25, 20.0)]
+        sound = audio(self.partials_decaying(parts, seconds=2))
+        stages = decay(partial_level(sound, 110.0, 0, 2, spacing=55.0), 0, 2)
+        assert stages[0].t60 == pytest.approx(0.5, rel=0.03)
+        assert stages[0].end - stages[0].start > 0.4
+
+    def test_a_steady_partial_has_no_t60(self) -> None:
+        sound = audio(tone([(440, 0.25)], seconds=2))
+        stages = decay(partial_level(sound, 440.0, 0, 2, spacing=440.0), 0, 2)
+        assert stages[0].t60 is None
 
 
 class TestReading:
