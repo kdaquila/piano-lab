@@ -30,6 +30,7 @@ Working on Milestone 0, the walking skeleton (MIDI in → sine per note → audi
 | `web-api/` | **The web API:** its TypeBox schemas, shared by the web server and the web UI |
 | `web-ui/` | **The web UI:** a touch-first React app (Vite, MUI, Zustand), built to `web-ui/dist/` and served by the web server |
 | `cmake/` | Build helpers: dependencies, warnings, tests, sanitizers |
+| `analysis/` | **The sound analysis:** Python (numpy, scipy, matplotlib), run by uv. Measures renders note by note and draws spectrograms, for AI agents and for the sound-quality tests |
 | `scripts/` | The developer tasks behind the npm commands (build, test, check, ...), in TypeScript |
 | `docs/` | Vision, plan, [coding style](docs/coding-style.md), and the [user manual](docs/manual/README.md) |
 
@@ -53,6 +54,10 @@ You need:
   winget install --id LLVM.LLVM --exact
   ```
   LLVM's installer may not add itself to PATH. If `clang-format --version` fails, add `C:\Program Files\LLVM\bin` to your user PATH.
+- **uv**, which runs the sound analysis (Python). It fetches the Python it needs by itself, and `npm run check` uses it for the sound-quality tests:
+  ```powershell
+  winget install --id astral-sh.uv --exact
+  ```
 - Optional: an editor with **clangd**. The repo ships editor-neutral settings: `.clangd` (where the build flags are) and `.editorconfig` (line endings, whitespace). In **VS Code**, open the folder and accept the recommended extensions (clangd, CMake Tools, EditorConfig). Format-on-save is up to you: turn it on in your own settings if you like it, since `npm run check` is what enforces formatting. Visual Studio stays available as a debugger.
 
 Then, in the repository folder, install the web server's and the web UI's packages and the developer tools that come from npm (TypeScript, Vite, Vitest, Playwright, oxlint, oxfmt, and npm-run-all2 for running every part's tasks). Packages' install scripts never run (`.npmrc`):
@@ -69,23 +74,24 @@ Everything runs through npm, from any terminal. The commands set up the Visual S
 |---|---|
 | `npm run build` | Builds the debug preset (configuring first when needed) |
 | `npm test` | Builds, then runs the tests |
-| `npm run format` | Reformats the C++ with clang-format, and the TypeScript with oxfmt |
-| `npm run lint` | Runs clang-tidy on every C++ file, and oxlint on the TypeScript |
+| `npm run format` | Reformats the C++ with clang-format, the TypeScript with oxfmt, and the Python with ruff |
+| `npm run lint` | Runs clang-tidy on every C++ file, oxlint on the TypeScript, and ruff and mypy on the Python |
 | `npm run check` | The quality gate (below) |
 | `npm start` | Builds, then runs piano-lab: the web server and the audio service, and opens the web UI (see [Playing the piano](#playing-the-piano)) |
 | `npm run acceptance` | Builds, then runs the end-to-end checks against the real audio service, and the web UI's end-to-end tests in Microsoft Edge (needs a sound device; plays quiet tones) |
 | `npm run start:ui` | Runs the web UI's development server on `http://localhost:5173`, which reloads on every change; start piano-lab with `npm start` first |
 | `npm run render -- <file>` | Builds, then renders a music file to WAV (see [Rendering](#rendering-a-music-file-to-wav)) |
+| `npm run analyze -- <file.wav>` | Measures a WAV note by note (pitches, partials, level, decay) and draws its spectrogram (see [docs/rendering.md](docs/rendering.md#measuring-a-render)) |
 | `npm run fuzz` | Builds the audio service's fuzz targets, then runs each for 5 minutes (`npm run fuzz -- <seconds> [target]` for another length or one target); see [docs/security.md](docs/security.md#fuzz-tests) |
 | `npm run audit` | Checks the npm packages and the C++ dependencies for known security advisories (needs the network); run it at the start of each plan step |
 | `npm run blender -- grand` | Opens the short grand cabinet model in Blender 5.3+ (see [docs/hardware](docs/hardware/README.md#the-blender-models)) |
 
-Each one runs every part of the project. To run one part only, add its name: `npm run build:audio` builds just the C++ (the sound engine and the audio service), `npm run build:web` the web server and the web API (compiled to their `dist/` folders), and `npm run build:ui` the web UI.
+Each one runs every part of the project. To run one part only, add its name: `npm run build:audio` builds just the C++ (the sound engine and the audio service), `npm run build:web` the web server and the web API (compiled to their `dist/` folders), and `npm run build:ui` the web UI. The Python has `test:analysis`, `format:analysis`, `lint:analysis` and `check:analysis`.
 
 `build:audio` and `test:audio` take a preset after `--`: `dev` (debug, the default), `release` (optimised) `asan` (the sound engine and its tests under AddressSanitizer, built without JUCE), or, for `build:audio` only, `fuzz` (the fuzz targets). For example `npm run test:audio -- release`. Output goes to `build/<preset>/`.
 
 ### The quality check
-One command runs everything: a type check of the task scripts; for the C++, formatting (checked, never changed), the build and tests, clang-tidy, the AddressSanitizer build and tests, and a 10-second run of each fuzz target; for the web server, the web API and the web UI, formatting, the build, the tests and oxlint. The web UI's end-to-end tests need a sound device, so they run with `npm run acceptance`. It's the same gate for people and AI agents. It requires LLVM 23, so formatting is identical on every machine.
+One command runs everything: a type check of the task scripts; for the C++, formatting (checked, never changed), the build and tests, clang-tidy, the AddressSanitizer build and tests, and a 10-second run of each fuzz target; for the web server, the web API and the web UI, formatting, the build, the tests and oxlint; for the sound analysis, formatting, ruff, mypy and the tests, including the sound-quality tests, which render with the real piano-lab and measure the result. The web UI's end-to-end tests need a sound device, so they run with `npm run acceptance`. It's the same gate for people and AI agents. It requires LLVM 23, so formatting is identical on every machine.
 ```powershell
 npm run check
 ```
@@ -145,7 +151,7 @@ piano-lab saves settings changed while it runs (from the app, or through the web
 npm run render -- piece.musicxml -o piece.wav
 ```
 File names are relative to the folder you run it from. `node web-server\bin\piano-lab.js render` does the same without building first.
-See [docs/rendering.md](docs/rendering.md) for what it supports and how AI agents use it.
+`npm run analyze -- piece.wav` then measures it and draws its spectrogram. See [docs/rendering.md](docs/rendering.md) for what both support and how AI agents use them.
 
 ## Security
 piano-lab is built security-first: its threat model is [docs/security.md](docs/security.md). To report a vulnerability, see [SECURITY.md](SECURITY.md). piano-lab needs a current Node.js, and Node's own security fixes come with its updates, so keep it up to date.

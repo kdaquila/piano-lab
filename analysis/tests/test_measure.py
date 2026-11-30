@@ -1,0 +1,197 @@
+"""The measurements, checked on synthetic sounds whose answers are known exactly."""
+
+import math
+from collections.abc import Sequence
+from pathlib import Path
+
+import numpy as np
+import pytest
+from scipy.io import wavfile
+
+from pianolab_analysis.audio import Audio, Samples, read_wav
+from pianolab_analysis.measure import (
+    decay,
+    level,
+    name_pitch,
+    onsets,
+    partials,
+    pitches,
+)
+
+RATE = 48_000
+#: How close an onset is found: within 5 ms, late rather than early.
+ONSET_MS = 0.005
+
+
+def tone(
+    parts: Sequence[tuple[float, float]],
+    *,
+    seconds: float,
+    start: float = 0.0,
+    t60: float | None = None,
+    release: tuple[float, float] | None = None,
+) -> Samples:
+    """A sum of sines, `parts` as (hertz, amplitude), starting at `start`. It decays with `t60` if
+    given, and from `release[0]` seconds after starting it decays with T60 `release[1]`."""
+    total = round(seconds * RATE)
+    t = np.arange(total) / RATE - start
+    sound = sum(amplitude * np.sin(2 * np.pi * hz * t) for hz, amplitude in parts)
+    envelope = np.ones(total)
+    if t60 is not None:
+        envelope *= np.exp(-math.log(1000) * np.maximum(t, 0) / t60)
+    if release is not None:
+        at, release_t60 = release
+        envelope *= np.exp(-math.log(1000) * np.maximum(t - at, 0) / release_t60)
+    result: Samples = np.where(t >= 0, sound * envelope, 0.0)
+    return result
+
+
+def audio(samples: Samples) -> Audio:
+    return Audio(samples=samples, rate=RATE)
+
+
+def db(amplitude: float) -> float:
+    return 20 * math.log10(amplitude)
+
+
+class TestLevel:
+    def test_a_sine_measures_its_amplitude(self) -> None:
+        curve = level(audio(tone([(440, 0.25)], seconds=1)))
+        middle = curve.db[(curve.times > 0.1) & (curve.times < 0.9)]
+        assert middle == pytest.approx(db(0.25), abs=0.05)
+
+    def test_a0_ripples_by_well_under_a_decibel(self) -> None:
+        curve = level(audio(tone([(27.5, 0.25)], seconds=1)))
+        middle = curve.db[(curve.times > 0.1) & (curve.times < 0.9)]
+        assert middle.max() - middle.min() < 0.5
+        assert float(np.mean(middle)) == pytest.approx(db(0.25), abs=0.2)
+
+    def test_silence_is_the_floor(self) -> None:
+        curve = level(audio(np.zeros(RATE)))
+        assert (curve.db <= -120).all()
+
+
+class TestOnsets:
+    def test_finds_each_note_to_within_5_ms(self) -> None:
+        starts = [0.1, 0.55, 0.8, 1.2]
+        notes = [
+            tone([(hz, 0.2)], seconds=2, start=at, t60=1.0)
+            for hz, at in zip([220, 330, 523.25, 110], starts, strict=True)
+        ]
+        found = onsets(audio(np.sum(notes, axis=0)))
+        assert len(found) == len(starts)
+        for got, want in zip(found, starts, strict=True):
+            assert got == pytest.approx(want, abs=ONSET_MS)
+
+    def test_a_chord_is_one_onset(self) -> None:
+        chord = tone([(261.63, 0.1), (329.63, 0.1), (392.0, 0.1)], seconds=1, start=0.25)
+        assert onsets(audio(chord)) == [pytest.approx(0.25, abs=ONSET_MS)]
+
+    def test_a_quiet_note_over_a_loud_one_is_found(self) -> None:
+        loud = tone([(110, 0.5)], seconds=2, start=0.1, t60=8.0)
+        quiet = tone([(880, 0.02)], seconds=2, start=1.0, t60=1.0)
+        found = onsets(audio(loud + quiet))
+        assert found == [pytest.approx(0.1, abs=ONSET_MS), pytest.approx(1.0, abs=ONSET_MS)]
+
+    def test_a_held_bass_note_is_one_onset(self) -> None:
+        a0 = tone([(27.5 * n, 0.2 / n) for n in range(1, 9)], seconds=3, start=0.2, t60=10.0)
+        assert onsets(audio(a0)) == [pytest.approx(0.2, abs=ONSET_MS)]
+
+    def test_is_never_early(self) -> None:
+        for start in [0.1, 0.3337, 0.71]:
+            (found,) = onsets(audio(tone([(330, 0.2)], seconds=1, start=start)))
+            assert found >= start
+
+    def test_a_note_at_the_very_start_is_found(self) -> None:
+        assert onsets(audio(tone([(440, 0.2)], seconds=1))) == [pytest.approx(0.0, abs=ONSET_MS)]
+
+    def test_silence_has_none(self) -> None:
+        assert onsets(audio(np.zeros(RATE))) == []
+
+
+class TestPartials:
+    def test_measures_frequency_and_amplitude_between_bins(self) -> None:
+        parts = [(220.3, 0.5), (440.7, 0.25), (661.1, 0.1)]
+        found = partials(audio(tone(parts, seconds=1)), start=0, length=1)
+        assert [p.hz for p in found] == pytest.approx([hz for hz, _ in parts], abs=0.01)
+        assert [p.db for p in found] == pytest.approx([db(a) for _, a in parts], abs=0.1)
+
+    def test_keeps_only_partials_within_the_range(self) -> None:
+        sound = tone([(440, 0.5), (880, 0.5 * 10 ** (-70 / 20))], seconds=1)
+        assert [p.hz for p in partials(audio(sound), 0, 1)] == pytest.approx([440], abs=0.01)
+
+    def test_resolves_a0s_harmonics(self) -> None:
+        a0 = [(27.5 * n, 0.2 / n) for n in range(1, 6)]
+        found = partials(audio(tone(a0, seconds=1)), 0, 1)
+        assert [p.hz for p in found] == pytest.approx([hz for hz, _ in a0], abs=0.01)
+
+    def test_a_decaying_note_still_measures_its_frequency(self) -> None:
+        sound = tone([(440, 0.25)], seconds=1, t60=0.5)
+        found = partials(audio(sound), 0, 1)
+        assert [p.hz for p in found] == pytest.approx([440], abs=0.05)
+
+    def test_silence_has_none(self) -> None:
+        assert partials(audio(np.zeros(RATE)), 0, 1) == []
+
+
+class TestPitch:
+    def test_names_notes(self) -> None:
+        assert name_pitch(440.0).note == "A4"
+        assert name_pitch(27.5).note == "A0"
+        assert name_pitch(4186.01).note == "C8"
+        assert name_pitch(261.6256).note == "C4"
+        sharp = name_pitch(440.0 * 2 ** (10 / 1200))
+        assert sharp.note == "A4"
+        assert sharp.cents == pytest.approx(10.0, abs=1e-9)
+
+    def test_a_harmonic_tone_is_one_pitch(self) -> None:
+        note = [(110 * n, 0.3 / n) for n in range(1, 9)]
+        found = pitches(partials(audio(tone(note, seconds=1)), 0, 1))
+        assert [p.note for p in found] == ["A2"]
+        assert found[0].hz == pytest.approx(110, abs=0.01)
+
+    def test_a_chord_is_its_notes(self) -> None:
+        chord = [(261.63, 0.1), (329.63, 0.1), (392.0, 0.1)]
+        found = pitches(partials(audio(tone(chord, seconds=1)), 0, 1))
+        assert [p.note for p in found] == ["C4", "E4", "G4"]
+
+
+class TestDecay:
+    def test_measures_t60(self) -> None:
+        for t60 in [0.5, 2.0, 20.0]:
+            sound = tone([(220, 0.25)], seconds=4, start=0.1, t60=t60)
+            stages = decay(level(audio(sound)), 0, 4)
+            assert len(stages) == 1
+            assert stages[0].t60 == pytest.approx(t60, rel=0.02)
+
+    def test_a_held_sound_is_sustained(self) -> None:
+        stages = decay(level(audio(tone([(440, 0.25)], seconds=2))), 0, 2)
+        assert len(stages) == 1
+        assert stages[0].t60 is None
+
+    def test_a_held_note_then_its_release_are_two_stages(self) -> None:
+        sound = tone([(440, 0.25)], seconds=3, start=0.1, t60=10.0, release=(1.0, 0.25))
+        held, released = decay(level(audio(sound)), 0, 3)
+        assert held.t60 == pytest.approx(10.0, rel=0.05)
+        assert released.t60 == pytest.approx(0.25, rel=0.05)
+        assert released.start == pytest.approx(1.1, abs=0.03)
+
+    def test_silence_has_none(self) -> None:
+        assert decay(level(audio(np.zeros(RATE))), 0, 1) == []
+
+
+class TestReading:
+    def test_reads_float_and_integer_wavs_at_the_same_scale(self, tmp_path: Path) -> None:
+        sound = tone([(440, 0.5)], seconds=0.1)
+        wavfile.write(tmp_path / "float.wav", RATE, sound.astype(np.float32))
+        wavfile.write(tmp_path / "int16.wav", RATE, np.round(sound * 32767).astype(np.int16))
+        for name in ["float.wav", "int16.wav"]:
+            got = read_wav(tmp_path / name)
+            assert got.rate == RATE
+            assert got.samples == pytest.approx(sound, abs=1e-4)
+
+    def test_averages_channels(self, tmp_path: Path) -> None:
+        left = tone([(440, 0.5)], seconds=0.1)
+        stereo = np.stack([left, np.zeros_like(left)], axis=1).astype(np.float32)
+        wavfile.write(tmp_path / "stereo.wav", RATE, stereo)
+        assert read_wav(tmp_path / "stereo.wav").samples == pytest.approx(left / 2, abs=1e-6)

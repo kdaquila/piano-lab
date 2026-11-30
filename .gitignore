@@ -21,6 +21,7 @@ CMakeUserPresets.json
 # Rendered and recorded audio (`piano-lab render` output, recordings); never committed
 *.wav
 *.wav.partial
+*.spectrogram.png
 
 # Crash dumps
 *.dmp
@@ -39,6 +40,14 @@ test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+
+# --- Python: the sound analysis (from step 1.1) ------------------------------------------------
+
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
 # --- Secrets and personal settings ----------------------------------------------------------------
 

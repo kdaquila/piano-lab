@@ -54,9 +54,22 @@ Write short MusicXML: it's plain text, and the owner can open it in MuseScore to
 - Exact loudness: `<note dynamics="80">` is 80% of forte (MIDI velocity 90 × 0.8 = 72).
 - For sample-exact timing ("release after exactly 0.137 s"), write a C++ test against the engine instead: notation is the wrong tool for that.
 
+## Measuring a render
+`npm run analyze` measures a WAV file note by note, prints the measurements as JSON, and draws its spectrogram next to it:
+```powershell
+npm run analyze -- <file.wav> [--spectrogram <file.png> | --no-spectrogram]
+```
+Paths are relative to the folder npm was run from. It's Python (`analysis/`), run by uv in its own locked environment; the first run installs it. See [vision.md](vision.md#technology) for why Python.
+- **Notes:** each onset (a single note or a chord) and what sounds until the next. Onsets are found within 5 ms, late rather than early; notes quieter than about -55 dB may be missed, and a re-strike that changes neither pitch nor level isn't heard as one. For sample-exact timing, write a C++ test instead.
+- **Pitches:** the notes each onset started, with the nearest equal-tempered name (A4 = 440 Hz) and cents. Partials still ringing from before don't count, so a chord over a held bass note is named for itself. A note an octave or a twelfth above another one struck with it is heard as its overtone.
+- **Partials:** every spectral peak within 60 dB of the loudest, measured from 20 ms after the onset over up to 1 s: frequency to about 0.01 Hz, amplitude to about 0.1 dB. At most the 40 loudest, listed lowest first.
+- **Level and decay:** levels are in dB where a full-scale sine is 0 dB, so a sine of amplitude A measures 20·log10(A). Decay is one straight-line stage (in dB), or two where the level bends (a held note, then the damper); each has its slope and T60, or `null` when it isn't falling.
+- **Spectrogram:** a PNG (1600 by 1000 pixels) of the spectrum over time on a log frequency axis, above the level curve, with each onset, its pitches and its decay stages marked. By default it's the WAV's path with `.spectrogram.png`. Spectrograms are git-ignored.
+
 ## Where it lives
 - `sound-engine/engine-core`: the `Performance` type, its validation, and rendering until silent
 - `audio-service/music-io`: the MIDI and MusicXML readers and the WAV writer
+- `analysis/`: the measurements (`pianolab_analysis/measure.py`), the report and spectrogram, and their tests
 - `web-server/src/settings`: reading `settings.toml` (the settings layer); `web-server/src/commands.ts`: the `piano-lab render` command, which passes the settings on
 - `audio-service/render`: the rendering pipeline, run as `piano-lab-audio render`
 
