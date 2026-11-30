@@ -46,6 +46,7 @@ function Piano(): ReactNode {
                         piano-lab
                     </Typography>
                     <NetworkOn />
+                    <Load />
                     <Status />
                     <IconButton
                         aria-label="Open settings"
@@ -98,6 +99,31 @@ function Status(): ReactNode {
                   : (['Audio starting…', 'info'] as const);
     // An <output>: a status that screen readers announce when it changes.
     return <Chip component="output" label={label} color={color} />;
+}
+
+/** A load above this share of the audio blocks' time shows amber: the piano is getting busy. */
+const busyLoad = 0.5;
+/** A load above this shows red: close to glitching (at 1, blocks are late). */
+const overloaded = 0.8;
+
+/**
+ * How much of the audio blocks' time the piano took to render, at its busiest over the last
+ * second, while the audio service runs. Not an <output>: it changes every second, which a screen
+ * reader would announce each time.
+ */
+function Load(): ReactNode {
+    const load = usePiano((state) => state.load);
+    if (load === undefined) return null;
+    const color = load.peak > overloaded ? 'error' : load.peak > busyLoad ? 'warning' : 'default';
+    return (
+        <Chip
+            label={`Load ${Math.round(load.peak * 100)}%`}
+            title={`Audio load: ${Math.round(load.peak * 100)}% at its busiest, ${Math.round(load.average * 100)}% on average, over the last second`}
+            color={color}
+            variant="outlined"
+            sx={{ mr: 1 }}
+        />
+    );
 }
 
 /** A reminder, while network mode is on, that devices on the network may be using piano-lab. */

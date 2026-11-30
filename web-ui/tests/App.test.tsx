@@ -55,6 +55,22 @@ describe('the web UI', () => {
         expect(screen.getByRole('status').textContent).toBe('Audio restarting…');
     });
 
+    it('shows the audio load while audio runs, amber when busy and red near its limit', () => {
+        const { store } = setUp();
+        connect(store);
+        expect(screen.queryByText(/^Load/)).toBeNull(); // not until piano-lab says
+        act(() => store.getState().setLoad({ peak: 0.041, average: 0.02 }));
+        const chip = () => screen.getByText(/^Load/).closest('.MuiChip-root');
+        expect(screen.getByText('Load 4%')).toBeTruthy();
+        expect(chip()?.className).not.toMatch(/colorWarning|colorError/);
+        act(() => store.getState().setLoad({ peak: 0.6, average: 0.3 }));
+        expect(chip()?.className).toMatch(/colorWarning/);
+        act(() => store.getState().setLoad({ peak: 0.9, average: 0.5 }));
+        expect(chip()?.className).toMatch(/colorError/);
+        act(() => store.getState().setService('restarting'));
+        expect(screen.queryByText(/^Load/)).toBeNull();
+    });
+
     it('draws volume and release from the settings, and changes them live', () => {
         const { store, sender } = setUp();
         connect(store);

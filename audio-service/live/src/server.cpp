@@ -611,6 +611,7 @@ pipe::Status status(Live& live) {
         if (const int xruns = device->getXRunCount(); xruns >= 0) {
             status.driverXruns = xruns;
         }
+        status.load = live.rig->events.load;
     }
     return status;
 }
@@ -684,7 +685,9 @@ public:
             flushKeyboard(rig);
             retryMidiInputs(live);
             reportNews(rig.monitor, *rig.links, live.log);
-            for (const auto& event : liveEvents(rig.events, *rig.links)) {
+            const std::chrono::duration<double> now =
+                std::chrono::steady_clock::now().time_since_epoch();
+            for (const auto& event : liveEvents(rig.events, *rig.links, now.count())) {
                 static_cast<void>(writeLine(pipe::eventLine(event)));
             }
         }

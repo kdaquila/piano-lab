@@ -173,6 +173,14 @@ struct Devices {
     std::vector<std::string> midi; ///< MIDI inputs, as the system names them
 };
 
+/// How much of the audio blocks' time rendering took, over the last second or so: 1 is all of
+/// it, and more means blocks were late (heard as glitches). Also an event, once a second while a
+/// device is open.
+struct Load {
+    double peak = 0.0;    ///< the busiest block's share
+    double average = 0.0; ///< the share over all the blocks
+};
+
 /// The reply to `status`.
 struct Status {
     std::string audioType;               ///< the open device's type; empty when none is open
@@ -187,6 +195,8 @@ struct Status {
     /// Glitches the audio driver itself counted, since the device opened; left out when the
     /// driver doesn't count them.
     std::optional<int> driverXruns;
+    /// The load over the last second or so; 0 when no device is open.
+    Load load;
 };
 
 /// The reply to `recording.start`.
@@ -258,10 +268,11 @@ struct Problems {
 };
 
 /// Something the audio service tells the web server without being asked.
-using Event = std::variant<Ready, LogLine, ActiveKeys, Level, SettingsChanged, Devices, Problems>;
+using Event =
+    std::variant<Ready, LogLine, ActiveKeys, Level, Load, SettingsChanged, Devices, Problems>;
 
 /// The line for `event`: a JSON-RPC notification whose method is the event's name ("ready",
-/// "log", "keys", "level", "settings", "devices" or "problems").
+/// "log", "keys", "level", "load", "settings", "devices" or "problems").
 [[nodiscard]] std::string eventLine(const Event& event);
 
 } // namespace pianolab::pipe

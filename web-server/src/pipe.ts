@@ -9,6 +9,7 @@
 import { Type } from 'typebox';
 import { Compile } from 'typebox/compile';
 import {
+    AudioLoad,
     AudioStatus,
     Devices,
     LogLevel,
@@ -110,6 +111,8 @@ export const events = {
     keys: Type.Object({ keys: Type.Array(Type.Integer()) }),
     /** The output level: the loudest sample since the last one, 0 to 1 (more when clipping). */
     level: Type.Object({ peak: Type.Number() }),
+    /** The load over the last second, once a second while a device is open. */
+    load: AudioLoad,
     /** Settings changed. Holds every setting. */
     settings: Type.Object({ values: SettingValues }),
     /** The MIDI inputs plugged in changed. Holds every device, as `devices.list` answers. */

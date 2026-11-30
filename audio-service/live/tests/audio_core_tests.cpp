@@ -11,6 +11,7 @@
 #include <pianolab/music_io/files.hpp>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_core/juce_core.h>
 
@@ -491,4 +492,24 @@ TEST_CASE("a block counts as late only when rendering it took longer than it las
     CHECK(links->lateBlocks.load() == 2);
     live::timeBlock(*links, 480, 0.0, 1.0); // no sample rate yet: nothing to compare with
     CHECK(links->lateBlocks.load() == 2);
+}
+
+TEST_CASE("the load is the share of the blocks' time spent rendering them") {
+    auto links = live::makeAudioLinks(1);
+    CHECK(live::takeLoad(*links).peak == 0.0); // no blocks yet
+    CHECK(live::takeLoad(*links).average == 0.0);
+
+    // 480 samples at 48 kHz last 10 ms: blocks taking 1 ms and 3 ms are 10% and 30% busy.
+    live::timeBlock(*links, 480, 48'000.0, 0.001);
+    live::timeBlock(*links, 480, 48'000.0, 0.003);
+    live::timeBlock(*links, 480, 0.0, 1.0); // no sample rate yet: not counted
+    const live::Load load = live::takeLoad(*links);
+    CHECK_THAT(load.peak, Catch::Matchers::WithinRel(0.3, 1e-9));
+    CHECK_THAT(load.average, Catch::Matchers::WithinRel(0.2, 1e-6));
+
+    // Taken: the next starts afresh, and a late block shows above 1.
+    live::timeBlock(*links, 480, 48'000.0, 0.015);
+    const live::Load late = live::takeLoad(*links);
+    CHECK_THAT(late.peak, Catch::Matchers::WithinRel(1.5, 1e-9));
+    CHECK_THAT(late.average, Catch::Matchers::WithinRel(1.5, 1e-6));
 }

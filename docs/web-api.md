@@ -50,13 +50,15 @@ What's running.
     "midiInputs": ["Digital Piano"],
     "recording": false,
     "lateBlocks": 0,
-    "driverXruns": 0
+    "driverXruns": 0,
+    "load": { "peak": 0.04, "average": 0.02 }
   }
 }
 ```
 - `audioService` is `starting`, `running`, `restarting` (it stopped unexpectedly and is being started again) or `stopping`.
 - `audio` is `null` unless the audio service is `running` and answers; `null` while it's `running` means it didn't answer in time. Its `audioType` and `audioOutput` are empty when no output is open.
 - `lateBlocks` counts the blocks the piano took longer to render than they last, since the audio device opened: each is almost certainly an audible glitch. `driverXruns` is the audio driver's own count, left out when the driver doesn't keep one.
+- `load` is how much of the audio blocks' time the piano took to render over the last second: `peak` for the busiest block, `average` over them all. 1 is all of it, and more means late blocks; both are 0 when no output is open.
 
 ### `POST /api/v0/stop`
 Stops piano-lab: the audio service stops, any settings change not yet saved is saved, then the web server stops. Answers `202` with `{}` before stopping.
@@ -182,6 +184,7 @@ On one connection, commands are carried out in the order they're sent. If the au
 | `devices` | `devices` (as `GET /api/v0/devices` answers) | When MIDI inputs are plugged in or out. Not sent on connecting: read `GET /api/v0/devices` then |
 | `keys` | `keys` (MIDI note numbers held down, lowest first) | On connecting, and whenever they change, from any source: a MIDI keyboard or a client |
 | `level` | `peak` (the loudest sample since the last one, 0 to 1; more when clipping) | About 30 times a second while anything sounds, then one `0` |
+| `load` | `peak` and `average`: how much of the audio blocks' time the piano took to render over the last second, for the busiest block and over them all (1 is all of it; more means late blocks, heard as glitches) | Once a second while audio runs |
 | `problems` | `problems`: the lasting problems true now, each with `level` (`warning` or `error`) and `message`, the most serious first; empty when all's well | On connecting, and whenever one begins or ends. A lasting problem is one that stays true until something changes, e.g. no MIDI input plugged in, or an audio output that wouldn't open |
 | `log` | `level` (`info`, `warning` or `error`), `message`, `at` (when it was logged, in milliseconds since 1970, UTC), `problem` (true when the line says a lasting problem began; `problems` says when it ends) | A line from piano-lab's log, e.g. a device that couldn't be opened. On connecting, the last 100 lines come first, so a client hears about problems from before it connected. Warnings and errors with `problem` false are one-offs, e.g. notes dropped because the audio side fell behind |
 | `error` | `message` | To one client only: a command it sent was invalid, or refused by the piano |

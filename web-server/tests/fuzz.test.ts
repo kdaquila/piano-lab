@@ -439,7 +439,10 @@ describe('lines from the audio service', () => {
             {
                 jsonrpc: fc.oneof(fc.constant('2.0'), fc.string()),
                 id: fc.oneof(fc.integer(), fc.constant(null), fc.string()),
-                method: fc.oneof(fc.constantFrom('log', 'keys', 'level', 'settings'), fc.string()),
+                method: fc.oneof(
+                    fc.constantFrom('log', 'keys', 'level', 'load', 'settings'),
+                    fc.string(),
+                ),
                 params: fc.jsonValue({ maxDepth: 3 }),
                 result: fc.jsonValue({ maxDepth: 3 }),
                 error: fc.jsonValue({ maxDepth: 2 }),

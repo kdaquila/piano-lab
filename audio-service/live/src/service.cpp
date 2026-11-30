@@ -229,7 +229,7 @@ std::vector<int> heldNotes(const HeldKeys& keys) {
     return notes;
 }
 
-std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links) {
+std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links, double now) {
     std::vector<pipe::Event> events;
     const HeldKeys keys = heldKeys(links);
     if (keys != state.keys) {
@@ -240,6 +240,16 @@ std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links) {
     if (peak > 0.0F || state.levelSent) {
         events.emplace_back(pipe::Level{.peak = static_cast<double>(peak)});
         state.levelSent = peak > 0.0F;
+    }
+    if (!state.loadTakenAt) {
+        // Start the first interval clean: drop what built up before anyone was counting.
+        static_cast<void>(takeLoad(links));
+        state.loadTakenAt = now;
+    } else if (now - *state.loadTakenAt >= loadInterval) {
+        const Load load = takeLoad(links);
+        state.load = {.peak = load.peak, .average = load.average};
+        state.loadTakenAt = now;
+        events.emplace_back(state.load);
     }
     return events;
 }

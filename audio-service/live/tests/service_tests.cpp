@@ -14,6 +14,7 @@
 #include <pianolab/pipe/messages.hpp>
 #include <pianolab/settings/settings.hpp>
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -280,20 +281,43 @@ TEST_CASE("lines that aren't requests get an error reply; bad notifications are 
 TEST_CASE("keys and level events report what the audio side published") {
     auto links = live::makeAudioLinks(1);
     live::EventState state;
-    CHECK(live::liveEvents(state, *links).empty());
+    CHECK(live::liveEvents(state, *links, 0.0).empty());
 
     links->heldKeys[0].store((std::uint64_t{1} << 39U) | (std::uint64_t{1} << 43U)); // C4, E4
     links->peak.store(0.25F);
-    const auto events = live::liveEvents(state, *links);
+    const auto events = live::liveEvents(state, *links, 0.1);
     REQUIRE(events.size() == 2);
     CHECK(std::get<pipe::ActiveKeys>(events[0]).keys == std::vector<int>{60, 64});
     CHECK(std::get<pipe::Level>(events[1]).peak == 0.25);
 
     // Nothing new: one level at 0 to say it fell silent, then nothing at all.
-    const auto quiet = live::liveEvents(state, *links);
+    const auto quiet = live::liveEvents(state, *links, 0.2);
     REQUIRE(quiet.size() == 1);
     CHECK(std::get<pipe::Level>(quiet[0]).peak == 0.0);
-    CHECK(live::liveEvents(state, *links).empty());
+    CHECK(live::liveEvents(state, *links, 0.3).empty());
+}
+
+TEST_CASE("the load is reported once a second, and kept for status") {
+    auto links = live::makeAudioLinks(1);
+    live::EventState state;
+    live::timeBlock(*links, 480, 48'000.0, 0.009); // before the first call: not counted
+    CHECK(live::liveEvents(state, *links, 5.0).empty());
+
+    live::timeBlock(*links, 480, 48'000.0, 0.002);
+    CHECK(live::liveEvents(state, *links, 5.5).empty()); // not a second yet
+    live::timeBlock(*links, 480, 48'000.0, 0.004);
+    const auto events = live::liveEvents(state, *links, 6.0);
+    REQUIRE(events.size() == 1);
+    const auto& load = std::get<pipe::Load>(events[0]);
+    CHECK(load.peak == Catch::Approx(0.4));
+    CHECK(load.average == Catch::Approx(0.3));
+    CHECK(state.load.peak == load.peak);
+
+    // Nothing played since: reported as 0, a second later.
+    CHECK(live::liveEvents(state, *links, 6.5).empty());
+    const auto idle = live::liveEvents(state, *links, 7.0);
+    REQUIRE(idle.size() == 1);
+    CHECK(std::get<pipe::Load>(idle[0]).peak == 0.0);
 }
 
 TEST_CASE("held keys map to MIDI notes across the whole keyboard") {

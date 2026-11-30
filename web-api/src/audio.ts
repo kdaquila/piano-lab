@@ -20,6 +20,18 @@ export const Devices = Type.Object({
 });
 export type Devices = Type.Static<typeof Devices>;
 
+/**
+ * How much of the audio blocks' time the piano took to render, over the last second: 1 is all of
+ * it, and more means blocks were late (heard as glitches).
+ */
+export const AudioLoad = Type.Object({
+    /** The busiest block's share. */
+    peak: Type.Number({ minimum: 0 }),
+    /** The share over all the blocks. */
+    average: Type.Number({ minimum: 0 }),
+});
+export type AudioLoad = Type.Static<typeof AudioLoad>;
+
 /** What the audio service has open. */
 export const AudioStatus = Type.Object({
     /** The open device's type; empty when none is open. */
@@ -41,6 +53,8 @@ export const AudioStatus = Type.Object({
     lateBlocks: Type.Integer({ minimum: 0 }),
     /** Glitches the audio driver itself counted since the device opened, when it counts them. */
     driverXruns: Type.Optional(Type.Integer({ minimum: 0 })),
+    /** The load over the last second; 0 when no device is open. */
+    load: AudioLoad,
 });
 export type AudioStatus = Type.Static<typeof AudioStatus>;
 

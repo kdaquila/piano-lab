@@ -15,6 +15,11 @@
 #include <span>
 #include <variant>
 
+// The audio thread must never wait on a lock, so everything it shares through atomics must be
+// lock-free.
+static_assert(std::atomic<float>::is_always_lock_free && std::atomic<double>::is_always_lock_free &&
+              std::atomic<std::uint64_t>::is_always_lock_free);
+
 namespace pianolab::live {
 
 namespace {
@@ -207,9 +212,35 @@ HeldKeys heldKeys(const AudioLinks& links) noexcept {
 }
 
 void timeBlock(AudioLinks& links, std::size_t samples, double sampleRate, double seconds) noexcept {
-    if (sampleRate > 0.0 && seconds > static_cast<double>(samples) / sampleRate) {
+    if (sampleRate <= 0.0 || samples == 0) {
+        return; // no sample rate yet, or an empty block: nothing to compare with
+    }
+    const double lasts = static_cast<double>(samples) / sampleRate;
+    if (seconds > lasts) {
         links.lateBlocks.fetch_add(1, std::memory_order_relaxed);
     }
+    const double load = seconds / lasts;
+    double current = links.loadPeak.load(std::memory_order_relaxed);
+    while (load > current &&
+           !links.loadPeak.compare_exchange_weak(current, load, std::memory_order_relaxed)) {
+    }
+    constexpr double nanoseconds = 1e9;
+    links.busyNanoseconds.fetch_add(
+        static_cast<std::uint64_t>(std::max(seconds, 0.0) * nanoseconds),
+        std::memory_order_relaxed);
+    links.blockNanoseconds.fetch_add(static_cast<std::uint64_t>(lasts * nanoseconds),
+                                     std::memory_order_relaxed);
+}
+
+Load takeLoad(AudioLinks& links) noexcept {
+    // Three separate atomics, so a block may land between the reads: its time then counts
+    // towards the next call instead, which evens out.
+    const double peak = links.loadPeak.exchange(0.0, std::memory_order_relaxed);
+    const auto busy = links.busyNanoseconds.exchange(0, std::memory_order_relaxed);
+    const auto lasted = links.blockNanoseconds.exchange(0, std::memory_order_relaxed);
+    const double average =
+        lasted == 0 ? 0.0 : static_cast<double>(busy) / static_cast<double>(lasted);
+    return {.peak = peak, .average = average};
 }
 
 float takePeak(AudioLinks& links) noexcept {
