@@ -66,7 +66,7 @@ That opens the door to things we'd never build ourselves:
 | **DAW plugin** | Producers and home studios (VST3 / CLAP, AU on macOS) | Later |
 | **Modest hardware** (e.g. a Raspberry Pi 5) | Tinkerers wanting a tiny headless box under the piano, used from a phone through network mode | Later, through optimisation, quality tiers and graceful degradation |
 
-The owner's own setup is a headless box built into a piano-style cabinet, with a phone or tablet on the music shelf as the only screen: see [docs/hardware](hardware/README.md). It reaches piano-lab over the local network, not `localhost`, which is why network mode (step 0.9) matters.
+The owner's own setup is a headless box built into a piano-style cabinet, with a phone or tablet on the music shelf as the only screen: see [piano-lab-cabinet](https://github.com/kdaquila/piano-lab-cabinet), its own repository. It reaches piano-lab over the local network, not `localhost`, which is why network mode (step 0.9) matters.
 
 ## Platforms
 - **Windows first.** It's where most users are, and the development machine.
