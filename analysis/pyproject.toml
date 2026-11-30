@@ -1,0 +1,43 @@
+[project]
+name = "piano-lab-analysis"
+version = "0.1.0"
+requires-python = ">=3.15"
+dependencies = [
+    "matplotlib==3.11.2",
+    "numpy==2.5.5",
+    "scipy==1.18.1",
+]
+
+[project.scripts]
+piano-lab-analyze = "pianolab_analysis.cli:main"
+
+[build-system]
+requires = ["uv_build==0.13.9"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "pianolab_analysis"
+
+[dependency-groups]
+dev = [
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+    "scipy-stubs==1.18.1.1",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "NPY"]
+ignore = ["PLR2004", "PLR0913"]
+
+[tool.mypy]
+strict = true
+files = ["pianolab_analysis", "tests"]

@@ -18,7 +18,7 @@ The MVP is the **all-in-one Windows desktop**: a Windows laptop (ideally a touch
 | [1: Decay](milestone-1.md) | Damped modes, audio analysis tools for agents in Python (pitch, partials, decay; spectrogram images), with the sound-quality metric tests built on them. The string model gets a **detail** parameter from day one, and a cost-per-voice benchmark joins the gate, with the audio service's monitor reporting the share of each block's time budget used (see *Runs on modest hardware* below) | Planned |
 | 2: Partials | Several modes per note | Not started |
 | 3: Stiffness | Inharmonic partials | Not started |
-| 4: Hammer | Nonlinear strike, velocity-dependent brightness | Not started |
+| 4: Hammer | Nonlinear strike, velocity-dependent brightness. The analysis gains a constant-Q spectrogram and per-note attack measurements (rise time, the strike's noise), since the 85 ms spectrogram blurs attacks ([1.1](milestone-1.md#11-audio-analysis-for-agents)) | Not started |
 | 5: Unisons and bridge | Detuned string groups coupled at the bridge | Not started |
 | 6: Soundboard | FEM modes, sympathetic resonance | Not started |
 | 7: Room | Reverb stage | Not started |

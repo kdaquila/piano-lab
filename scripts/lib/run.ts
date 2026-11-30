@@ -24,7 +24,7 @@ export interface Captured {
     stderr: string;
 }
 
-interface RunOptions {
+export interface RunOptions {
     env: Env;
     cwd?: string;
     /** Pass the arguments exactly as written, for cmd, which has its own quoting rules. */

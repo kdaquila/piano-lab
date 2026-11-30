@@ -10,7 +10,7 @@ Milestone 0's render command and headless tests are the base: this milestone mea
 
 | Step | What | Status |
 |---|---|---|
-| [1.1](#11-audio-analysis-for-agents) | Audio analysis for agents: Python tools that measure a render and draw its spectrogram; sound-quality metric tests use them | Not started |
+| [1.1](#11-audio-analysis-for-agents) | Audio analysis for agents: Python tools that measure a render and draw its spectrogram; sound-quality metric tests use them | Done ([#27](https://github.com/kdaquila/piano-lab/pull/27)) |
 | [1.2](#12-the-damped-modal-string) | The damped modal string: notes decay by themselves, per key, with a **detail** setting from day one | Not started |
 | [1.3](#13-what-a-voice-costs) | What a voice costs: a cost-per-voice benchmark in the gate, and the block-time budget share in the monitor and the web UI | Not started |
 
@@ -37,6 +37,17 @@ piano-lab uses each of its three languages for its strengths ([vision](../vision
 - The sound-quality tests pass on the sine piano, and fail when a pitch or level is deliberately wrong
 - `npm run analyze` on a render prints the measurements and writes a spectrogram an agent can read
 - `npm run check` without uv on the PATH stops with a clear message
+
+**Decided while building it:**
+- **Python 3.15, and the analysis is a package** (`pianolab_analysis`, built by uv's own `uv_build`), so `uv run piano-lab-analyze` works from any folder. The dev tools are ruff (format and lint) and mypy (strict), run by `format:analysis`, `lint:analysis` and `check:analysis`, like the other parts.
+- **Onsets: compressed spectral flux with 85 ms frames, compared against each bin's neighbours a frame earlier** (SuperFlux, Böck and Widmer 2013), and a bin must grow by about 3 dB to count. Shorter frames or plain flux took a held A0's beating harmonics, or a damper's release, for new notes. Onsets are found within 5 ms, late rather than early, which is plenty for analysis: exact timing stays a C++ engine test.
+- **A note's pitches come from the partials it started.** Each partial is compared with the same stretch just before the onset; one that changed far more than the ringing ones did is new. Without this, a chord over a held bass note was named for the bass note, since the chord's tones sit on its overtones.
+- **Levels are in dB where a full-scale sine is 0 dB,** so amplitude and level read the same; partials use a Blackman-Harris window (its leakage stays below the 60 dB range) and zero-padding, for about 0.01 Hz and 0.1 dB.
+- **Decay is one or two straight-line stages,** chosen by fitting two lines at every split point at once. Two stages cover a held note and its release now, and a piano's double decay later.
+- **The sound-quality tests play the real piano-lab:** `analysis/tests/test_sound.py` writes short MusicXML scores, renders them with `piano-lab render` and the built-in settings (never the user's `settings.toml`), and measures them. They check every key's pitch to a tenth of a cent (A0, C4, A4, C8), the tuning reference, loudness following velocity, a full strike not clipping, the damper's release time and that the render ends silent, and that notes start when played. The npm task builds piano-lab and passes its path, so they never skip in the gate. A 0.4-cent mistuning fails them.
+- **What moved out of C++:** the sine tests for pitch, every key's pitch, loudness, velocity and the release's fall. The C++ keeps what's about the engine's code: exact timing, clicks, determinism, a released key going silent, and the live settings changes (which still measure a frequency and a peak, as the simplest way to see a setting took effect).
+- **The spectrogram uses one 85 ms window for every frequency.** It separates A0's harmonics, but blurs every onset by about 85 ms into a broad vertical band, and draws a low note as a thick line with faint skirts (window leakage, visible because the colour scale goes 90 dB deep). The measurements don't share this: partials use their own 1 s low-leakage window. Good enough for decay (step 1.2); attacks need more, so a constant-Q spectrogram (the window shrinking as frequency rises: lines of even width in semitones, onsets sharp in the treble) and per-note attack measurements come with milestone 4, the hammer.
+- **Found: several keys struck hard together clip.** Each sine key peaks at `sine.gain` (0.25), and nothing limits the sum, so six at full velocity reach about +2.4 dB. One key never clips, and that's what the test checks.
 
 ## 1.2 The damped modal string
 

@@ -1,0 +1,156 @@
+"""A whole render measured note by note: what `piano-lab-analyze` prints."""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from .audio import Audio
+from .measure import (
+    LEVEL_WINDOW,
+    DecayStage,
+    Level,
+    Partial,
+    Pitch,
+    decay,
+    level,
+    onsets,
+    partials,
+    pitches,
+)
+
+#: Partials are measured from this long after a note starts, past its attack.
+SETTLE = 0.02
+#: ...over at most this long.
+LISTEN = 1.0
+#: At most this many partials are reported per note: the loudest, listed lowest first.
+MOST_PARTIALS = 40
+#: A partial that changed this much more than the ringing ones, in dB, was struck anew.
+REGROWN_DB = 6.0
+
+
+@dataclass(frozen=True)
+class Note:
+    """One onset and what sounds until the next: a single note or a chord."""
+
+    onset: float
+    end: float
+    pitches: list[Pitch]
+    partials: list[Partial]
+    peak_db: float
+    decay: list[DecayStage]
+
+
+@dataclass(frozen=True)
+class Report:
+    """A render, measured: its overall figures, its level curve and each note."""
+
+    duration: float
+    rate: int
+    sample_peak_db: float
+    level: Level
+    notes: list[Note]
+
+
+def _started(found: list[Partial], before: list[Partial]) -> list[Partial]:
+    """The partials in `found` that started with this note: nothing sounded at their frequency
+    `before`, or they changed clearly more than the ringing partials did. Ringing partials only
+    fade, so one that faded far less than the rest (or grew) was struck anew: a new note on an
+    overtone of one still ringing."""
+
+    def earlier(partial: Partial) -> Partial | None:
+        near = max(0.5, partial.hz * 0.001)
+        matches = [p for p in before if abs(p.hz - partial.hz) <= near]
+        return max(matches, key=lambda p: p.db) if matches else None
+
+    pairs = [(partial, earlier(partial)) for partial in found]
+    changes = [now.db - then.db for now, then in pairs if then is not None]
+    fading = min(0.0, float(np.median(changes))) if changes else 0.0
+    return [now for now, then in pairs if then is None or now.db - then.db > fading + REGROWN_DB]
+
+
+def _note(audio: Audio, curve: Level, onset: float, end: float, previous: float) -> Note:
+    """Measures one note. Its pitches come from the partials it started, not those still ringing
+    from before (since the `previous` onset), so a chord over a held bass note is named for
+    itself. Before and after are measured over equally long stretches, at most `LISTEN`, so
+    partials only a few hertz apart stay apart."""
+    length = min(LISTEN, end - onset - SETTLE, onset - previous - SETTLE)
+    found = _partials(audio, onset + SETTLE, min(LISTEN, end - onset - SETTLE))
+    before = _partials(audio, onset - length, length)
+    started = _started(found, before)
+    loudest = sorted(found, key=lambda p: p.db, reverse=True)[:MOST_PARTIALS]
+    # The level is measured over 50 ms windows: those reaching into the next note aren't this one's.
+    settled = max(onset, end - LEVEL_WINDOW / 2)
+    inside = (curve.times >= onset) & (curve.times <= settled)
+    return Note(
+        onset=onset,
+        end=end,
+        pitches=pitches(started or found),
+        partials=sorted(loudest, key=lambda p: p.hz),
+        peak_db=float(curve.db[inside].max()) if inside.any() else float("-inf"),
+        decay=decay(curve, onset, settled),
+    )
+
+
+def analyse(audio: Audio) -> Report:
+    """Measures every note in `audio`. Each lasts until the next onset, or the end."""
+    curve = level(audio)
+    starts = onsets(audio)
+    ends = [*starts[1:], audio.duration] if starts else []
+    peak = float(np.abs(audio.samples).max()) if len(audio.samples) > 0 else 0.0
+    return Report(
+        duration=audio.duration,
+        rate=audio.rate,
+        sample_peak_db=20.0 * float(np.log10(peak)) if peak > 0 else float("-inf"),
+        level=curve,
+        notes=_notes(audio, curve, starts, ends),
+    )
+
+
+def _notes(audio: Audio, curve: Level, starts: list[float], ends: list[float]) -> list[Note]:
+    previous = [-LISTEN, *starts[:-1]] if starts else []
+    return [
+        _note(audio, curve, start, end, before)
+        for start, end, before in zip(starts, ends, previous, strict=True)
+    ]
+
+
+def _partials(audio: Audio, start: float, length: float) -> list[Partial]:
+    return partials(audio, start, length) if start >= 0 and length >= 0.05 else []
+
+
+def _number(value: float, places: int) -> float | None:
+    """JSON has no infinities: silence is null."""
+    return round(value, places) if np.isfinite(value) else None
+
+
+def to_json(report: Report) -> dict[str, object]:
+    """The report as plain JSON values, rounded to what's meaningful."""
+    return {
+        "duration": round(report.duration, 4),
+        "sampleRate": report.rate,
+        "samplePeakDb": _number(report.sample_peak_db, 2),
+        "notes": [
+            {
+                "onset": round(note.onset, 4),
+                "end": round(note.end, 4),
+                "pitches": [
+                    # + 0.0 turns -0.0 into 0.0
+                    {"hz": round(p.hz, 3), "note": p.note, "cents": round(p.cents, 1) + 0.0}
+                    for p in note.pitches
+                ],
+                "peakDb": _number(note.peak_db, 2),
+                "decay": [
+                    {
+                        "from": round(stage.start, 3),
+                        "to": round(stage.end, 3),
+                        "fromDb": round(stage.start_db, 2),
+                        "dbPerSecond": round(stage.db_per_s, 2),
+                        "t60": None if stage.t60 is None else round(stage.t60, 3),
+                    }
+                    for stage in note.decay
+                ],
+                "partials": [{"hz": round(p.hz, 3), "db": round(p.db, 2)} for p in note.partials],
+            }
+            for note in report.notes
+        ],
+    }
