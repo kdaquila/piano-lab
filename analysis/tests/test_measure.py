@@ -15,6 +15,7 @@ from pianolab_analysis.measure import (
     name_pitch,
     onsets,
     partial_level,
+    partial_ratio,
     partials,
     pitches,
 )
@@ -155,6 +156,42 @@ class TestPitch:
         chord = [(261.63, 0.1), (329.63, 0.1), (392.0, 0.1)]
         found = pitches(partials(audio(tone(chord, seconds=1)), 0, 1))
         assert [p.note for p in found] == ["C4", "E4", "G4"]
+
+    def test_a_harmonic_tone_has_no_inharmonicity(self) -> None:
+        note = [(110 * n, 0.3 / n) for n in range(1, 9)]
+        (found,) = pitches(partials(audio(tone(note, seconds=1)), 0, 1))
+        assert found.inharmonicity == pytest.approx(0.0, abs=1e-6)
+
+    @pytest.mark.parametrize(
+        ("hz", "b", "count", "name"),
+        [(27.5, 1.5e-4, 40, "A0"), (261.63, 3e-4, 20, "C4"), (2093.0, 0.01, 8, "C7")],
+    )
+    def test_a_stiff_string_is_one_pitch_with_its_inharmonicity(
+        self, hz: float, b: float, count: int, name: str
+    ) -> None:
+        """A0, middle C and C7 with a stiff string's partials, n sqrt((1 + B n^2) / (1 + B)) times
+        the first: one pitch, its B measured to 2%."""
+        note = [(hz * float(partial_ratio(n, b)), 0.3 / n) for n in range(1, count + 1)]
+        note = [(f, a) for f, a in note if f < RATE / 2]
+        (found,) = pitches(partials(audio(tone(note, seconds=1)), 0, 1))
+        assert found.note == name
+        assert found.hz == pytest.approx(hz, abs=0.01)
+        assert found.inharmonicity == pytest.approx(b, rel=0.02)
+
+    def test_a_stiff_chord_is_its_notes(self) -> None:
+        """C4, E4 and G4, each with six stiff partials."""
+        chord = [
+            (f0 * float(partial_ratio(n, 3e-4)), 0.1 / n)
+            for f0 in (261.63, 329.63, 392.0)
+            for n in range(1, 7)
+        ]
+        found = pitches(partials(audio(tone(chord, seconds=1)), 0, 1))
+        assert [p.note for p in found] == ["C4", "E4", "G4"]
+
+    def test_one_overtone_is_too_few_to_measure_inharmonicity(self) -> None:
+        (found,) = pitches(partials(audio(tone([(440, 0.3), (880, 0.1)], seconds=1)), 0, 1))
+        assert found.note == "A4"
+        assert found.inharmonicity is None
 
 
 class TestDecay:

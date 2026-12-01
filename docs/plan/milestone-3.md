@@ -16,7 +16,7 @@
 
 | Step | What | Status |
 |---|---|---|
-| [3.1](#31-inharmonic-partials) | Inharmonic partials: each string's partials follow the stiff-string law, with its stiffness set along the keyboard, and the analysis measures it | Not started |
+| [3.1](#31-inharmonic-partials) | Inharmonic partials: each string's partials follow the stiff-string law, with its stiffness set along the keyboard, and the analysis measures it | In review |
 | [3.2](#32-stretch-tuning) | Stretch tuning: each key tuned as an aural tuner would, by matching its octaves' partials, from the piano's own inharmonicity | Not started |
 
 ## 3.1 Inharmonic partials
@@ -44,6 +44,16 @@
 - Partials at or above the Nyquist frequency are still left out, using their real frequencies.
 - The engine-correctness tests still pass: exact timing, no allocation, determinism, click-free re-strikes and settings changes (a change of B bends the partials of a ringing note, as a tuning change bends its pitch).
 - Manual: you play it, and it sounds more like a piano, with a brighter, slightly metallic bass and a bell-like top.
+
+**Decided while building it:**
+- **The default is a concert grand** (the owner's choice; the short grand cabinet only saves living-room space). Its bass uses Rigaud et al.'s typical values (sB = -8.9e-2, yB = -7), which are a large grand's: B is 1.5e-4 at A0, falls to its least, 7e-5, around C2, and rises along the treble line to 3.1e-4 at middle C, 7.1e-4 at A4 and 0.026 at C8. No published per-note B of a concert grand could be read, so this is a starting point, not a measurement of one. The paper's text lost sB's minus sign. It must be negative, as B rises toward A0, and with a positive sB C8 would be about 1000 times too stiff.
+- **The settings** (in `[string]`): `inharmonicity` scales the whole curve (1 is the concert grand, 0 harmonic, up to 10). `bassInharmonicityA0` (1.4e-4) and `bassInharmonicityFall` (2.9 times less each octave up) are the bass bridge's line, put as B at A0 and a fall per octave rather than the paper's log-scale slope and intercept. The treble bridge's line is fixed at Rigaud et al.'s fit, as planned.
+- **Checked against sources:** the partial law and its sine mode shapes for a string pinned at both ends (Fletcher, JASA 1964): with pinned ends the stiffness term doesn't mix the modes, so the strike position silences the same partials. Real ends are a little stiffer than pinned, which bends the shapes only near the ends, far from the hammer.
+- **A string's level is still set by the peak its partials make in step,** as a strike starts them. A stiff string's partials then drift out of step, so its waveform never quite repeats and its peak wanders: up to about a third above `string.gain` at the top, where few partials are far from whole multiples. Its loudness (RMS) stays within a few percent of a harmonic string's. Scaling the level to the drifting peak instead would make a key's loudness depend on its stiffness.
+- **Fewer partials fit below the Nyquist frequency:** A4 now has 38 where it had 54, and C8 has 4 (its 5th would be at 26.6 kHz). The hammer's low-pass also takes more off the sharpened upper partials, so a stiff A4 reports about 10 partials within 60 dB where a harmonic one reported more.
+- **The analysis finds a note's overtones by the stiff-string law:** for its lowest partial, it tries B from 0 and from 1e-6 to 0.1 in 2% steps, takes the one that puts the most partials within 1% of the law, then fits B to them by least squares ((f_n / n)^2 is a straight line in n^2), keeping the last fit that at least two overtones agree on. The overtones it claims for the note are then those within 3% of the law for that B, as before for harmonic notes, so short notes measured over a few tens of milliseconds aren't split. The fitted B is reported with each pitch (`inharmonicity` in the JSON), or null with fewer than two overtones (G7 and up). On renders, every key's B matches the model: A0 within 5%, A4 and C7 within 3%.
+- **What the tests check:** in C++, B along the keyboard (middle C, C8, the bass rise and its least, the scale and the bass settings), the partials' frequencies, levels and decay at their real frequencies, the count below the Nyquist frequency, the first partial staying the key's pitch, harmonic strings at inharmonicity 0, a stiff string's loudness and peak, and a ringing key bending to new stiffness without a click. In Python, on synthetic sounds, B measured to 2% at A0, middle C and C7, a stiff chord named as its notes, and a harmonic tone measuring none. On real renders, every partial where the law puts it at A0, A1, A4, C7 and C8, each note's B, harmonic strings at 0, all 88 keys named correctly in one run, and the hammer, node and decay tests at the partials' real frequencies.
+- **Found but not changed:** in a fast run up the top of the keyboard, an undamped key still ringing loudly is named again with the next key (G6 with G#6 and A6). It happens with harmonic strings too, so it isn't from this step. The all-keys test damps every key.
 
 ## 3.2 Stretch tuning
 

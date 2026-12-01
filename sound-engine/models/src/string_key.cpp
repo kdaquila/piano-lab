@@ -1,5 +1,6 @@
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/error.hpp>
+#include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/string_key.hpp>
 
@@ -35,11 +36,30 @@ double decayT60(const StringConfig& config, int note) noexcept {
     return alongKeyboard(config.decayT60Low, config.decayT60High, note);
 }
 
-std::size_t partialCount(std::size_t detail, double frequency, double sampleRate) noexcept {
-    // Partial n sounds at n times the fundamental: the ones below the Nyquist frequency are
-    // those with n < nyquist / frequency.
-    const double below = std::ceil(sampleRate / 2.0 / frequency) - 1.0;
-    return std::min(detail, static_cast<std::size_t>(std::max(below, 0.0)));
+double inharmonicity(const StringConfig& config, int note) noexcept {
+    const double m = note;
+    const double treble = std::exp((trebleSlope * m) + trebleIntercept);
+    const double octavesUp = (m - engine_core::lowestNote) / 12.0;
+    const double bass =
+        config.bassInharmonicityA0 * std::pow(config.bassInharmonicityFall, -octavesUp);
+    return config.inharmonicity * (treble + bass);
+}
+
+double partialRatio(int number, double b) noexcept {
+    const double n = number;
+    return n * std::sqrt((1.0 + (b * n * n)) / (1.0 + b));
+}
+
+std::size_t partialCount(std::size_t detail, double frequency, double b,
+                         double sampleRate) noexcept {
+    // The partials only rise with their number, so they're counted up to the first at or above
+    // the Nyquist frequency.
+    std::size_t count = 0;
+    while (count < detail &&
+           frequency * partialRatio(static_cast<int>(count) + 1, b) < sampleRate / 2.0) {
+        ++count;
+    }
+    return count;
 }
 
 namespace {
@@ -53,6 +73,10 @@ double t60Rate(double t60Seconds, double sampleRate) noexcept {
 /// starting at phase 0 as a strike starts them. Sampled at 64 points per period of the highest
 /// partial (a power of two, so every partial steps through one sine table), which finds the peak
 /// to within about 0.2%.
+///
+/// It takes the partials as harmonic. A stiff string's waveform never quite repeats, as its
+/// partials drift apart in phase, so its level is set by the peak they make in step, as a strike
+/// starts them.
 double wavePeak(std::span<const double> weights) noexcept {
     constexpr std::size_t pointsPerPartial = 64;
     constexpr std::size_t maxPoints = maxModes * pointsPerPartial;
@@ -84,7 +108,13 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
     const bool damped = std::cmp_less_equal(note, config->highestDamper);
     // Once released, a damped string dies at the damper's pace, or its own if that's faster.
     const double released = damped ? std::min(held, config->releaseT60) : held;
-    const std::size_t modeCount = partialCount(config->detail, frequency, sampleRate);
+    const double b = inharmonicity(*config, note);
+    const std::size_t modeCount = partialCount(config->detail, frequency, b, sampleRate);
+    // How many times the key's pitch each partial sounds at.
+    std::array<double, maxModes> ratios{};
+    for (std::size_t n = 0; n < modeCount; ++n) {
+        ratios.at(n) = partialRatio(static_cast<int>(n) + 1, b);
+    }
 
     StringCoeffs coeffs{
         .modes = {},
@@ -103,7 +133,7 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
     std::array<double, maxModes> strengths{};
     for (std::size_t n = 0; n < modeCount; ++n) {
         const int number = static_cast<int>(n) + 1;
-        strengths.at(n) = partialStrength(position, contact, number, number * frequency);
+        strengths.at(n) = partialStrength(position, contact, number, ratios.at(n) * frequency);
     }
     // Scaled together so the string's waveform peaks at 1 (its level), as a lone sine does.
     const double peak = wavePeak(std::span(strengths).first(modeCount));
@@ -125,7 +155,7 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
         return static_cast<float>(std::exp(-extra * samples / sampleRate));
     };
     for (std::size_t n = 0; n < modeCount; ++n) {
-        const double omega = static_cast<double>(n + 1) * fundamental;
+        const double omega = ratios.at(n) * fundamental;
         const double step = omega / sampleRate;
         const double ownHeld = stringHeld + (b3 * ((omega * omega) - (fundamental * fundamental)));
         const double extraHeld = ownHeld - stringHeld;
