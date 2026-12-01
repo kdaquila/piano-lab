@@ -13,9 +13,23 @@
 /// resonator with its own frequency and decay. A struck string rings out by itself while its key
 /// is held, and the damper stops it when the key is released.
 ///
-/// The modes are the string's harmonic partials (milestone 3 makes them inharmonic), up to the
-/// `detail` setting and below the Nyquist frequency, so nothing aliases. How loud each starts
-/// comes from the hammer (see `hammer.hpp`): where it strikes and how long its felt stays on.
+/// The modes are the string's partials, up to the `detail` setting and below the Nyquist
+/// frequency, so nothing aliases. How loud each starts comes from the hammer (see `hammer.hpp`):
+/// where it strikes and how long its felt stays on.
+///
+/// The string is stiff, as piano wire is, so its partials sit sharp of whole multiples of its
+/// fundamental: partial n of a string pinned at both ends sounds at n f0 sqrt(1 + B n^2), where f0
+/// is the fundamental a perfectly flexible string would have and B is the inharmonicity
+/// coefficient (Fletcher, "Normal vibration frequencies of a stiff piano string", JASA 36(1),
+/// 1964). The key's pitch is its first partial, so partial n sits at n sqrt((1 + B n^2) /
+/// (1 + B)) times it. A pinned stiff string's mode shapes are still sines, so the hammer's strike
+/// position silences the same partials as on a flexible string.
+///
+/// B along the keyboard follows the two-bridge model of Rigaud, David and Daudet, "A parametric
+/// model and estimation techniques for the inharmonicity and tuning of the piano", JASA 133(5),
+/// 2013: log B is a straight line on each bridge, and B is the sum of the two. The treble bridge's
+/// line is much the same on every piano (their fit over six pianos); the bass bridge's, where
+/// wound strings make B rise again toward A0, is each piano's own, and comes from the settings.
 ///
 /// Sources: the modal approach (a string as a sum of exponentially decaying partials) follows
 /// Bank, Zambon and Fontana, "A modal-based real-time piano synthesizer", IEEE Trans. Audio,
@@ -36,7 +50,10 @@ static_assert(maxModes % modeLanes == 0);
 
 /// Settings shared by every string. The defaults are the built-in settings.
 struct StringConfig {
-    /// Peak amplitude at full velocity. Kept well below 1.0 so several keys can sound together.
+    /// Peak amplitude at full velocity, as the strike starts the partials in step. A stiff
+    /// string's partials then drift out of step, so its peak wanders around this, up to about a
+    /// third above it at the top of the keyboard. Kept well below 1.0 so several keys can sound
+    /// together.
     double gain = 0.25;
     /// How fast a strike reaches its level: the time to close 60 dB of the gap, in seconds.
     /// Short enough to sound instant, long enough to avoid a click.
@@ -65,6 +82,18 @@ struct StringConfig {
     /// Below this amplitude a released key counts as silent and stops being rendered.
     /// 1e-5 is -100 dB.
     double silenceThreshold = 1e-5;
+    /// How stiff the strings are, as a scale on every key's inharmonicity coefficient B: 1 is the
+    /// built-in concert grand, 0 a perfectly flexible string whose partials are harmonic.
+    double inharmonicity = 1.0;
+    /// The bass bridge's share of B at A0: how inharmonic the wound strings make the bottom of
+    /// the keyboard. With `bassInharmonicityFall`, the voicing of the bass. The defaults are Rigaud
+    /// et al.'s typical grand (their sB = -8.9e-2 and yB = -7, from which 1.4e-4 and 2.9 come),
+    /// a starting point for a large grand's long bass strings, not a measurement of one.
+    double bassInharmonicityA0 = 1.4e-4;
+    /// How many times smaller the bass bridge's share of B gets for each octave up from A0. Above
+    /// the bass, the treble bridge's share takes over: it's fixed, as treble strings are much the
+    /// same on every piano.
+    double bassInharmonicityFall = 2.9;
 };
 
 /// Every `StringConfig` setting, declared once: name, range, unit and description.
@@ -141,7 +170,37 @@ inline constexpr std::tuple stringConfigFields{
         .unit = "",
         .description = "Amplitude below which a released key stops being rendered",
     },
+    engine_core::Field<StringConfig, double>{
+        .name = "inharmonicity",
+        .member = &StringConfig::inharmonicity,
+        .min = 0.0,
+        .max = 10.0,
+        .unit = "",
+        .description = "How stiff the strings are: 1 is a concert grand, 0 harmonic partials",
+    },
+    engine_core::Field<StringConfig, double>{
+        .name = "bassInharmonicityA0",
+        .member = &StringConfig::bassInharmonicityA0,
+        .min = 0.0,
+        .max = 0.01,
+        .unit = "",
+        .description = "Inharmonicity coefficient B the wound bass strings give A0",
+    },
+    engine_core::Field<StringConfig, double>{
+        .name = "bassInharmonicityFall",
+        .member = &StringConfig::bassInharmonicityFall,
+        .min = 1.0,
+        .max = 100.0,
+        .unit = "",
+        .description = "How many times the bass strings' B falls each octave up from A0",
+    },
 };
+
+/// The treble bridge's line of log B against the MIDI note m: log B = trebleSlope m +
+/// trebleIntercept. Rigaud et al.'s fit over six pianos, close to Young's from the strings'
+/// design (9.44e-2 and -13.68): B is about 3e-4 at middle C and 0.026 at C8.
+inline constexpr double trebleSlope = 9.26e-2;
+inline constexpr double trebleIntercept = -13.64;
 
 /// Validates a string configuration. Always returns a usable one: out-of-range values are
 /// replaced with the built-in defaults, each reported as an `Error` prefixed with `prefix`.
@@ -235,9 +294,17 @@ struct StringKey {
 /// evenly between on a log scale.
 [[nodiscard]] double decayT60(const StringConfig& config, int note) noexcept;
 
-/// How many partials MIDI `note`'s string, sounding at `frequency` hertz, has at `sampleRate`:
-/// up to `detail`, and only those below the Nyquist frequency.
-[[nodiscard]] std::size_t partialCount(std::size_t detail, double frequency,
+/// The inharmonicity coefficient B of MIDI `note`'s string: the bass and treble bridges' shares
+/// added, times `inharmonicity`.
+[[nodiscard]] double inharmonicity(const StringConfig& config, int note) noexcept;
+
+/// How many times the key's pitch (its first partial) partial `number` sounds at, on a string of
+/// inharmonicity `b`: number sqrt((1 + b number^2) / (1 + b)). Exactly `number` when b is 0.
+[[nodiscard]] double partialRatio(int number, double b) noexcept;
+
+/// How many partials a string sounding at `frequency` hertz, of inharmonicity `b`, has at
+/// `sampleRate`: up to `detail`, and only those below the Nyquist frequency.
+[[nodiscard]] std::size_t partialCount(std::size_t detail, double frequency, double b,
                                        double sampleRate) noexcept;
 
 /// A silent string for MIDI `note`, sounding at `frequency` hertz, struck by `hammer`,

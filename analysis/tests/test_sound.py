@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pianolab_analysis.measure import level
+from pianolab_analysis.measure import level, partial_ratio
 
 from .piano import Note, Pedal, available, play
 
@@ -21,6 +21,25 @@ A4 = 69
 
 def equal_temperament(midi: int, a4_hz: float = 440.0) -> float:
     return float(a4_hz * 2.0 ** ((midi - A4) / 12.0))
+
+
+def stiffness(midi: int, scale: float = 1.0) -> float:
+    """The inharmonicity coefficient B of `midi`'s string, with piano-lab's built-in strings:
+    Rigaud et al.'s treble line plus the bass strings' share, 1.4e-4 at A0 and 2.9 times less
+    each octave up, times `scale`."""
+    treble = math.exp(9.26e-2 * midi - 13.64)
+    bass = 1.4e-4 * 2.9 ** (-(midi - 21) / 12)
+    return float(scale * (treble + bass))
+
+
+def partial_hz(midi: int, number: int) -> float:
+    """Where the stiff-string law puts partial `number` of `midi`, with the built-in strings."""
+    return equal_temperament(midi) * float(partial_ratio(number, stiffness(midi)))
+
+
+def partial_number(midi: int, hz: float) -> int:
+    """Which partial of `midi`, with the built-in strings, sounds nearest `hz`."""
+    return min(range(1, 65), key=lambda n: abs(partial_hz(midi, n) - hz))
 
 
 @pytest.mark.parametrize("midi", [21, 60, A4, 108])
@@ -147,31 +166,71 @@ def along_keyboard(low: float, high: float, midi: int) -> float:
 
 def partial_db(midi: int, number: int) -> float:
     """How loud `HAMMER` starts partial `number` of `midi`, in dB against its fundamental: the
-    strike position's sin(n pi b) times the contact's 1 / (1 + (2 f t)^2)."""
+    strike position's sin(n pi b) times the contact's 1 / (1 + (2 f t)^2), at the partial's real
+    frequency."""
     position = along_keyboard(0.125, 0.0625, midi)
     mass = along_keyboard(11.0, 3.5, midi) / 1000.0
     contact = math.pi * math.sqrt(mass / along_keyboard(6800.0, 70000.0, midi))
-    f0 = equal_temperament(midi)
 
     def strength(n: int) -> float:
-        return abs(math.sin(n * math.pi * position)) / (1.0 + (2.0 * n * f0 * contact) ** 2)
+        hz = partial_hz(midi, n)
+        return abs(math.sin(n * math.pi * position)) / (1.0 + (2.0 * hz * contact) ** 2)
 
     return 20.0 * math.log10(strength(number) / strength(1))
 
 
 @pytest.mark.parametrize("midi", [21, 33, A4, 96, 108])
-def test_a_note_sounds_its_harmonic_partials(midi: int, tmp_path: Path) -> None:
-    """A0, A1, A4, C7 and C8: every partial at a whole multiple of the fundamental, none at or
-    above the Nyquist frequency, and as many as fit below it (up to 40, the most reported)."""
+def test_a_note_sounds_its_stiff_strings_partials(midi: int, tmp_path: Path) -> None:
+    """A0, A1, A4, C7 and C8: every partial where the stiff-string law puts it, none at or above
+    the Nyquist frequency, and as many as fit below it (up to 40, the most reported)."""
     played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
     (note,) = played.report.notes
-    f0 = equal_temperament(midi)
-    numbers = [p.hz / f0 for p in note.partials]
-    assert all(abs(n - round(n)) < 0.001 for n in numbers), numbers
+    for p in note.partials:
+        assert p.hz == pytest.approx(partial_hz(midi, partial_number(midi, p.hz)), rel=0.0005)
     assert all(p.hz < played.audio.rate / 2 for p in note.partials)
     if midi == 108:
-        # C8 (4186 Hz): 5 partials fit below 24 kHz, and the 6th (25 kHz) is left out.
-        assert [round(n) for n in numbers] == [1, 2, 3, 4, 5]
+        # C8 (4186 Hz) is stiff enough that only 4 partials fit below 24 kHz: its 5th would sound
+        # at 26.6 kHz, where a harmonic string's sounds at 20.9 kHz.
+        assert [partial_number(midi, p.hz) for p in note.partials] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize(("midi", "within"), [(21, 0.05), (A4, 0.03), (96, 0.03)])
+def test_the_analysis_measures_each_strings_inharmonicity(
+    midi: int, within: float, tmp_path: Path
+) -> None:
+    """A0, A4 and C7: the B the analysis fits to each note's partials is the model's."""
+    played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
+    (note,) = played.report.notes
+    (pitch,) = note.pitches
+    assert pitch.inharmonicity == pytest.approx(stiffness(midi), rel=within)
+
+
+def test_harmonic_strings_sound_as_before(tmp_path: Path) -> None:
+    """With an inharmonicity of 0, A1's partials are whole multiples of its pitch, and the
+    analysis measures no inharmonicity."""
+    played = play([Note(33, start=0.0, beats=1.5)], tmp_path, HAMMER + "inharmonicity = 0\n")
+    (note,) = played.report.notes
+    f0 = equal_temperament(33)
+    numbers = [p.hz / f0 for p in note.partials]
+    assert all(abs(n - round(n)) < 0.001 for n in numbers), numbers
+    assert note.pitches[0].inharmonicity == pytest.approx(0.0, abs=1e-6)
+
+
+def test_the_analysis_names_every_key(tmp_path: Path) -> None:
+    """A0 to C8, one after another: each named as itself, stiff strings and all. Every key has a
+    damper here: an undamped top key still ringing loudly half a second on is named again with
+    the next one, which isn't what this checks."""
+    keys = range(21, 109)
+    notes = [Note(midi, start=0.5 * i, beats=0.4) for i, midi in enumerate(keys)]
+    played = play(notes, tmp_path, "[string]\nhighestDamper = 108\n")
+    names = [[p.note for p in n.pitches][:1] for n in played.report.notes]
+    expected = [[pitch_name(midi)] for midi in keys]
+    assert names == expected
+
+
+def pitch_name(midi: int) -> str:
+    names = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+    return f"{names[midi % 12]}{midi // 12 - 1}"
 
 
 @pytest.mark.parametrize("midi", [33, A4, 96])
@@ -180,11 +239,10 @@ def test_the_partials_are_as_loud_as_the_hammer_makes_them(midi: int, tmp_path: 
     fundamental."""
     played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
     (note,) = played.report.notes
-    f0 = equal_temperament(midi)
-    fundamental = next(p for p in note.partials if abs(p.hz / f0 - 1.0) < 0.001)
+    fundamental = next(p for p in note.partials if partial_number(midi, p.hz) == 1)
     checked = 0
     for p in note.partials:
-        number = round(p.hz / f0)
+        number = partial_number(midi, p.hz)
         expected = partial_db(midi, number)
         if expected > -40.0:
             assert p.db - fundamental.db == pytest.approx(expected, abs=1.0), number
@@ -194,18 +252,20 @@ def test_the_partials_are_as_loud_as_the_hammer_makes_them(midi: int, tmp_path: 
 
 def test_a_strike_cant_sound_the_partials_with_a_node_where_it_lands(tmp_path: Path) -> None:
     """A0 struck at 1/8 of its length: the 8th and 16th partials are missing, while their
-    neighbours sound."""
+    neighbours sound. A stiff string's mode shapes are sines, as a flexible one's are."""
     played = play([Note(21, start=0.0, beats=1.5)], tmp_path, HAMMER)
     (note,) = played.report.notes
-    numbers = {round(p.hz / equal_temperament(21)) for p in note.partials}
+    numbers = {partial_number(21, p.hz) for p in note.partials}
     assert {7, 9, 15, 17} <= numbers
     assert not {8, 16} & numbers
 
 
 def test_more_detail_adds_partials_and_changes_nothing_else(tmp_path: Path) -> None:
-    """A4 with one mode (a sine) and with every partial: the same pitch, decay and peak."""
-    sine = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "sine", "[string]\ndetail = 1\n")
-    rich = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "rich")
+    """A4 with one mode (a sine) and with every partial: the same pitch, decay and peak. On
+    harmonic strings, whose peak doesn't wander as a stiff string's does."""
+    harmonic = "[string]\ninharmonicity = 0\n"
+    sine = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "sine", harmonic + "detail = 1\n")
+    rich = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "rich", harmonic)
     (one,) = sine.report.notes
     (every,) = rich.report.notes
     assert len(one.partials) == 1
@@ -220,12 +280,13 @@ def test_more_detail_adds_partials_and_changes_nothing_else(tmp_path: Path) -> N
 
 def partial_t60(midi: int, number: int, loss_t60: float, held_t60: float) -> float:
     """The T60 of partial `number` of `midi`: the string's own decay rate (from `held_t60`)
-    plus b3 (omega_n^2 - omega_1^2), with b3 set so the extra loss alone gives a 10 kHz partial a
-    T60 of `loss_t60`."""
+    plus b3 (omega_n^2 - omega_1^2) at the partial's real frequency, with b3 set so the extra loss
+    alone gives a 10 kHz partial a T60 of `loss_t60`."""
     sixty = math.log(1000.0)
     omega = 2.0 * math.pi * equal_temperament(midi)
+    partial = 2.0 * math.pi * partial_hz(midi, number)
     b3 = sixty / (loss_t60 * (2.0 * math.pi * 10_000.0) ** 2)
-    rate = sixty / held_t60 + b3 * ((number * omega) ** 2 - omega**2)
+    rate = sixty / held_t60 + b3 * (partial**2 - omega**2)
     return sixty / rate
 
 
@@ -236,13 +297,12 @@ def test_each_partial_dies_at_its_own_pace(midi: int, tmp_path: Path) -> None:
     settings = DECAY + "partialLossT60 = 0.2\n"
     played = play([Note(midi, start=0.0, beats=3.0)], tmp_path, settings)
     (note,) = played.report.notes
-    f0 = equal_temperament(midi)
     loudest = max(p.db for p in note.partials)
     checked = []
     for p in note.partials:
         if p.db < loudest - 40.0 or p.t60 is None:
             continue
-        number = round(p.hz / f0)
+        number = partial_number(midi, p.hz)
         expected = partial_t60(midi, number, 0.2, decay_t60(midi, 20.0, 2.0))
         assert p.t60 == pytest.approx(expected, rel=0.05), number
         checked.append((number, p.t60))
@@ -255,8 +315,8 @@ def test_a_re_strike_brightens_a_ringing_note_again(tmp_path: Path) -> None:
     notes = [Note(45, start=0.0, beats=3.0), Note(45, start=3.0, beats=1.0)]
     played = play(notes, tmp_path)
     first, again = played.report.notes
-    by_number = {round(p.hz / equal_temperament(45)): p.db for p in first.partials}
-    later = {round(p.hz / equal_temperament(45)): p.db for p in again.partials}
+    by_number = {partial_number(45, p.hz): p.db for p in first.partials}
+    later = {partial_number(45, p.hz): p.db for p in again.partials}
     # The fifth partial starts each strike the same, measured from just after each onset.
     assert later[5] - later[1] == pytest.approx(by_number[5] - by_number[1], abs=1.0)
 

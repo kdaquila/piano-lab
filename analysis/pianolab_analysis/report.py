@@ -140,6 +140,10 @@ def _number(value: float, places: int) -> float | None:
     return round(value, places) if np.isfinite(value) else None
 
 
+def _significant(value: float | None, figures: int) -> float | None:
+    return None if value is None else float(f"{value:.{figures}g}")
+
+
 def to_json(report: Report) -> dict[str, object]:
     """The report as plain JSON values, rounded to what's meaningful."""
     return {
@@ -151,8 +155,13 @@ def to_json(report: Report) -> dict[str, object]:
                 "onset": round(note.onset, 4),
                 "end": round(note.end, 4),
                 "pitches": [
-                    # + 0.0 turns -0.0 into 0.0
-                    {"hz": round(p.hz, 3), "note": p.note, "cents": round(p.cents, 1) + 0.0}
+                    {
+                        "hz": round(p.hz, 3),
+                        "note": p.note,
+                        "cents": round(p.cents, 1) + 0.0,  # + 0.0 turns -0.0 into 0.0
+                        # To 3 significant figures: B runs from about 1e-5 to a few hundredths.
+                        "inharmonicity": _significant(p.inharmonicity, 3),
+                    }
                     for p in note.pitches
                 ],
                 "peakDb": _number(note.peak_db, 2),

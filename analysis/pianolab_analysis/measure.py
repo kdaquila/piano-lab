@@ -204,43 +204,123 @@ def partial_level(
 
 @dataclass(frozen=True)
 class Pitch:
-    """A pitch in hertz, the nearest equal-tempered note (A4 = 440 Hz) and how far off it is."""
+    """A pitch in hertz, the nearest equal-tempered note (A4 = 440 Hz) and how far off it is.
+
+    `inharmonicity` is the note's inharmonicity coefficient B, fitted to its overtones (see
+    `pitches`), or None when it has too few to tell.
+    """
 
     hz: float
     note: str
     cents: float
+    inharmonicity: float | None = None
 
 
-def name_pitch(hz: float) -> Pitch:
+def name_pitch(hz: float, inharmonicity: float | None = None) -> Pitch:
     """`hz` with its nearest note name, e.g. 440 Hz is A4 + 0 cents."""
     midi = 69.0 + 12.0 * math.log2(hz / 440.0)
     nearest = round(midi)
     name = f"{_NOTE_NAMES[nearest % 12]}{nearest // 12 - 1}"
-    return Pitch(hz=hz, note=name, cents=100.0 * (midi - nearest))
+    return Pitch(hz=hz, note=name, cents=100.0 * (midi - nearest), inharmonicity=inharmonicity)
 
 
-def pitches(found: list[Partial], range_db: float = 40.0, tolerance: float = 0.03) -> list[Pitch]:
-    """The pitches among `found` partials, lowest first.
+#: The inharmonicity coefficients tried when looking for a note's overtones: 0 (harmonic), and
+#: from 1e-6 to 0.1 in steps of 2%. A piano's strings run from about 1e-5 in the low tenor to a
+#: few hundredths at the top.
+_TRIED_B = np.concatenate([[0.0], np.geomspace(1e-6, 0.1, round(math.log(1e5) / 0.02) + 1)])
 
-    The lowest strong partial (within `range_db` of the strongest) is a pitch, and every partial
-    near a whole multiple of it (within `tolerance`, as a fraction) is its overtone; the lowest
-    strong partial left is the next pitch, and so on. A note an octave or a twelfth above
-    another is heard as its overtone, as a quick listen would.
+
+def partial_ratio(number: int | NDArray[np.int64], b: float) -> NDArray[np.float64]:
+    """How many times its first partial a stiff string's partial `number` sounds at, for the
+    inharmonicity coefficient `b`: n sqrt((1 + b n^2) / (1 + b)) (Fletcher 1964)."""
+    n = np.asarray(number, dtype=float)
+    result: NDArray[np.float64] = n * np.sqrt((1.0 + b * n * n) / (1.0 + b))
+    return result
+
+
+def _overtones(
+    fundamental: float, others: Samples, tolerance: float, b: float
+) -> tuple[NDArray[np.int64], NDArray[np.int64]]:
+    """Which of the frequencies `others` are overtones of `fundamental` on a string of
+    inharmonicity `b`: within `tolerance` (a fraction) of where the stiff-string law puts their
+    partial. Their indices into `others`, and their partial numbers."""
+    # The law solved for n: b n^4 + n^2 - r^2 (1 + b) = 0, for a ratio r to the fundamental.
+    squared = (others / fundamental) ** 2 * (1.0 + b)
+    if b > 0.0:
+        squared = (np.sqrt(1.0 + 4.0 * b * squared) - 1.0) / (2.0 * b)
+    exact = np.sqrt(squared)
+    # Whichever whole number either side puts the partial nearer.
+    below = np.maximum(np.floor(exact), 1).astype(np.int64)
+    above = below + 1
+    nearer_above = np.abs(fundamental * partial_ratio(above, b) - others) < np.abs(
+        fundamental * partial_ratio(below, b) - others
+    )
+    numbers = np.where(nearer_above, above, below)
+    predicted = fundamental * partial_ratio(numbers, b)
+    near = (numbers >= 2) & (np.abs(others - predicted) <= tolerance * predicted)
+    return np.flatnonzero(near), numbers[near]
+
+
+def _fit_b(fundamental: float, hz: Samples, numbers: NDArray[np.int64]) -> float | None:
+    """The inharmonicity coefficient that best fits the partials `hz`, numbered `numbers`, of a
+    note whose first partial is at `fundamental`: (f_n / n)^2 = f0^2 (1 + B n^2) is a straight
+    line in n^2, whose slope over its intercept is B. None unless at least two different
+    overtones give the line something to fit."""
+    if len(np.unique(numbers)) < 2:
+        return None
+    n = np.concatenate([[1.0], numbers.astype(float)])
+    y = (np.concatenate([[fundamental], hz]) / n) ** 2
+    slope, intercept = np.polyfit(n * n, y, 1)
+    if intercept <= 0.0:
+        return None
+    return max(float(slope / intercept), 0.0)
+
+
+def _measure_b(fundamental: float, others: Samples, fit: float) -> tuple[float, bool]:
+    """The inharmonicity coefficient of the note whose first partial is at `fundamental`: the B
+    that puts the most of `others` within `fit` (a fraction) of the stiff-string law, refined by
+    fitting B to those. With it, whether it was measured: with fewer than two overtones, it's
+    only the least B that puts the one there is on the law, or 0 with none."""
+    counts = [len(_overtones(fundamental, others, fit, b)[0]) for b in _TRIED_B]
+    b = float(_TRIED_B[int(np.argmax(counts))])  # the first, so the least B, on a tie
+    which, numbers = _overtones(fundamental, others, fit, b)
+    if len(which) < 2:
+        return b, False
+    for _ in range(3):
+        refined = _fit_b(fundamental, others[which], numbers)
+        if refined is None:
+            break
+        refit, renumbered = _overtones(fundamental, others, fit, refined)
+        if len(refit) < 2:
+            break  # keep the last B that two or more overtones agreed on
+        b, which, numbers = refined, refit, renumbered
+    return b, True
+
+
+def pitches(
+    found: list[Partial], range_db: float = 40.0, tolerance: float = 0.03, fit: float = 0.01
+) -> list[Pitch]:
+    """The pitches among `found` partials, lowest first, each with its inharmonicity.
+
+    The lowest strong partial (within `range_db` of the strongest) is a pitch. Its inharmonicity
+    coefficient B is measured from the partials within `fit` (a fraction) of where a stiff
+    string's would be (see `_measure_b`), and its overtones are the partials within `tolerance`
+    of where the law puts them for that B, so a harmonic note's are near whole multiples. B is
+    reported when at least two overtones fit it; a note with one overtone (the top keys) still
+    takes it as its own. The lowest strong partial left is the next pitch, and so on. A note an
+    octave or a twelfth above another is heard as its overtone, as a quick listen would.
     """
     if not found:
         return []
     loudest = max(p.db for p in found)
-    unexplained = sorted((p for p in found if p.db >= loudest - range_db), key=lambda p: p.hz)
+    unexplained = np.array(sorted(p.hz for p in found if p.db >= loudest - range_db))
     result: list[Pitch] = []
-    while unexplained:
-        fundamental = unexplained[0].hz
-        result.append(name_pitch(fundamental))
-
-        def overtone(p: Partial, f0: float = fundamental) -> bool:
-            ratio = p.hz / f0
-            return abs(ratio - round(ratio)) <= tolerance * round(ratio)
-
-        unexplained = [p for p in unexplained if not overtone(p)]
+    while len(unexplained) > 0:
+        fundamental, others = float(unexplained[0]), unexplained[1:]
+        b, measured = _measure_b(fundamental, others, fit)
+        which, _ = _overtones(fundamental, others, tolerance, b)
+        result.append(name_pitch(fundamental, b if measured else None))
+        unexplained = np.delete(others, which)
     return result
 
 
