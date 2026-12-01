@@ -174,7 +174,7 @@ inline constexpr std::tuple stringConfigFields{
         .name = "inharmonicity",
         .member = &StringConfig::inharmonicity,
         .min = 0.0,
-        .max = 10.0,
+        .max = 4.0,
         .unit = "",
         .description = "How stiff the strings are: 1 is a concert grand, 0 harmonic partials",
     },

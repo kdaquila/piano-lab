@@ -1,0 +1,49 @@
+#pragma once
+
+#include <pianolab/engine_core/keyboard.hpp>
+#include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/string_key.hpp>
+
+#include <array>
+
+/// Stretch tuning: each key tuned the way an aural tuner tunes a real piano, by lining up the
+/// partials of its octaves, instead of every key's pitch at strict equal temperament.
+///
+/// A stiff string's partials sit sharp of whole multiples of its pitch (see `string_key.hpp`), so
+/// an octave whose partials line up is a little wider than 2:1. Tuned that way across the
+/// keyboard, the pitches drift flat toward the bass and sharp toward the treble: the Railsback
+/// curve, within a few cents of equal temperament in the middle and tens of cents at the ends.
+///
+/// The model is Rigaud, David and Daudet's ("A parametric model and estimation techniques for the
+/// inharmonicity and tuning of the piano", JASA 133(5), 2013). An octave is tuned so the lower
+/// note's partial 2 rho meets the upper note's partial rho:
+///
+///     F0(m + 12) = 2 F0(m) sqrt((1 + B(m) 4 rho^2) / (1 + B(m + 12) rho^2)),
+///
+/// with F0 the ideal string fundamental, B each string's inharmonicity, and rho the octave type
+/// along the keyboard: rho(m) = (kappa / 2) (1 - erf((m - m0) / alpha)) + 1, wide in the bass
+/// (where the ear hears a note's pitch in its 3rd to 5th partials) and easing to 2:1 at the top.
+/// kappa comes from `TuningConfig::bassOctave`; m0 = 60 and alpha = 25 are the paper's.
+///
+/// The paper tunes the A's by octaves from A4 and fits a polynomial through them for the other
+/// keys. This tunes as a tuner does instead: it sets the temperament octave A3-A4 first, A3 an
+/// octave from A4 and the keys between dividing it evenly, then tunes every other key by octaves
+/// out from those. So every key is tuned by the model's own octaves, C8 included.
+namespace pianolab::models {
+
+/// Where the octave type is halfway between its bass value and 2:1 (middle C), and how quickly
+/// it changes along the keyboard, in semitones: Rigaud et al.'s m0 and alpha.
+inline constexpr double octaveTypeMiddle = 60.0;
+inline constexpr double octaveTypeSpread = 25.0;
+
+/// The octave type rho for the octave whose lower note is MIDI `note`: which partials it lines up
+/// (the lower note's 2 rho with the upper note's rho).
+[[nodiscard]] double octaveType(const engine_core::TuningConfig& tuning, int note) noexcept;
+
+/// Every key's pitch (its first partial) in hertz, A0 first: stretch-tuned from A4 at
+/// `tuning.a4Hz` for strings set by `string`, and `tuning.stretch` of the way from equal
+/// temperament to that.
+[[nodiscard]] std::array<double, engine_core::keyCount>
+stretchTuning(const engine_core::TuningConfig& tuning, const StringConfig& string) noexcept;
+
+} // namespace pianolab::models

@@ -56,7 +56,7 @@ struct PianoConfig {
 /// e.g. "string.attackT60: ...".
 [[nodiscard]] engine_core::Validated<PianoConfig> validate(const PianoConfig& config);
 
-/// A keyboard of modal strings in equal temperament, built from a validated configuration. Setup
+/// A keyboard of stretch-tuned modal strings, built from a validated configuration. Setup
 /// code: call before audio starts. Can't fail, because the configuration is already valid.
 [[nodiscard]] PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config);
 

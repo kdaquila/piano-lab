@@ -70,10 +70,15 @@ interface Props {
     format?: (value: number) => string;
     /** Shown beside the label, e.g. a level meter. */
     extra?: ReactNode;
+    /**
+     * Why the setting has no effect just now, if it hasn't (e.g. another setting turns it off):
+     * the slider is disabled and says why, and keeps its value for when it counts again.
+     */
+    disabledBecause?: string | undefined;
 }
 
 /** The slider, or nothing until the setting's description has arrived. */
-export function SettingSlider({ name, label, format, extra }: Props): ReactNode {
+export function SettingSlider({ name, label, format, extra, disabledBecause }: Props): ReactNode {
     const info = usePiano((state) => state.schema[name]);
     const current = usePiano((state) => state.settings[name]);
     const sender = useSender();
@@ -121,12 +126,29 @@ export function SettingSlider({ name, label, format, extra }: Props): ReactNode 
                 <Typography variant="body2" color="text.secondary" component="span">
                     {describe(shown)}
                 </Typography>
+                {disabledBecause !== undefined && (
+                    <Typography
+                        variant="body2"
+                        color="text.secondary"
+                        component="span"
+                        id={`${name}-disabled`}
+                    >
+                        ({disabledBecause})
+                    </Typography>
+                )}
                 <Box sx={{ flex: 1 }}>{extra}</Box>
             </Stack>
             <Slider
                 aria-labelledby={`${name}-label`}
                 aria-valuetext={describe(shown)}
                 title={info.description}
+                slotProps={{
+                    input: {
+                        'aria-describedby':
+                            disabledBecause === undefined ? undefined : `${name}-disabled`,
+                    },
+                }}
+                disabled={disabledBecause !== undefined}
                 min={0}
                 max={1000}
                 // 200 steps across the range; Page Up and Down move a quarter of it.

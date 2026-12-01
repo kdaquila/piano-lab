@@ -12,6 +12,7 @@
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/engine_core/render_offline.hpp>
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/models/stretch_tuning.hpp>
 #include <pianolab/models/string_key.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -482,8 +483,10 @@ TEST_CASE("the first partial is the key's pitch") {
     CHECK(models::partialRatio(7, 0.0) == 7.0);
     CHECK_THAT(models::partialRatio(10, 0.01), WithinRel(10.0 * std::sqrt(2.0 / 1.01), 1e-12));
 
-    // The stiffest key, as a sine: still exactly its equal-tempered pitch.
-    auto keyboard = makeSineKeyboard();
+    // A stiff key, as a sine, in strict equal temperament: exactly its equal-tempered pitch.
+    models::PianoConfig config = sineConfig();
+    config.tuning.stretch = 0.0;
+    auto keyboard = models::testing::makeTestKeyboard(config);
     const std::array events{ec::noteOn(0, 96, 1.0F)};
     const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
     CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))),
@@ -510,7 +513,10 @@ TEST_CASE("harmonic strings (inharmonicity 0) change nothing but the partials' f
     models::PianoConfig harmonic = models::testing::testConfig();
     harmonic.string.inharmonicity = 0.0;
     const auto flexible = models::testing::makeTestKeyboard(harmonic);
-    const auto stiff = makeKeyboard();
+    // Stiff, in strict equal temperament, so the two share their pitches.
+    models::PianoConfig stiffConfig = models::testing::testConfig();
+    stiffConfig.tuning.stretch = 0.0;
+    const auto stiff = models::testing::makeTestKeyboard(stiffConfig);
     for (const int note : {ec::lowestNote, a4}) {
         const auto& a = stringKey(flexible, note).coeffs;
         const auto& b = stringKey(stiff, note).coeffs;
@@ -736,12 +742,14 @@ TEST_CASE("a held partial's size follows its decay") {
     static_cast<void>(ec::renderOffline(keyboard, events, seconds(1.0)));
     const auto& key = stringKey(keyboard, 45);
     const models::StringConfig config;
+    // A2's stretched pitch.
+    const double a2 = models::stretchTuning(ec::TuningConfig{}, config).at(45 - ec::lowestNote);
     // Full size once grown, after the strike's first boundaries; decaying from there.
     const auto grown = static_cast<double>(models::regrowthChunks * models::chunkSize);
     const double decaying = (static_cast<double>(seconds(1.0)) - grown) / sampleRate;
     for (const int number : {2, 10, 30}) {
         INFO("partial " << number);
-        const double expected = std::exp(-extraLoss(config, 45, 110.0, number) * decaying);
+        const double expected = std::exp(-extraLoss(config, 45, a2, number) * decaying);
         CHECK_THAT(key.state.modes.at(static_cast<std::size_t>(number - 1)).radius,
                    WithinRel(expected, 1e-3));
     }

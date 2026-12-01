@@ -1,6 +1,7 @@
 // The web UI's one screen (or, on a device that hasn't paired, the pairing screen): a bar with
 // the status and the settings button; the controls played
-// with (volume and release); the keyboard along the bottom, where the hands rest on a touch
+// with (volume, release, and the stretch tuning and string stiffness to compare by ear); the
+// keyboard along the bottom, where the hands rest on a touch
 // screen; and the log's status line under it. Settings and the log open as panels.
 
 import {
@@ -21,6 +22,16 @@ import { PairingScreen } from './pairing/PairingScreen.tsx';
 import { usePiano } from './piano.tsx';
 import { SettingSlider } from './SettingSlider.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
+
+/** The stretch for people: 0 is equal temperament, 1 the tuned piano (100%). */
+export function formatStretch(stretch: number): string {
+    return stretch === 0 ? 'Equal temperament' : `${Math.round(stretch * 100)}%`;
+}
+
+/** The strings' stiffness for people: 0 is harmonic, 1 a concert grand's (100%). */
+export function formatStiffness(scale: number): string {
+    return scale === 0 ? 'Harmonic' : `${Math.round(scale * 100)}%`;
+}
 
 interface Props {
     /** A pairing code from the page's address (a QR code's), for the pairing screen. */
@@ -68,6 +79,12 @@ function Piano(): ReactNode {
                             extra={<LevelMeter />}
                         />
                         <SettingSlider name="string.releaseT60" label="Release" />
+                        <StretchSlider />
+                        <SettingSlider
+                            name="string.inharmonicity"
+                            label="String stiffness"
+                            format={formatStiffness}
+                        />
                     </Stack>
                 </Paper>
             </Box>
@@ -80,6 +97,22 @@ function Piano(): ReactNode {
             <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
             <LogPanel open={logOpen} onClose={() => setLogOpen(false)} />
         </Box>
+    );
+}
+
+/**
+ * The stretch tuning, disabled while the strings are harmonic: the tuning follows the strings'
+ * stiffness, so harmonic strings are tuned to equal temperament whatever the stretch says.
+ */
+function StretchSlider(): ReactNode {
+    const harmonic = usePiano((state) => state.settings['string.inharmonicity'] === 0);
+    return (
+        <SettingSlider
+            name="tuning.stretch"
+            label="Stretch tuning"
+            format={formatStretch}
+            disabledBecause={harmonic ? 'no effect while the strings are harmonic' : undefined}
+        />
     );
 }
 
