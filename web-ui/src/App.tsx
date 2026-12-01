@@ -79,11 +79,7 @@ function Piano(): ReactNode {
                             extra={<LevelMeter />}
                         />
                         <SettingSlider name="string.releaseT60" label="Release" />
-                        <SettingSlider
-                            name="tuning.stretch"
-                            label="Stretch tuning"
-                            format={formatStretch}
-                        />
+                        <StretchSlider />
                         <SettingSlider
                             name="string.inharmonicity"
                             label="String stiffness"
@@ -101,6 +97,22 @@ function Piano(): ReactNode {
             <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
             <LogPanel open={logOpen} onClose={() => setLogOpen(false)} />
         </Box>
+    );
+}
+
+/**
+ * The stretch tuning, disabled while the strings are harmonic: the tuning follows the strings'
+ * stiffness, so harmonic strings are tuned to equal temperament whatever the stretch says.
+ */
+function StretchSlider(): ReactNode {
+    const harmonic = usePiano((state) => state.settings['string.inharmonicity'] === 0);
+    return (
+        <SettingSlider
+            name="tuning.stretch"
+            label="Stretch tuning"
+            format={formatStretch}
+            disabledBecause={harmonic ? 'no effect while the strings are harmonic' : undefined}
+        />
     );
 }
 

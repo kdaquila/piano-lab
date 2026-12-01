@@ -117,6 +117,42 @@ describe('the web UI', () => {
         expect(stiffness.getAttribute('aria-valuetext')).toBe('Harmonic');
     });
 
+    it('disables stretch tuning while the strings are harmonic, as it has no effect then', () => {
+        const { store } = setUp();
+        connect(store);
+        const stretch = screen.getByRole('slider', { name: 'Stretch tuning' });
+        expect((stretch as HTMLInputElement).disabled).toBe(false);
+        expect(screen.queryByText(/no effect while the strings are harmonic/)).toBeNull();
+
+        act(() =>
+            store.getState().setSettings({
+                'string.gain': 0.25,
+                'string.releaseT60': 0.25,
+                'tuning.stretch': 1,
+                'string.inharmonicity': 0,
+            }),
+        );
+        expect((stretch as HTMLInputElement).disabled).toBe(true);
+        // Said where a screen reader reads it too, not only beside the label.
+        expect(
+            screen.getByRole('slider', {
+                description: /no effect while the strings are harmonic/,
+            }),
+        ).toBe(stretch);
+        // It keeps its value for when the strings are stiff again.
+        expect(stretch.getAttribute('aria-valuetext')).toBe('100%');
+
+        act(() =>
+            store.getState().setSettings({
+                'string.gain': 0.25,
+                'string.releaseT60': 0.25,
+                'tuning.stretch': 1,
+                'string.inharmonicity': 0.5,
+            }),
+        );
+        expect((stretch as HTMLInputElement).disabled).toBe(false);
+    });
+
     it('keeps a released slider’s value while piano-lab confirms it, and goes back if it doesn’t', () => {
         vi.useFakeTimers();
         try {
