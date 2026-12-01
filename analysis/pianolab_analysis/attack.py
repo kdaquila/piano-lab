@@ -16,7 +16,7 @@ RISE_WITHIN = 0.5
 #: The shortest stretch the rise's level is measured over: the fewest whole periods of the note
 #: that last this long. Over a single period, a stiff string's partials (not quite whole multiples
 #: of it) make the level ripple by a few percent.
-SHORTEST_WINDOW = 0.005
+SHORTEST_RISE_WINDOW = 0.005
 #: The sound before a note is measured this long before its onset, which may be up to 5 ms late.
 BEFORE = 0.02
 #: Brightness is measured this often after the onset...
@@ -65,12 +65,13 @@ def _piece(audio: Audio, start: float, end: float) -> tuple[Samples, int]:
 
 
 def rise_time(audio: Audio, onset: float, end: float, fundamental: float | None) -> float | None:
-    """See `Attack.rise`. The level is the root mean square over a sliding window of one period,
-    so a steady note's level holds still; the level there was before the onset is taken away (as
-    energy), so a note over a ringing one is measured for itself."""
+    """See `Attack.rise`. The level is the root mean square over a sliding window of whole periods
+    (at least `SHORTEST_RISE_WINDOW`), so a steady note's level holds still; the level there was
+    before the onset is taken away (as energy), so a note over a ringing one is measured for
+    itself."""
     # A whole number of periods, so a steady note's level doesn't ripple.
-    period = 1.0 / fundamental if fundamental else SHORTEST_WINDOW
-    window = math.ceil(SHORTEST_WINDOW / period) * period
+    period = 1.0 / fundamental if fundamental else SHORTEST_RISE_WINDOW
+    window = math.ceil(SHORTEST_RISE_WINDOW / period) * period
     length = max(1, round(window * audio.rate))
     start = onset - BEFORE - window
     piece, first = _piece(audio, start, min(end, onset + RISE_WITHIN))
@@ -133,8 +134,9 @@ def brightness(
     steps = round(BRIGHTNESS_SPAN / BRIGHTNESS_STEP)
     for step in range(steps + 1):
         at = step * BRIGHTNESS_STEP
-        piece, _ = _piece(audio, onset + at, onset + at + window)
-        if len(piece) < length or onset + at + window > end:
+        first = round((onset + at) * audio.rate)
+        piece = audio.samples[first : first + length]
+        if first < 0 or len(piece) < length or onset + at + window > end:
             break
         power = _power_spectrum(piece, audio.rate, size)[1][heard]
         total = float(power.sum())

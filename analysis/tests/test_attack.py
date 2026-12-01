@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pytest
 
-from pianolab_analysis.attack import SHORTEST_WINDOW, brightness, rise_time
+from pianolab_analysis.attack import SHORTEST_RISE_WINDOW, brightness, rise_time
 from pianolab_analysis.audio import Audio, Samples
 from pianolab_analysis.spectrogram import constant_q
 
@@ -52,7 +52,7 @@ class TestRiseTime:
         rise = 0.02
         sound = harmonics(fundamental, [0.5], 1.0, 0.3) * ramp(1.0, 0.3, rise)
         measured = rise_time(audio(sound), 0.3, 1.0, fundamental)
-        window = math.ceil(SHORTEST_WINDOW * fundamental) / fundamental
+        window = math.ceil(SHORTEST_RISE_WINDOW * fundamental) / fundamental
         assert measured == pytest.approx(0.8 * rise, abs=0.25 * window)
 
     def test_a_ringing_note_before_it_is_taken_away(self) -> None:
@@ -133,3 +133,10 @@ class TestConstantQ:
         times, _, db = constant_q(audio(sound))
         middle = db[np.argmin(np.abs(times - 0.5))]
         assert float(middle.max()) == pytest.approx(20 * math.log10(0.5), abs=0.5)
+
+
+def test_brightness_keeps_every_window_whatever_the_onset() -> None:
+    # Onsets between samples, where rounding each window's ends apart could lose a sample.
+    sound = harmonics(440.0, [0.5, 0.2], 1.5, 0.3)
+    for offset in np.linspace(0.0, 1.0 / RATE, 7):
+        assert len(brightness(audio(sound), 0.3 + offset, 1.5, 440.0)) == 11
