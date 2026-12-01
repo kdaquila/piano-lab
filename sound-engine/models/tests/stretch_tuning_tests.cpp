@@ -83,11 +83,9 @@ TEST_CASE("each octave lines up the partials its octave type chooses") {
         return pitches.at(index(note)) * number *
                std::sqrt((1.0 + (b * number * number)) / (1.0 + b));
     };
-    // Every octave tuned from the temperament octave: all of them but those within it.
+    // Every octave on the keyboard: A3-A4 sets the temperament octave, and every other is tuned
+    // by an octave from it.
     for (int lower = ec::lowestNote; lower + 12 <= ec::highestNote; ++lower) {
-        if (lower > a3 && lower < a4) {
-            continue; // both notes come from the temperament octave and the octaves out from it
-        }
         const double rho = models::octaveType(tuning, lower);
         INFO("octave from " << lower);
         CHECK_THAT(partial(lower, 2.0 * rho), WithinRel(partial(lower + 12, rho), 1e-9));
