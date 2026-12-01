@@ -12,7 +12,7 @@
 |---|---|---|
 | [2.1](#21-harmonic-partials) | Harmonic partials: up to 64 modes per string, with levels from the strike position and the hammer's contact | Done ([#35](https://github.com/kdaquila/piano-lab/pull/35)) |
 | [2.2](#22-partials-that-die-at-their-own-pace) | Partials that die at their own pace: higher partials decay faster, and the analysis measures each one's decay | Done ([#36](https://github.com/kdaquila/piano-lab/pull/36)) |
-| [2.3](#23-the-sustain-pedal) | The sustain pedal: lifts every damper, live from MIDI, and from MIDI files and MusicXML | In review |
+| [2.3](#23-the-sustain-pedal) | The sustain pedal: lifts every damper, live from MIDI, and from MIDI files and MusicXML | Done ([#37](https://github.com/kdaquila/piano-lab/pull/37)) |
 
 ## 2.1 Harmonic partials
 
