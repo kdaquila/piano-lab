@@ -2,13 +2,14 @@
 use. How the engine works inside (exact timing, allocation, determinism, clicks, settings) is
 tested in C++, next to it."""
 
+import itertools
 import math
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from pianolab_analysis.measure import level, partial_ratio
+from pianolab_analysis.measure import Partial, level, partial_ratio
 
 from .piano import Note, Pedal, available, play
 
@@ -32,9 +33,44 @@ def stiffness(midi: int, scale: float = 1.0) -> float:
     return float(scale * (treble + bass))
 
 
+def octave_type(midi: int, bass_octave: float = 4.5) -> float:
+    """Which partials the octave from `midi` up lines up (the lower note's 2 rho with the upper's
+    rho): Rigaud et al.'s rho, with piano-lab's built-in octave type in the bass."""
+    return (bass_octave - 1.0) / 2.0 * (1.0 - math.erf((midi - 60.0) / 25.0)) + 1.0
+
+
+def stretch_cents(scale: float = 1.0) -> dict[int, float]:
+    """Every key's cents from equal temperament once stretch-tuned, for the built-in strings
+    times `scale`: the temperament octave A3-A4 set first, A3 an octave from A4 and the keys
+    between dividing it evenly, then every other key by octaves out from those."""
+
+    def widening(lower: int) -> float:
+        rho = octave_type(lower)
+        low, high = stiffness(lower, scale), stiffness(lower + 12, scale)
+        fundamentals = math.sqrt((1 + low * 4 * rho * rho) / (1 + high * rho * rho))
+        return 1200.0 * math.log2(fundamentals * math.sqrt((1 + high) / (1 + low)))
+
+    cents = {A4: 0.0, A4 - 12: -widening(A4 - 12)}
+    for midi in range(A4 - 11, A4):
+        cents[midi] = cents[A4 - 12] * (A4 - midi) / 12
+    for midi in range(A4 + 1, 109):
+        cents[midi] = cents[midi - 12] + widening(midi - 12)
+    for midi in range(A4 - 13, 20, -1):
+        cents[midi] = cents[midi + 12] - widening(midi)
+    return cents
+
+
+_STRETCH = stretch_cents()
+
+
+def tuned(midi: int) -> float:
+    """`midi`'s pitch on the built-in piano, stretch-tuned."""
+    return float(equal_temperament(midi) * 2.0 ** (_STRETCH[midi] / 1200.0))
+
+
 def partial_hz(midi: int, number: int) -> float:
     """Where the stiff-string law puts partial `number` of `midi`, with the built-in strings."""
-    return equal_temperament(midi) * float(partial_ratio(number, stiffness(midi)))
+    return tuned(midi) * float(partial_ratio(number, stiffness(midi)))
 
 
 def partial_number(midi: int, hz: float) -> int:
@@ -42,13 +78,69 @@ def partial_number(midi: int, hz: float) -> int:
     return min(range(1, 65), key=lambda n: abs(partial_hz(midi, n) - hz))
 
 
-@pytest.mark.parametrize("midi", [21, 60, A4, 108])
-def test_every_key_plays_its_own_pitch(midi: int, tmp_path: Path) -> None:
-    """A0, middle C, A4 and C8: the extremes and the middle, to a tenth of a cent."""
+@pytest.mark.parametrize("midi", [21, 33, 60, A4, 96, 108])
+def test_every_key_plays_its_own_stretched_pitch(midi: int, tmp_path: Path) -> None:
+    """A0, A1, middle C, A4, C7 and C8: each at its stretch-tuned pitch, to a tenth of a cent,
+    and the analysis reports how far it is from equal temperament."""
     played = play([Note(midi, start=0.0, beats=1.5)], tmp_path)
     (note,) = played.report.notes
     (pitch,) = note.pitches
-    assert pitch.hz == pytest.approx(equal_temperament(midi), rel=0.1 / 1200 * math.log(2))
+    assert pitch.hz == pytest.approx(tuned(midi), rel=0.1 / 1200 * math.log(2))
+    assert pitch.cents == pytest.approx(_STRETCH[midi], abs=0.1)
+
+
+def test_the_stretch_follows_the_railsback_curve() -> None:
+    """The built-in tuning, from the model the engine uses: near equal temperament in the middle,
+    flat toward the bass and sharp toward the treble, rising all the way, within the range
+    measured on real pianos."""
+    cents = [_STRETCH[midi] for midi in range(21, 109)]
+    assert all(later > earlier for earlier, later in itertools.pairwise(cents))
+    assert abs(_STRETCH[60]) < 3.0
+    assert -35.0 < _STRETCH[21] < -10.0
+    assert 20.0 < _STRETCH[108] < 45.0
+
+
+@pytest.mark.parametrize(
+    "settings",
+    ["[tuning]\nstretch = 0\n", "[string]\ninharmonicity = 0\n"],
+    ids=["no-stretch", "harmonic"],
+)
+def test_without_stretch_every_key_is_equal_tempered(settings: str, tmp_path: Path) -> None:
+    """With the stretch off, or with harmonic strings that need none: A0, A4 and C8 at strict
+    equal temperament."""
+    notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate([21, A4, 108])]
+    played = play(notes, tmp_path, settings)
+    for midi, note in zip([21, A4, 108], played.report.notes, strict=True):
+        assert note.pitches[0].hz == pytest.approx(equal_temperament(midi), rel=1e-5), midi
+
+
+def _partial_near(found: list[Partial], hz: float) -> float:
+    return min((p.hz for p in found), key=lambda f: abs(f - hz))
+
+
+@pytest.mark.parametrize(
+    ("lower", "upper_partial"), [(57, 3), (96, 1)], ids=["A3-A4 6:3", "C7-C8 2:1"]
+)
+def test_stretched_octaves_line_up_where_equal_temperament_beats(
+    lower: int, upper_partial: int, tmp_path: Path
+) -> None:
+    """A3-A4, whose octave type is 6:3 (A3's 6th partial on A4's 3rd), and C7-C8, nearly 2:1:
+    each note played alone, the paired partials measured. Stretched, they beat far slower than in
+    equal temperament, and slower than about once a second in the middle."""
+
+    def mismatch(settings: str, folder: str) -> float:
+        notes = [Note(lower, start=0.0, beats=1.5), Note(lower + 12, start=2.0, beats=1.5)]
+        played = play(notes, tmp_path / folder, settings)
+        low, high = played.report.notes
+        target = upper_partial * tuned(lower + 12)
+        return abs(_partial_near(low.partials, target) - _partial_near(high.partials, target))
+
+    stretched = mismatch("", "stretched")
+    equal = mismatch("[tuning]\nstretch = 0\n", "equal")
+    assert stretched < equal / 5
+    if lower == 57:
+        assert stretched < 0.3
+        assert equal > 1.0
 
 
 def test_the_tuning_reference_moves_every_pitch(tmp_path: Path) -> None:
@@ -114,7 +206,7 @@ def test_a_held_note_dies_away_in_its_decay_time(midi: int, tmp_path: Path) -> N
     played = play([Note(midi, start=0.0, beats=beats)], tmp_path, DECAY)
     (note,) = played.report.notes
     fundamental = note.partials[0]
-    assert fundamental.hz == pytest.approx(equal_temperament(midi), rel=0.001)
+    assert fundamental.hz == pytest.approx(tuned(midi), rel=0.001)
     assert fundamental.t60 == pytest.approx(decay_t60(midi, 20.0, 2.0), rel=0.03)
 
 
@@ -217,11 +309,12 @@ def test_harmonic_strings_sound_as_before(tmp_path: Path) -> None:
 
 
 def test_the_analysis_names_every_key(tmp_path: Path) -> None:
-    """A0 to C8, one after another: each named as itself, stiff strings and all. Every key has a
-    damper here: an undamped top key still ringing loudly half a second on is named again with
-    the next one, which isn't what this checks."""
+    """A0 to C8, one after another: each named as itself, stretch-tuned stiff strings and all.
+    Every key has a damper here, and each is held until the next is struck: an undamped top key
+    still ringing loudly half a second on is named again with the next one, and a bass key's
+    release on its own can count as an onset, neither of which is what this checks."""
     keys = range(21, 109)
-    notes = [Note(midi, start=0.5 * i, beats=0.4) for i, midi in enumerate(keys)]
+    notes = [Note(midi, start=0.5 * i, beats=0.5) for i, midi in enumerate(keys)]
     played = play(notes, tmp_path, "[string]\nhighestDamper = 108\n")
     names = [[p.note for p in n.pitches][:1] for n in played.report.notes]
     expected = [[pitch_name(midi)] for midi in keys]
@@ -283,7 +376,7 @@ def partial_t60(midi: int, number: int, loss_t60: float, held_t60: float) -> flo
     plus b3 (omega_n^2 - omega_1^2) at the partial's real frequency, with b3 set so the extra loss
     alone gives a 10 kHz partial a T60 of `loss_t60`."""
     sixty = math.log(1000.0)
-    omega = 2.0 * math.pi * equal_temperament(midi)
+    omega = 2.0 * math.pi * tuned(midi)
     partial = 2.0 * math.pi * partial_hz(midi, number)
     b3 = sixty / (loss_t60 * (2.0 * math.pi * 10_000.0) ** 2)
     rate = sixty / held_t60 + b3 * (partial**2 - omega**2)

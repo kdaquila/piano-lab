@@ -40,8 +40,18 @@ function connect(store: ReturnType<typeof createPianoStore>): void {
         const state = store.getState();
         state.setConnection('open');
         state.setService('running');
-        state.setSchema([number('string.gain', 0, 1), number('string.releaseT60', 0.01, 30, 's')]);
-        state.setSettings({ 'string.gain': 0.25, 'string.releaseT60': 0.25 });
+        state.setSchema([
+            number('string.gain', 0, 1),
+            number('string.releaseT60', 0.01, 30, 's'),
+            number('tuning.stretch', 0, 2),
+            number('string.inharmonicity', 0, 4),
+        ]);
+        state.setSettings({
+            'string.gain': 0.25,
+            'string.releaseT60': 0.25,
+            'tuning.stretch': 1,
+            'string.inharmonicity': 1,
+        });
     });
 }
 
@@ -81,6 +91,30 @@ describe('the web UI', () => {
 
         fireEvent.keyDown(volume, { key: 'PageUp' });
         expect(sender.setSettings).toHaveBeenLastCalledWith({ 'string.gain': 0.3 });
+    });
+
+    it('compares stretch tuning and string stiffness by ear, live', () => {
+        const { store, sender } = setUp();
+        connect(store);
+        const stretch = screen.getByRole('slider', { name: 'Stretch tuning' });
+        expect(stretch.getAttribute('aria-valuetext')).toBe('100%');
+        const stiffness = screen.getByRole('slider', { name: 'String stiffness' });
+        expect(stiffness.getAttribute('aria-valuetext')).toBe('100%');
+
+        fireEvent.keyDown(stretch, { key: 'Home' });
+        expect(sender.setSettings).toHaveBeenLastCalledWith({ 'tuning.stretch': 0 });
+        fireEvent.keyDown(stiffness, { key: 'Home' });
+        expect(sender.setSettings).toHaveBeenLastCalledWith({ 'string.inharmonicity': 0 });
+        act(() =>
+            store.getState().setSettings({
+                'string.gain': 0.25,
+                'string.releaseT60': 0.25,
+                'tuning.stretch': 0,
+                'string.inharmonicity': 0,
+            }),
+        );
+        expect(stretch.getAttribute('aria-valuetext')).toBe('Equal temperament');
+        expect(stiffness.getAttribute('aria-valuetext')).toBe('Harmonic');
     });
 
     it('keeps a released slider’s value while piano-lab confirms it, and goes back if it doesn’t', () => {

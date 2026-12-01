@@ -44,7 +44,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 25);
+    REQUIRE(infos.size() == 27);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 

@@ -5,8 +5,10 @@
 #include <pianolab/engine_core/tuning.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/models/stretch_tuning.hpp>
 #include <pianolab/models/string_key.hpp>
 
+#include <cstddef>
 #include <iterator>
 #include <span>
 #include <type_traits>
@@ -94,11 +96,11 @@ PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config) {
     const auto render = engine_core::validPart(config, &PianoConfig::render);
     const auto string = engine_core::validPart(config, &PianoConfig::string);
     const auto hammer = engine_core::validPart(config, &PianoConfig::hammer);
-    const double a4Hz = config->tuning.a4Hz;
+    const auto pitches = stretchTuning(config->tuning, config->string);
     const double sampleRate = render->sampleRate;
     return engine_core::makeKeyboard<PianoKey>(render, [&](int note) -> PianoKey {
-        return makeStringKey(note, engine_core::equalTemperament(note, a4Hz), string, hammer,
-                             sampleRate);
+        const double pitch = pitches.at(static_cast<std::size_t>(note - engine_core::lowestNote));
+        return makeStringKey(note, pitch, string, hammer, sampleRate);
     });
 }
 
