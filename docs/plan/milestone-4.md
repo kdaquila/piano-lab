@@ -16,7 +16,7 @@
 
 | Step | What | Status |
 |---|---|---|
-| [4.1](#41-analysis-for-attacks) | Analysis for attacks: a constant-Q spectrogram, and each note's rise time and brightness over its attack | Not started |
+| [4.1](#41-analysis-for-attacks) | Analysis for attacks: a constant-Q spectrogram, and each note's rise time and brightness over its attack | In review |
 | [4.2](#42-the-hammer-strikes-the-string) | The hammer strikes the string: a felt hammer meeting the moving string, solved live, so the tone brightens with the hammer's speed | Not started |
 | [4.3](#43-touch) | Touch: MIDI velocity to hammer speed through an adjustable curve, and the soft-to-loud range calibrated | Not started |
 
@@ -29,7 +29,6 @@
 - **Per-note attack measurements,** reported with each note:
   - **Rise time:** how long the note takes to reach its peak.
   - **Brightness over the attack:** how the balance of high and low partials changes over the first tens of milliseconds, e.g. the spectral centroid relative to the note's fundamental. This is what tells a hard strike from a soft one.
-  - **The strike's noise:** the broadband energy at the onset that isn't in the partials. The engine makes none yet; it's measured now so milestone 6's knock can be checked against it.
 - **Tested on synthetic sounds** with known attacks before it's trusted on renders, as in [1.1](milestone-1.md#11-audio-analysis-for-agents).
 
 **Acceptance checks:**
@@ -37,6 +36,12 @@
 - The constant-Q spectrogram of a render shows each onset sharp in time and A0's low partials still apart.
 - Every existing analysis test still passes, and the measurements of existing renders don't change.
 - Today's piano, measured: its brightness doesn't change with velocity (the problem this milestone fixes), and its rise time follows `string.attackT60`.
+
+**Decided while building it:**
+- **The constant-Q spectrogram replaces the old one.** Each quarter octave has its own Hann window, 34 periods of its lowest frequency long (enough to part notes a semitone apart), between 1 ms and 0.4 s. Onsets blur by about 6 ms at 6 kHz and 50 ms at 700 Hz, and up to 0.4 s in the low bass, where A0's partials need it to stay apart. It's drawn in 48 rows an octave from 20 Hz; each column keeps the loudest frame it spans, so short attacks still show on long renders.
+- **The rise time** is 10% to 90% of the note's peak amplitude, from a level measured over whole periods of the note, at least 5 ms. Over a single period, a stiff string's partials (not quite whole multiples of it) make the level ripple and the rise read several percent long, so rises shorter than about 5 ms read as about 4 ms. The hammer's contact is told better by the brightness, which is what step 4.2 checks.
+- **The brightness** is the spectral centroid as a multiple of the note's lowest pitch, every 10 ms for the first 100 ms, each over four periods, so neighbouring harmonics don't overlap in the window. Partials still ringing from earlier notes count too: in windows this short, what was ringing can't be taken away reliably. The tests measure notes played on their own.
+- **The strike's noise moves to milestone 6,** with the knock it would measure. Measured as the energy between a note's partials around its onset, the note's own start reads as noise (its partials switching on spread across the spectrum), and in the bass no window is both short enough for the strike and long enough to keep the partials apart. A real knock is mostly the key and the soundboard's low thump, so what to measure is better decided alongside it.
 
 ## 4.2 The hammer strikes the string
 

@@ -18,9 +18,9 @@ The MVP is the **all-in-one Windows desktop**: a Windows laptop (ideally a touch
 | [1: Decay](milestone-1.md) | Damped modes, audio analysis tools for agents in Python (pitch, partials, decay; spectrogram images), with the sound-quality metric tests built on them. The string model gets a **detail** parameter from day one, and a cost-per-voice benchmark joins the gate, with the audio service's monitor reporting the share of each block's time budget used (see *Runs on modest hardware* below) | Done |
 | [2: Partials](milestone-2.md) | Several modes per note: harmonic partials with levels from the strike position and the hammer's contact, high partials dying faster, and the sustain pedal | Done |
 | [3: Stiffness](milestone-3.md) | Inharmonic partials from stiff strings, and stretch tuning from them | Done |
-| [4: Hammer](milestone-4.md) | A felt hammer striking the moving string, simulated live, so the tone brightens with velocity; an adjustable touch from MIDI velocity to hammer speed. The analysis gains a constant-Q spectrogram and per-note attack measurements, since the 85 ms spectrogram blurs attacks ([1.1](milestone-1.md#11-audio-analysis-for-agents)) | In progress |
+| [4: Hammer](milestone-4.md) | A felt hammer striking the moving string, simulated live, so the tone brightens with velocity; an adjustable touch from MIDI velocity to hammer speed. The analysis gains a constant-Q spectrogram and per-note attack measurements (rise time, brightness), since the 85 ms spectrogram blurs attacks ([1.1](milestone-1.md#11-audio-analysis-for-agents)) | In progress |
 | 5: Unisons and bridge | Detuned string groups coupled at the bridge | Not started |
-| 6: Soundboard | FEM modes, sympathetic resonance | Not started |
+| 6: Soundboard | FEM modes, sympathetic resonance, and the strike's knock with a measurement of it (moved from [4.1](milestone-4.md#41-analysis-for-attacks)) | Not started |
 | 7: Room | Reverb stage | Not started |
 | 8: Presets, A/B, calibration wizard | Completes the MVP | Not started |
 
