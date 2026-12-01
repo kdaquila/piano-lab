@@ -17,7 +17,7 @@
 | Step | What | Status |
 |---|---|---|
 | [3.1](#31-inharmonic-partials) | Inharmonic partials: each string's partials follow the stiff-string law, with its stiffness set along the keyboard, and the analysis measures it | Done ([#39](https://github.com/kdaquila/piano-lab/pull/39)) |
-| [3.2](#32-stretch-tuning) | Stretch tuning: each key tuned as an aural tuner would, by matching its octaves' partials, from the piano's own inharmonicity | In review |
+| [3.2](#32-stretch-tuning) | Stretch tuning: each key tuned as an aural tuner would, by matching its octaves' partials, from the piano's own inharmonicity | Done ([#40](https://github.com/kdaquila/piano-lab/pull/40)) |
 
 ## 3.1 Inharmonic partials
 
