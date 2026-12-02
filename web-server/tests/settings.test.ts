@@ -10,7 +10,13 @@ import { join } from 'node:path';
 import { readFileSync } from 'node:fs';
 import * as fc from 'fast-check';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SettingValue, SettingValues } from '@piano-lab/web-api';
+import {
+    highestKey,
+    lowestKey,
+    maxCurvePoints,
+    type SettingValue,
+    type SettingValues,
+} from '@piano-lab/web-api';
 import { takeSettingsOption } from '../src/commands.ts';
 import { withChanges } from '../src/settings/changes.ts';
 import {
@@ -238,6 +244,126 @@ inputs = [
     });
 });
 
+describe('curves in the file', () => {
+    it('reads [key, value] points, whole numbers or not', () => {
+        const loaded = parse('[hammer]\nmass = [[21, 12.5], [60, 8], [108, 3.5]]\n');
+        expect(messages(loaded)).toEqual([]);
+        expect(loaded.values.get('hammer.mass')).toEqual([
+            [21, 12.5],
+            [60, 8],
+            [108, 3.5],
+        ]);
+    });
+
+    it('keeps the built-in curve for one that isn’t valid, saying why', () => {
+        const cases: [string, string][] = [
+            [
+                '5',
+                'expected a curve, a list of [key, value] points like [[21, 11], [108, 3.5]], found a whole number',
+            ],
+            [
+                '[1, 2]',
+                'expected a curve, a list of [key, value] points like [[21, 11], [108, 3.5]], but entry 1 is a whole number',
+            ],
+            [
+                '[[21, "a"]]',
+                'expected a curve, a list of [key, value] points like [[21, 11], [108, 3.5]], but entry 1 is text',
+            ],
+            ['[]', 'a curve needs at least one point'],
+            ['[[21]]', "point 1 isn't a [key, value] pair"],
+            ['[[21, 1, 2]]', "point 1 isn't a [key, value] pair"],
+            ['[[21.5, 3]]', 'point 1 is at key 21.5, not a whole key'],
+            ['[[20, 3]]', 'point 1 is at key 20, off the keyboard (21-108)'],
+            ['[[60, 3], [40, 3]]', "point 2 is at key 40, not after point 1's key 60"],
+            ['[[60, 3], [60, 4]]', "point 2 is at key 60, not after point 1's key 60"],
+            ['[[60, 0.5]]', "point 1's value 0.5 g is outside 1-50 g"],
+            ['[[60, nan]]', "point 1's value nan g is outside 1-50 g"],
+            [
+                `[${Array.from({ length: 33 }, (_, i) => `[${String(21 + i)}, 3]`).join(', ')}]`,
+                'more than 32 points',
+            ],
+        ];
+        for (const [given, problem] of cases) {
+            const loaded = parse(`[hammer]\nmass = ${given}\n`);
+            const builtInText = problem.startsWith('expected') ? '' : ' [[21, 11], [108, 3.5]]';
+            expect(messages(loaded), given).toEqual([
+                `settings.toml:2: hammer.mass: ${problem}; using the built-in value${builtInText}`,
+            ]);
+            expect(loaded.values.get('hammer.mass'), given).toEqual(builtIn.get('hammer.mass'));
+        }
+    });
+
+    it('reads the low and high settings a curve replaces as its ends, saying so', () => {
+        const loaded = parse(
+            '[hammer]\nmassLow = 12\nmassHigh = 4\nstiffnessHigh = 80000\n[string]\ndecayT60Low = 20\n',
+        );
+        expect(messages(loaded)).toEqual([
+            'settings.toml:2: hammer.massLow is now part of the curve hammer.mass: read as its value at A0',
+            'settings.toml:3: hammer.massHigh is now part of the curve hammer.mass: read as its value at C8',
+            'settings.toml:4: hammer.stiffnessHigh is now part of the curve hammer.stiffness: read as its value at C8',
+            'settings.toml:6: string.decayT60Low is now part of the curve string.decayT60: read as its value at A0',
+        ]);
+        expect(loaded.values.get('hammer.mass')).toEqual([
+            [21, 12],
+            [108, 4],
+        ]);
+        // The end not given keeps the built-in curve's.
+        expect(loaded.values.get('hammer.stiffness')).toEqual([
+            [21, 6800],
+            [108, 80000],
+        ]);
+        expect(loaded.values.get('string.decayT60')).toEqual([
+            [21, 20],
+            [108, 1],
+        ]);
+        // Written back, it's the curve.
+        const written = settingsText(loaded.values, schema);
+        expect(written).toContain('\nmass = [[21, 12], [108, 4]]\n');
+        expect(written).not.toContain('massLow');
+        expect(parse(written).values).toEqual(loaded.values);
+    });
+
+    it('lets a curve in the file win over the settings it replaces, and checks them', () => {
+        const loaded = parse(
+            '[hammer]\nmassLow = 12\nmass = [[30, 5]]\nstiffnessLow = 1\nstrikePositionLow = "x"\n',
+        );
+        expect(messages(loaded)).toEqual([
+            'settings.toml:2: hammer.massLow is now part of the curve hammer.mass, which this file sets; ignored',
+            'settings.toml:4: hammer.stiffnessLow: 1 N/m is outside 100-1e+07 N/m; ignored',
+            'settings.toml:5: hammer.strikePositionLow: expected a number, found text; ignored',
+        ]);
+        expect(loaded.values.get('hammer.mass')).toEqual([[30, 5]]);
+
+        // A curve the file sets but that isn't valid wins too: it's the built-in one, as it says.
+        const refused = parse('[hammer]\nmass = [[21, 0]]\nmassLow = 12\n');
+        expect(messages(refused)).toEqual([
+            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 1-50 g; using the built-in value [[21, 11], [108, 3.5]]",
+            'settings.toml:3: hammer.massLow is now part of the curve hammer.mass, which this file sets; ignored',
+        ]);
+        expect(refused.values.get('hammer.mass')).toEqual(builtIn.get('hammer.mass'));
+        expect(loaded.values.get('hammer.stiffness')).toEqual(builtIn.get('hammer.stiffness'));
+        expect(loaded.values.get('hammer.strikePosition')).toEqual(
+            builtIn.get('hammer.strikePosition'),
+        );
+    });
+
+    it('writes a curve as its points, with its range', () => {
+        const written = settingsText(
+            valuesWith({
+                'hammer.mass': [
+                    [40, 9],
+                    [80, 4.25],
+                ],
+            }),
+            schema,
+        );
+        expect(written).toContain(
+            '# Mass of each hammer: heavier stays on the string longer, darker (1-50 g; [key, value] points, keys 21-108)\nmass = [[40, 9], [80, 4.25]]\n',
+        );
+        expect(written).toContain('\n# stiffness = [[21, 6800], [108, 70000]]\n');
+    });
+});
+
 describe('settingsText', () => {
     it('writes a starter file that sets nothing', () => {
         const loaded = parse(starterSettings(schema));
@@ -316,6 +442,25 @@ describe('settingsText', () => {
             }
             const min = info?.min ?? 0;
             const max = info?.max ?? 1;
+            if (info?.kind === 'curve') {
+                return fc
+                    .uniqueArray(fc.integer({ min: lowestKey, max: highestKey }), {
+                        minLength: 1,
+                        maxLength: maxCurvePoints,
+                    })
+                    .chain((keys) =>
+                        fc.tuple(
+                            ...keys
+                                .toSorted((a, b) => a - b)
+                                .map((key) =>
+                                    fc.tuple(
+                                        fc.constant(key),
+                                        fc.double({ min, max, noNaN: true }),
+                                    ),
+                                ),
+                        ),
+                    );
+            }
             return info?.integer
                 ? fc.integer({ min, max })
                 : fc.double({ min, max, noNaN: true, noDefaultInfinity: true });
@@ -544,6 +689,49 @@ describe('withChanges', () => {
         const current = valuesWith({ 'string.gain': 0.5 });
         withChanges(current, { 'string.gain': 0.75 }, schema);
         expect(current.get('string.gain')).toBe(0.5);
+    });
+});
+
+describe('withChanges to curves', () => {
+    it('applies a valid curve, and refuses one that isn’t, saying why', () => {
+        const changed = withChanges(
+            builtIn,
+            {
+                'hammer.mass': [
+                    [21, 12],
+                    [108, 3],
+                ],
+            },
+            schema,
+        );
+        expect('values' in changed && changed.values.get('hammer.mass')).toEqual([
+            [21, 12],
+            [108, 3],
+        ]);
+        const refused = (value: SettingValue) => {
+            const result = withChanges(builtIn, { 'hammer.mass': value }, schema);
+            return 'errors' in result ? result.errors : [];
+        };
+        expect(refused(5)).toEqual([
+            'hammer.mass: expected a curve, a list of [key, value] points, found a number',
+        ]);
+        expect(refused(['a'])).toEqual([
+            'hammer.mass: expected a curve, a list of [key, value] points, found a list',
+        ]);
+        expect(refused([])).toEqual(['hammer.mass: a curve needs at least one point']);
+        expect(
+            refused([
+                [60, 3],
+                [50, 3],
+            ]),
+        ).toEqual(["hammer.mass: point 2 is at key 50, not after point 1's key 60"]);
+        expect(refused([[60, 80]])).toEqual([
+            "hammer.mass: point 1's value 80 g is outside 1-50 g",
+        ]);
+        const lists = withChanges(builtIn, { 'midi.inputs': [[21, 3]] }, schema);
+        expect('errors' in lists && lists.errors).toEqual([
+            'midi.inputs: expected a list of names, found a curve',
+        ]);
     });
 });
 

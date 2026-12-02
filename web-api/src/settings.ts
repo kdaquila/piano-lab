@@ -16,6 +16,13 @@ export const maxSettingListLength = 64;
 /** The most settings in one message: every setting, or the ones to change. */
 export const maxSettings = 256;
 
+/** The most points in a curve (as the audio service's `engine_core::maxCurvePoints`). */
+export const maxCurvePoints = 32;
+
+/** The keys a curve's points are on, as MIDI note numbers: A0 to C8. */
+export const lowestKey = 21;
+export const highestKey = 108;
+
 /** A setting's name: dotted words, e.g. `string.gain` or `audio.bufferSize`. */
 export const SettingName = Type.String({
     minLength: 1,
@@ -23,13 +30,25 @@ export const SettingName = Type.String({
     pattern: '^[A-Za-z][A-Za-z0-9]*(\\.[A-Za-z][A-Za-z0-9]*)*$',
 });
 
-/** One setting's value: a number, a text, or a list of texts (e.g. MIDI input names). */
+/**
+ * A curve: a setting that varies along the keyboard, as [key, value] points in order of key, keys
+ * as MIDI note numbers. Between points the value follows a smooth curve through them (see
+ * docs/web-api.md). Its setting checks the order and the values' range.
+ */
+export const CurveValue = Type.Array(
+    Type.Tuple([Type.Integer({ minimum: lowestKey, maximum: highestKey }), Type.Number()]),
+    { minItems: 1, maxItems: maxCurvePoints },
+);
+export type CurveValue = Type.Static<typeof CurveValue>;
+
+/** One setting's value: a number, a text, a list of texts (e.g. MIDI input names), or a curve. */
 export const SettingValue = Type.Union([
     Type.Number(),
     Type.String({ maxLength: maxSettingTextLength }),
     Type.Array(Type.String({ maxLength: maxSettingTextLength }), {
         maxItems: maxSettingListLength,
     }),
+    CurveValue,
 ]);
 export type SettingValue = Type.Static<typeof SettingValue>;
 
@@ -48,10 +67,15 @@ export const SettingInfo = Type.Object({
     /** e.g. `string.gain` */
     name: SettingName,
     /** What kind of value it takes. */
-    kind: Type.Union([Type.Literal('number'), Type.Literal('text'), Type.Literal('textList')]),
-    /** Numbers only: the smallest valid value. */
+    kind: Type.Union([
+        Type.Literal('number'),
+        Type.Literal('text'),
+        Type.Literal('textList'),
+        Type.Literal('curve'),
+    ]),
+    /** Numbers and curves: the smallest valid value. */
     min: Type.Optional(Type.Number()),
-    /** Numbers only: the largest valid value. */
+    /** Numbers and curves: the largest valid value. */
     max: Type.Optional(Type.Number()),
     /** e.g. `s` or `Hz`; empty when it has none. */
     unit: Type.String(),
@@ -68,6 +92,12 @@ export const SettingInfo = Type.Object({
      * with piano-lab stopped (e.g. `server.port`, which would move piano-lab's address).
      */
     startupOnly: Type.Boolean(),
+    /**
+     * Curves only: the two settings it replaces, a value at A0 and one at C8 (e.g.
+     * `hammer.massLow` and `hammer.massHigh`), which a settings file written before curves may
+     * still hold. Read into the curve, as a straight line on a log scale between them.
+     */
+    replaces: Type.Optional(Type.Tuple([SettingName, SettingName])),
     /** Texts only: the values it may take, when they're a fixed few (e.g. `local` or `network`). */
     choices: Type.Optional(
         Type.Array(Type.String({ maxLength: maxSettingTextLength }), {

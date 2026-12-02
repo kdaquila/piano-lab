@@ -44,6 +44,8 @@ std::string_view kindName(settings::Kind kind) {
         return "text";
     case settings::Kind::TextList:
         return "textList";
+    case settings::Kind::Curve:
+        return "curve";
     }
     return "number";
 }
@@ -62,7 +64,10 @@ std::vector<pipe::SettingInfo> schema() {
                          .integer = info.integer,
                          .restartsDevices = info.restartsDevices,
                          // Every one of the audio service's settings can change while it runs.
-                         .startupOnly = false});
+                         .startupOnly = false,
+                         .replaces = info.replaces.empty()
+                                         ? std::nullopt
+                                         : std::optional(std::move(info.replaces))});
     }
     return infos;
 }

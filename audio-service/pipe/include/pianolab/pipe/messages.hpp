@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -40,7 +41,8 @@ inline constexpr int failed = -32'000;
 } // namespace error_code
 
 /// One setting's value: a number, a text, or a list of texts (e.g. MIDI input names).
-using SettingValue = std::variant<double, std::string, std::vector<std::string>>;
+using SettingValue =
+    std::variant<double, std::string, std::vector<std::string>, std::vector<std::vector<double>>>;
 
 /// Settings by name, e.g. `{"string.gain": 0.5}`.
 using SettingValues = std::map<std::string, SettingValue>;
@@ -118,7 +120,7 @@ struct RpcError {
 /// How one setting is described in the settings schema (see `SettingsSchema`).
 struct SettingInfo {
     std::string name;             ///< e.g. "string.gain"
-    std::string kind;             ///< "number", "text" or "textList"
+    std::string kind;             ///< "number", "text", "textList" or "curve"
     std::optional<double> min;    ///< numbers only: the smallest valid value
     std::optional<double> max;    ///< numbers only: the largest valid value
     std::string unit;             ///< e.g. "s" or "Hz"; empty when it has none
@@ -127,6 +129,9 @@ struct SettingInfo {
     bool integer = false;         ///< numbers only: whole numbers only
     bool restartsDevices = false; ///< changing it reopens the audio or MIDI devices
     bool startupOnly = false;     ///< read only when piano-lab starts, never changed while it runs
+    /// Curves only: the two settings a curve replaces, a value at A0 and one at C8, by full name;
+    /// left out when there are none.
+    std::optional<std::vector<std::string>> replaces;
 };
 
 /// One section of the settings file, as the web server's settings layer reads and writes it.

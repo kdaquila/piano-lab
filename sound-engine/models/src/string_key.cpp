@@ -1,4 +1,5 @@
 #include <pianolab/engine_core/config.hpp>
+#include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/models/hammer.hpp>
@@ -33,7 +34,7 @@ double t60Coeff(double t60Seconds, double sampleRate) noexcept {
 }
 
 double decayT60(const StringConfig& config, int note) noexcept {
-    return alongKeyboard(config.decayT60Low, config.decayT60High, note);
+    return engine_core::curveAt(config.decayT60, note);
 }
 
 double inharmonicity(const StringConfig& config, int note) noexcept {

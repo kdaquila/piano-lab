@@ -1,6 +1,8 @@
 #pragma once
 
 #include <pianolab/engine_core/config.hpp>
+#include <pianolab/engine_core/curve.hpp>
+#include <pianolab/engine_core/keys.hpp>
 
 #include <string_view>
 #include <tuple>
@@ -28,72 +30,51 @@
 /// lectures by Conklin, Askenfelt and Hall). The defaults are voicing starting points.
 namespace pianolab::models {
 
-/// The hammers' settings. Each is set at the bottom (A0) and top (C8) of the keyboard and spread
-/// between on a log scale. The defaults are the built-in settings.
+/// The hammers' settings. Each is a curve along the keyboard (see `engine_core::Curve`). The
+/// defaults are the built-in settings.
 struct HammerConfig {
     /// Where the hammer strikes, as a fraction of the string's speaking length from its end.
-    double strikePositionLow = 0.125;
-    double strikePositionHigh = 0.0625;
+    engine_core::Curve strikePosition{{engine_core::lowestNote, 0.125},
+                                      {engine_core::highestNote, 0.0625}};
     /// The hammer's mass, in grams.
-    double massLow = 11.0;
-    double massHigh = 3.5;
+    engine_core::Curve mass{{engine_core::lowestNote, 11.0}, {engine_core::highestNote, 3.5}};
     /// The felt's stiffness, in newtons per metre. With the masses, sets the contact: 4 ms at
     /// A0 and 0.7 ms at C8 by default.
-    double stiffnessLow = 6'800.0;
-    double stiffnessHigh = 70'000.0;
+    engine_core::Curve stiffness{{engine_core::lowestNote, 6'800.0},
+                                 {engine_core::highestNote, 70'000.0}};
 };
 
 /// Every `HammerConfig` setting, declared once: name, range, unit and description.
 inline constexpr std::tuple hammerConfigFields{
-    engine_core::Field<HammerConfig, double>{
-        .name = "strikePositionLow",
-        .member = &HammerConfig::strikePositionLow,
+    engine_core::CurveField<HammerConfig>{
+        .name = "strikePosition",
+        .member = &HammerConfig::strikePosition,
         .min = 0.02,
         .max = 0.5,
         .unit = "",
-        .description = "Where the hammer strikes A0, as a fraction of the string's length",
+        .description = "Where each hammer strikes, as a fraction of the string's length",
+        .replacesLow = "strikePositionLow",
+        .replacesHigh = "strikePositionHigh",
     },
-    engine_core::Field<HammerConfig, double>{
-        .name = "strikePositionHigh",
-        .member = &HammerConfig::strikePositionHigh,
-        .min = 0.02,
-        .max = 0.5,
-        .unit = "",
-        .description = "Where the hammer strikes C8, as a fraction of the string's length",
-    },
-    engine_core::Field<HammerConfig, double>{
-        .name = "massLow",
-        .member = &HammerConfig::massLow,
+    engine_core::CurveField<HammerConfig>{
+        .name = "mass",
+        .member = &HammerConfig::mass,
         .min = 1.0,
         .max = 50.0,
         .unit = "g",
-        .description = "Mass of the A0 hammer: heavier stays on the string longer, darker",
+        .description = "Mass of each hammer: heavier stays on the string longer, darker",
+        .replacesLow = "massLow",
+        .replacesHigh = "massHigh",
     },
-    engine_core::Field<HammerConfig, double>{
-        .name = "massHigh",
-        .member = &HammerConfig::massHigh,
-        .min = 1.0,
-        .max = 50.0,
-        .unit = "g",
-        .description = "Mass of the C8 hammer: heavier stays on the string longer, darker",
-    },
-    engine_core::Field<HammerConfig, double>{
-        .name = "stiffnessLow",
-        .member = &HammerConfig::stiffnessLow,
+    engine_core::CurveField<HammerConfig>{
+        .name = "stiffness",
+        .member = &HammerConfig::stiffness,
         .min = 100.0,
         .max = 10'000'000.0,
         .unit = "N/m",
-        .description = "Stiffness of the A0 hammer's felt: harder leaves the string sooner, "
-                       "brighter",
-    },
-    engine_core::Field<HammerConfig, double>{
-        .name = "stiffnessHigh",
-        .member = &HammerConfig::stiffnessHigh,
-        .min = 100.0,
-        .max = 10'000'000.0,
-        .unit = "N/m",
-        .description = "Stiffness of the C8 hammer's felt: harder leaves the string sooner, "
-                       "brighter",
+        .description = "Stiffness of each hammer's felt: harder leaves the string sooner, brighter",
+        .replacesLow = "stiffnessLow",
+        .replacesHigh = "stiffnessHigh",
     },
 };
 
@@ -101,10 +82,6 @@ inline constexpr std::tuple hammerConfigFields{
 /// replaced with the built-in defaults, each reported as an `Error` prefixed with `prefix`.
 [[nodiscard]] engine_core::Validated<HammerConfig> validate(const HammerConfig& config,
                                                             std::string_view prefix = "");
-
-/// `low` at A0 and `high` at C8, spread evenly between on a log scale, for MIDI `note`. Both
-/// must be positive.
-[[nodiscard]] double alongKeyboard(double low, double high, int note) noexcept;
 
 /// Where the hammer strikes MIDI `note`'s string, as a fraction of its length.
 [[nodiscard]] double strikePosition(const HammerConfig& config, int note) noexcept;

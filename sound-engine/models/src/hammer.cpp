@@ -1,9 +1,8 @@
 #include <pianolab/engine_core/config.hpp>
+#include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
-#include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/models/hammer.hpp>
 
-#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <string_view>
@@ -18,20 +17,14 @@ engine_core::Validated<HammerConfig> validate(const HammerConfig& config, std::s
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }
 
-double alongKeyboard(double low, double high, int note) noexcept {
-    constexpr double span = engine_core::highestNote - engine_core::lowestNote;
-    const double along = std::clamp((note - engine_core::lowestNote) / span, 0.0, 1.0);
-    return low * std::pow(high / low, along);
-}
-
 double strikePosition(const HammerConfig& config, int note) noexcept {
-    return alongKeyboard(config.strikePositionLow, config.strikePositionHigh, note);
+    return engine_core::curveAt(config.strikePosition, note);
 }
 
 double contactTime(const HammerConfig& config, int note) noexcept {
     constexpr double kilogramsPerGram = 0.001;
-    const double mass = alongKeyboard(config.massLow, config.massHigh, note) * kilogramsPerGram;
-    const double stiffness = alongKeyboard(config.stiffnessLow, config.stiffnessHigh, note);
+    const double mass = engine_core::curveAt(config.mass, note) * kilogramsPerGram;
+    const double stiffness = engine_core::curveAt(config.stiffness, note);
     return std::numbers::pi * std::sqrt(mass / stiffness);
 }
 

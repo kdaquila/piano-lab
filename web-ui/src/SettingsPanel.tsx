@@ -1,6 +1,7 @@
 // The settings panel, which slides in from the side: the audio output, the MIDI inputs, the
-// tuning, and network mode with pairing. Set once and left alone, so they stay out of the way of playing. Changing a device
-// reopens it, with a short dropout.
+// tuning, the voicing along the keyboard, and network mode with pairing. Set once and left
+// alone, so they stay out of the way of playing. Changing a device reopens it, with a short
+// dropout.
 
 import {
     Box,
@@ -19,6 +20,7 @@ import {
     Typography,
 } from '@mui/material';
 import type { ReactNode } from 'react';
+import { CurveSetting } from './CurveSetting.tsx';
 import { NetworkSettings } from './pairing/NetworkSettings.tsx';
 import { usePiano, useSender } from './piano.tsx';
 import { SettingSlider } from './SettingSlider.tsx';
@@ -59,10 +61,27 @@ export function SettingsPanel({ open, onClose }: Props): ReactNode {
                     <Divider />
                     <SettingSlider name="tuning.a4Hz" label="Tuning (A4)" />
                     <Divider />
+                    <Voicing />
+                    <Divider />
                     <NetworkSettings />
                 </Stack>
             </Box>
         </Drawer>
+    );
+}
+
+/** The settings that vary along the keyboard: the hammers, and how long the strings ring. */
+function Voicing(): ReactNode {
+    return (
+        <Stack spacing={1}>
+            <Typography variant="subtitle1" component="h3">
+                Voicing along the keyboard
+            </Typography>
+            <CurveSetting name="hammer.strikePosition" label="Strike position" />
+            <CurveSetting name="hammer.mass" label="Hammer mass" />
+            <CurveSetting name="hammer.stiffness" label="Felt stiffness" />
+            <CurveSetting name="string.decayT60" label="Decay time" />
+        </Stack>
     );
 }
 
@@ -191,7 +210,8 @@ function MidiSettings(): ReactNode {
     const available = usePiano((state) => state.devices?.midi);
     const chosen = usePiano((state) => state.settings['midi.inputs']);
     const sender = useSender();
-    if (!Array.isArray(chosen)) return null;
+    // A list of names: a curve's points are lists themselves.
+    if (!Array.isArray(chosen) || !chosen.every((name) => typeof name === 'string')) return null;
 
     const all = chosen.length === 0;
     // Inputs piano-lab was told to open that aren't plugged in still show, so they can be removed.

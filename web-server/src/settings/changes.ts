@@ -1,7 +1,8 @@
 // Changing settings by name, as clients ask to: every change is checked against the schema, and
 // either all of them apply or none do.
 
-import type { SettingInfo, SettingValue } from '@piano-lab/web-api';
+import type { CurveValue, SettingInfo, SettingValue } from '@piano-lab/web-api';
+import { curveProblem, isCurve } from './curves.ts';
 import { inRange, isAChoice, notAChoice, numberText, outOfRange } from './reading.ts';
 import type { SettingsSchema } from './schema.ts';
 
@@ -10,7 +11,10 @@ function kindOf(value: SettingValue): string {
     if (typeof value === 'number') {
         return 'a number';
     }
-    return typeof value === 'string' ? 'text' : 'a list';
+    if (typeof value === 'string') {
+        return 'text';
+    }
+    return isCurve(value) ? 'a curve' : 'a list';
 }
 
 /** What's wrong with setting `info` to `value`, or nothing. */
@@ -34,9 +38,17 @@ function problemWith(info: SettingInfo, value: SettingValue): string | undefined
             }
             return isAChoice(info, value) ? undefined : notAChoice(info, value);
         case 'textList':
-            return Array.isArray(value)
+            return Array.isArray(value) && !isCurve(value)
                 ? undefined
                 : `${info.name}: expected a list of names, found ${kindOf(value)}`;
+        case 'curve': {
+            // An empty list is a curve with no points.
+            if (!Array.isArray(value) || (value.length > 0 && !isCurve(value))) {
+                return `${info.name}: expected a curve, a list of [key, value] points, found ${kindOf(value)}`;
+            }
+            const problem = curveProblem(info, value as CurveValue);
+            return problem === undefined ? undefined : `${info.name}: ${problem}`;
+        }
     }
 }
 

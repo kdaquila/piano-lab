@@ -4,7 +4,9 @@
 #include "sections.hpp"
 
 #include <pianolab/engine_core/config.hpp>
+#include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
+#include <pianolab/engine_core/keys.hpp>
 #include <pianolab/settings/settings.hpp>
 
 #include <cmath>
@@ -43,7 +45,37 @@ SettingInfo describe(const detail::Section& section, const Field<C, V>& field, c
             .description = std::string(field.description),
             .defaultValue = static_cast<double>(defaults.*field.member),
             .integer = std::is_integral_v<V>,
-            .restartsDevices = section.devices};
+            .restartsDevices = section.devices,
+            .replaces = {}};
+}
+
+/// A curve as a value.
+CurvePoints pointsOf(const engine_core::Curve& curve) {
+    CurvePoints points;
+    for (const auto& point : curve.points()) {
+        points.push_back({static_cast<double>(point.note), point.value});
+    }
+    return points;
+}
+
+/// See the `Field` overload.
+template <typename C>
+SettingInfo describe(const detail::Section& section, const engine_core::CurveField<C>& field,
+                     const C& defaults) {
+    std::vector<std::string> replaces;
+    if (!field.replacesLow.empty()) {
+        replaces = {fullName(section, field.replacesLow), fullName(section, field.replacesHigh)};
+    }
+    return {.name = fullName(section, field.name),
+            .kind = Kind::Curve,
+            .min = field.min,
+            .max = field.max,
+            .unit = std::string(field.unit),
+            .description = std::string(field.description),
+            .defaultValue = pointsOf(defaults.*field.member),
+            .integer = false,
+            .restartsDevices = section.devices,
+            .replaces = std::move(replaces)};
 }
 
 /// See the `Field` overload.
@@ -57,7 +89,8 @@ SettingInfo describe(const detail::Section& section, const TextField<C>& field, 
             .description = std::string(field.description),
             .defaultValue = defaults.*field.member,
             .integer = false,
-            .restartsDevices = section.devices};
+            .restartsDevices = section.devices,
+            .replaces = {}};
 }
 
 /// See the `Field` overload.
@@ -72,12 +105,18 @@ SettingInfo describe(const detail::Section& section, const TextListField<C>& fie
             .description = std::string(field.description),
             .defaultValue = defaults.*field.member,
             .integer = false,
-            .restartsDevices = section.devices};
+            .restartsDevices = section.devices,
+            .replaces = {}};
 }
 
 /// The value of the setting `field` describes, in `config`.
 template <typename C, typename V> Value valueOf(const Field<C, V>& field, const C& config) {
     return static_cast<double>(config.*field.member);
+}
+
+/// See the `Field` overload.
+template <typename C> Value valueOf(const engine_core::CurveField<C>& field, const C& config) {
+    return pointsOf(config.*field.member);
 }
 
 /// See the `Field` overload.
@@ -97,8 +136,10 @@ std::string_view kindOf(const Value& value) {
         return "a number";
     case 1:
         return "text";
-    default:
+    case 2:
         return "a list";
+    default:
+        return "a curve";
     }
 }
 
@@ -144,6 +185,50 @@ std::optional<Error> setValue(const detail::Section& section, const Field<C, V>&
         }
         config.*field.member = *number;
     }
+    return std::nullopt;
+}
+
+/// See the `Field` overload: the points must make a valid curve (see
+/// `engine_core::curveProblem`), each key a whole number.
+template <typename C>
+std::optional<Error> setValue(const detail::Section& section,
+                              const engine_core::CurveField<C>& field, const Value& value,
+                              C& config) {
+    const std::string name = fullName(section, field.name);
+    const auto* points = std::get_if<CurvePoints>(&value);
+    // An empty list reads as a list of names: it's a curve with no points.
+    const auto* list = std::get_if<std::vector<std::string>>(&value);
+    if (points == nullptr && (list == nullptr || !list->empty())) {
+        return wrongKind(name, "a curve, a list of [key, value] points", value);
+    }
+    if (points != nullptr && points->size() > engine_core::maxCurvePoints) {
+        return Error{std::format("{}: more than {} points", name, engine_core::maxCurvePoints)};
+    }
+    std::vector<engine_core::CurvePoint> read;
+    for (std::size_t i = 0; points != nullptr && i < points->size(); ++i) {
+        const auto& pair = (*points)[i];
+        if (pair.size() != 2) {
+            return Error{std::format("{}: point {} isn't a [key, value] pair", name, i + 1)};
+        }
+        const double key = pair[0];
+        const double at = pair[1];
+        // Checked as a number first: one off the keyboard may not fit an int.
+        if (std::trunc(key) != key) {
+            return Error{std::format("{}: point {} is at key {}, not a whole key", name, i + 1,
+                                     engine_core::formatValue(key))};
+        }
+        if (key < engine_core::lowestNote || key > engine_core::highestNote) {
+            return Error{std::format("{}: point {} is at key {}, off the keyboard ({}-{})", name,
+                                     i + 1, engine_core::formatValue(key), engine_core::lowestNote,
+                                     engine_core::highestNote)};
+        }
+        read.emplace_back(static_cast<int>(key), at);
+    }
+    const engine_core::Curve curve(read);
+    if (auto problem = engine_core::curveProblem(curve, field.min, field.max, field.unit)) {
+        return Error{std::format("{}: {}", name, *problem)};
+    }
+    config.*field.member = curve;
     return std::nullopt;
 }
 

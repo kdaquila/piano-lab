@@ -1,6 +1,8 @@
 #pragma once
 
 #include <pianolab/engine_core/config.hpp>
+#include <pianolab/engine_core/curve.hpp>
+#include <pianolab/engine_core/keys.hpp>
 #include <pianolab/models/hammer.hpp>
 
 #include <array>
@@ -58,19 +60,16 @@ struct StringConfig {
     /// How fast a strike reaches its level: the time to close 60 dB of the gap, in seconds.
     /// Short enough to sound instant, long enough to avoid a click.
     double attackT60 = 0.005;
-    /// How long a held note takes to fall by 60 dB at the bottom of the keyboard (A0), in
-    /// seconds. Keys between A0 and C8 are spread evenly between this and `decayT60High` on a
-    /// log scale.
-    double decayT60Low = 30.0;
-    /// How long a held note takes to fall by 60 dB at the top of the keyboard (C8), in seconds.
-    double decayT60High = 1.0;
+    /// How long a held note takes to fall by 60 dB, in seconds, along the keyboard (see
+    /// `engine_core::Curve`).
+    engine_core::Curve decayT60{{engine_core::lowestNote, 30.0}, {engine_core::highestNote, 1.0}};
     /// How long a note takes to fall by 60 dB once the damper is on it (the key is released),
     /// in seconds. A string that dies faster by itself keeps its own pace.
     double releaseT60 = 0.25;
     /// How fast the high partials die, beyond the string's own decay: the T60 a partial at 10 kHz
     /// would have from the loss that grows with frequency alone, in seconds. That loss grows with
     /// the square of the frequency, so a partial at 5 kHz gets a quarter of it; the fundamental
-    /// keeps the string's own decay (`decayT60Low`, `decayT60High`).
+    /// keeps the string's own decay (`decayT60`).
     double partialLossT60 = 0.35;
     /// The MIDI note of the highest key with a damper. Keys above it ring out by themselves when
     /// released, as on a grand. 90 is F#6; 108 (C8) damps every key.
@@ -114,21 +113,15 @@ inline constexpr std::tuple stringConfigFields{
         .unit = "s",
         .description = "Time for a strike to settle within 60 dB of its level",
     },
-    engine_core::Field<StringConfig, double>{
-        .name = "decayT60Low",
-        .member = &StringConfig::decayT60Low,
+    engine_core::CurveField<StringConfig>{
+        .name = "decayT60",
+        .member = &StringConfig::decayT60,
         .min = 0.05,
         .max = 120.0,
         .unit = "s",
-        .description = "Time for a held note to fall by 60 dB at the bottom of the keyboard (A0)",
-    },
-    engine_core::Field<StringConfig, double>{
-        .name = "decayT60High",
-        .member = &StringConfig::decayT60High,
-        .min = 0.05,
-        .max = 120.0,
-        .unit = "s",
-        .description = "Time for a held note to fall by 60 dB at the top of the keyboard (C8)",
+        .description = "Time for a held note to fall by 60 dB, along the keyboard",
+        .replacesLow = "decayT60Low",
+        .replacesHigh = "decayT60High",
     },
     engine_core::Field<StringConfig, double>{
         .name = "releaseT60",
@@ -290,8 +283,7 @@ struct StringKey {
 /// `t60Seconds`, at `sampleRate` samples per second.
 [[nodiscard]] double t60Coeff(double t60Seconds, double sampleRate) noexcept;
 
-/// The held-note T60 of MIDI `note`: `decayT60Low` at A0 and `decayT60High` at C8, spread
-/// evenly between on a log scale.
+/// The held-note T60 of MIDI `note`, from the `decayT60` curve.
 [[nodiscard]] double decayT60(const StringConfig& config, int note) noexcept;
 
 /// The inharmonicity coefficient B of MIDI `note`'s string: the bass and treble bridges' shares

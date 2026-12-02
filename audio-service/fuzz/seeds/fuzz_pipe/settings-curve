@@ -1,0 +1,1 @@
+{"jsonrpc":"2.0","id":9,"method":"settings.set","params":{"hammer.mass":[[21,11],[60,7.5],[108,3.5]],"string.decayT60":[[30,20]],"hammer.stiffness":[]}}

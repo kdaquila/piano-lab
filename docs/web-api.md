@@ -79,7 +79,9 @@ To choose devices, change the `audio.*` and `midi.*` settings. When MIDI inputs 
 ### Settings
 Settings are generic: every one has a dotted name (`string.gain`, `audio.bufferSize`), and the same names are used in `settings.toml`, in this API and in the web UI. A setting added in a later version of piano-lab appears here with no change to the API.
 
-A value is a number, a text (at most 256 characters) or a list of texts (at most 64). Names are dotted words of at most 64 characters, and one message holds at most 256 settings.
+A value is a number, a text (at most 256 characters), a list of texts (at most 64) or a curve. Names are dotted words of at most 64 characters, and one message holds at most 256 settings.
+
+A **curve** is a setting that varies along the keyboard, such as each hammer's mass: a list of `[key, value]` points, keys as MIDI note numbers from 21 (A0) to 108 (C8), in order, each key at most once, 1 to 32 points. For example `[[21, 11], [60, 7.5], [108, 3.5]]`. Between points the value follows a smooth curve through them that never overshoots them: a monotone cubic through the values' logarithms (Fritsch and Carlson's, as SciPy's `PchipInterpolator`), so two points make a straight line on a log scale and points on neighbouring keys make a step. Below the first point and above the last, it stays level. A curve is always changed whole.
 
 #### `GET /api/v0/settings/schema`
 Every setting's description, for drawing controls:
@@ -117,11 +119,25 @@ Every setting's description, for drawing controls:
     "integer": false,
     "restartsDevices": true,
     "startupOnly": false
+  },
+  {
+    "name": "hammer.mass",
+    "kind": "curve",
+    "min": 1,
+    "max": 50,
+    "unit": "g",
+    "description": "Mass of each hammer: heavier stays on the string longer, darker",
+    "defaultValue": [[21, 11], [108, 3.5]],
+    "integer": false,
+    "restartsDevices": false,
+    "startupOnly": false,
+    "replaces": ["hammer.massLow", "hammer.massHigh"]
   }
 ]
 ```
-- `kind` is `number`, `text` or `textList` (a list of texts).
-- `min` and `max` are given for numbers only; `integer` says whole numbers only.
+- `kind` is `number`, `text`, `textList` (a list of texts) or `curve`.
+- `min` and `max` are given for numbers and curves (a curve's values); `integer` says whole numbers only.
+- `replaces`, for some curves only: the two settings, a value at A0 and one at C8, that the curve took the place of. A `settings.toml` written before curves may still hold them; it's read into the curve, as a straight line on a log scale between them, and written back as the curve.
 - `restartsDevices`: changing it reopens the audio or MIDI devices, with a short dropout.
 - `startupOnly`: it is read when piano-lab starts and can only be changed in `settings.toml`, while piano-lab is stopped (`server.port`). Changing it here is refused.
 - `choices`, for some texts only: the values it may take.
@@ -134,7 +150,7 @@ Changes some settings: the body names only the ones to change.
 ```powershell
 curl.exe -X POST http://localhost:4440/api/v0/settings -H "Content-Type: application/json" -d '{\"string.gain\": 0.4}'
 ```
-- **All or nothing:** if any name is unknown, any value out of range or not one of its `choices`, or any setting `startupOnly`, nothing changes, and the reply is a 422 `refused` with the piano's own message.
+- **All or nothing:** if any name is unknown, any value out of range or not one of its `choices`, any curve not valid, or any setting `startupOnly`, nothing changes, and the reply is a 422 `refused` with the piano's own message.
 - On success, the reply is every setting's value after the change, and every WebSocket client gets a `settings` event.
 - Changes apply live: a ringing note keeps sounding, a tuning change bends it, and a gain change is heard from the next note. Device settings reopen the devices.
 - They're saved to `settings.toml` about a second after the last change, by the web server (the audio service never touches the file). If it can't be written, that's logged once and tried again every few seconds until it works. Each save writes `settings.toml.new` first, so a crash or power cut in the middle of one loses nothing: the next start finishes it. If the file was edited by hand since piano-lab last read or wrote it, it's first copied to `settings.toml.bak`.

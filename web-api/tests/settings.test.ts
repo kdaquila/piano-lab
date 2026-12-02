@@ -11,7 +11,29 @@ describe('SettingValues', () => {
     it('accepts settings by name', () => {
         expect(values.Check({})).toBe(true);
         expect(
-            values.Check({ 'string.gain': 0.5, 'audio.type': 'ASIO', 'midi.inputs': ['A', 'B'] }),
+            values.Check({
+                'string.gain': 0.5,
+                'audio.type': 'ASIO',
+                'midi.inputs': ['A', 'B'],
+            }),
+        ).toBe(true);
+    });
+
+    it('accepts curves as [key, value] points on the keyboard', () => {
+        expect(values.Check({ 'hammer.mass': [[21, 11]] })).toBe(true);
+        expect(
+            values.Check({
+                'hammer.mass': [
+                    [21, 11],
+                    [60, 8],
+                    [108, 3.5],
+                ],
+            }),
+        ).toBe(true);
+        expect(
+            values.Check({
+                'hammer.mass': Array.from({ length: 32 }, () => [21, 1]),
+            }),
         ).toBe(true);
     });
 
@@ -37,6 +59,13 @@ describe('SettingValues', () => {
             null,
             { nested: 1 },
             [1, 2],
+            [[21, 1, 2]],
+            [[21]],
+            [[20, 1]],
+            [[109, 1]],
+            [[21.5, 1]],
+            [['21', 1]],
+            Array.from({ length: 33 }, () => [21, 1]),
             'x'.repeat(257),
             Array(65).fill('x'),
         ]) {

@@ -185,7 +185,7 @@ def test_the_damper_stops_a_note_in_its_release_time(tmp_path: Path) -> None:
 
 #: Held-note decay times for the decay tests: 20 s at A0, 2 s at C8, spread evenly between on a
 #: log scale.
-DECAY = "[string]\ndecayT60Low = 20\ndecayT60High = 2\n"
+DECAY = "[string]\ndecayT60 = [[21, 20], [108, 2]]\n"
 
 #: Within a `[string]` section: no extra loss for the high partials, so every partial, and the
 #: note's level, decays at the string's own pace.
@@ -245,8 +245,8 @@ def test_notes_start_when_they_are_played(tmp_path: Path) -> None:
 #: at 1/8 of the string at A0 and 1/16 at C8, with contacts of 4 ms and 0.7 ms. The partials all
 #: decay at the string's pace, so their levels stay as the hammer started them.
 HAMMER = (
-    "[hammer]\nstrikePositionLow = 0.125\nstrikePositionHigh = 0.0625\n"
-    "massLow = 11\nmassHigh = 3.5\nstiffnessLow = 6800\nstiffnessHigh = 70000\n"
+    "[hammer]\nstrikePosition = [[21, 0.125], [108, 0.0625]]\n"
+    "mass = [[21, 11], [108, 3.5]]\nstiffness = [[21, 6800], [108, 70000]]\n"
     "[string]\n" + NO_PARTIAL_LOSS
 )
 
@@ -458,7 +458,7 @@ def test_the_rise_follows_the_attack_time(tmp_path: Path) -> None:
     10% to 90% rise is ln 9 of its time constant, T60 / ln 1000. Held without decaying, so the
     level's peak is the struck one."""
     attack_t60 = 0.2
-    steady = "decayT60Low = 120\ndecayT60High = 120\n" + NO_PARTIAL_LOSS
+    steady = "decayT60 = [[21, 120]]\n" + NO_PARTIAL_LOSS
     played = play(
         # After a moment's silence, against which the rise is measured.
         [Note(60, start=0.5, beats=1.0)],

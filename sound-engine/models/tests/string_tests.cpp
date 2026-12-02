@@ -303,10 +303,10 @@ TEST_CASE("a gain change is heard from the next strike") {
 
 TEST_CASE("a held note's decay time follows the keyboard") {
     const models::StringConfig config;
-    CHECK_THAT(models::decayT60(config, ec::lowestNote), WithinRel(config.decayT60Low, 1e-12));
-    CHECK_THAT(models::decayT60(config, ec::highestNote), WithinRel(config.decayT60High, 1e-12));
+    CHECK_THAT(models::decayT60(config, ec::lowestNote), WithinRel(30.0, 1e-12));
+    CHECK_THAT(models::decayT60(config, ec::highestNote), WithinRel(1.0, 1e-12));
     // Evenly spread on a log scale: halfway along, the geometric mean.
-    const double middle = std::sqrt(config.decayT60Low * config.decayT60High);
+    const double middle = std::sqrt(30.0 * 1.0);
     const double halfway = (ec::lowestNote + ec::highestNote) / 2.0;
     CHECK(models::decayT60(config, static_cast<int>(std::floor(halfway))) > middle);
     CHECK(models::decayT60(config, static_cast<int>(std::ceil(halfway))) < middle);
@@ -586,8 +586,7 @@ TEST_CASE("a struck string peaks at its gain, whatever its detail") {
             config.string.detail = detail;
             config.string.inharmonicity = 0.0;
             // A slow decay, so the level hardly changes over the stretch measured.
-            config.string.decayT60Low = 120.0;
-            config.string.decayT60High = 120.0;
+            config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
             config.string.partialLossT60 = 1000.0;
             auto keyboard = models::testing::makeTestKeyboard(config);
             const std::array events{ec::noteOn(0, note, 1.0F)};
@@ -607,8 +606,7 @@ TEST_CASE("a stiff string's peak wanders near its gain, about as loud as a harmo
     const auto render = [](int note, double inharmonicity) {
         models::PianoConfig config = models::testing::testConfig();
         config.string.inharmonicity = inharmonicity;
-        config.string.decayT60Low = 120.0;
-        config.string.decayT60High = 120.0;
+        config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
         config.string.partialLossT60 = 1000.0;
         auto keyboard = models::testing::makeTestKeyboard(config);
         const std::array events{ec::noteOn(0, note, 1.0F)};
@@ -647,7 +645,8 @@ TEST_CASE("hammer and detail changes are heard from the next strike") {
     models::PianoConfig rich = models::testing::testConfig();
     rich.string.detail = 16;
     models::PianoConfig changed = sineConfig();
-    changed.hammer.stiffnessLow *= 4.0;
+    changed.hammer.stiffness =
+        ec::Curve{{ec::lowestNote, 4.0 * 6'800.0}, {ec::highestNote, 70'000.0}};
     const std::array events{ec::noteOn(0, 45, 1.0F)};
 
     auto kept = models::testing::makeTestKeyboard(rich);

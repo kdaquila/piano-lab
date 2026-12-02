@@ -1,7 +1,7 @@
 // Writing settings.toml: every setting with its description and range, set when it differs from
 // the built-in value and otherwise commented out, so uncommenting one sets it.
 
-import type { SettingInfo, SettingValue } from '@piano-lab/web-api';
+import { highestKey, lowestKey, type SettingInfo, type SettingValue } from '@piano-lab/web-api';
 import { sameValue, tomlValue } from './format.ts';
 import { choicesText, numberText, unitSuffix } from './reading.ts';
 import { builtInValues, splitName, type SettingsSchema } from './schema.ts';
@@ -23,11 +23,14 @@ function aboutLine(info: SettingInfo): string {
     if (info.choices !== undefined) {
         return `# ${info.description} (${choicesText(info.choices)})\n`;
     }
-    if (info.kind !== 'number') {
+    if (info.kind !== 'number' && info.kind !== 'curve') {
         return `# ${info.description}\n`;
     }
     const min = numberText(info, info.min ?? -Infinity);
     const max = numberText(info, info.max ?? Infinity);
+    if (info.kind === 'curve') {
+        return `# ${info.description} (${min}-${max}${unitSuffix(info)}; [key, value] points, keys ${String(lowestKey)}-${String(highestKey)})\n`;
+    }
     return `# ${info.description} (${min}-${max}${unitSuffix(info)})\n`;
 }
 
