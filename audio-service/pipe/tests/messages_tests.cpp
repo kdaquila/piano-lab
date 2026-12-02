@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -74,6 +75,26 @@ TEST_CASE("settings.set reads numbers, texts and lists of texts by name") {
     CHECK(std::get<std::string>(set->values.at("audio.type")) == "ASIO");
     CHECK(std::get<std::vector<std::string>>(set->values.at("midi.inputs")) ==
           std::vector<std::string>{"Digital Piano", "Pads"});
+}
+
+TEST_CASE("settings.set reads a curve as [key, value] points, apart from lists of texts") {
+    const auto request =
+        read(R"({"jsonrpc":"2.0","id":9,"method":"settings.set","params":)"
+             R"({"hammer.mass":[[21,11],[108,3.5]],"midi.inputs":[],"audio.type":"A"}})");
+    const auto* set = std::get_if<pipe::SetSettings>(&request.command);
+    REQUIRE(set != nullptr);
+    CHECK(std::get<std::vector<std::vector<double>>>(set->values.at("hammer.mass")) ==
+          std::vector<std::vector<double>>{{21.0, 11.0}, {108.0, 3.5}});
+    // An empty list could be either: it reads as a list of texts, and a curve's setting says it
+    // has no points.
+    CHECK(std::get<std::vector<std::string>>(set->values.at("midi.inputs")).empty());
+
+    // Points must be lists of numbers (that each is a pair is the settings' check).
+    for (const std::string bad : {R"([[21,"a"]])", R"([[21,1],"a"])", R"([[21,[1]]])"}) {
+        const auto error = rejected(
+            R"({"jsonrpc":"2.0","id":9,"method":"settings.set","params":{"x":)" + bad + "}}");
+        CHECK(error.code == pipe::error_code::invalidParams);
+    }
 }
 
 TEST_CASE("settings.init reads the settings to start with, and none is the built-ins") {
@@ -190,7 +211,8 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
          .defaultValue = 0.25,
          .integer = false,
          .restartsDevices = false,
-         .startupOnly = false},
+         .startupOnly = false,
+         .replaces = std::nullopt},
         {.name = "audio.output",
          .kind = "text",
          .min = {},
@@ -200,7 +222,8 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
          .defaultValue = std::string(),
          .integer = false,
          .restartsDevices = true,
-         .startupOnly = false},
+         .startupOnly = false,
+         .replaces = std::nullopt},
     };
     CHECK(pipe::schemaText(schema) ==
           R"({"sections":[],"settings":[)"
@@ -227,7 +250,8 @@ TEST_CASE("the schema for the settings layer has the sections and the settings")
                       .defaultValue = 512.0,
                       .integer = true,
                       .restartsDevices = false,
-                      .startupOnly = false}},
+                      .startupOnly = false,
+                      .replaces = std::nullopt}},
     };
     CHECK(pipe::schemaText(schema) ==
           R"({"sections":[{"name":"render","about":"How the engine renders","devices":false,)"

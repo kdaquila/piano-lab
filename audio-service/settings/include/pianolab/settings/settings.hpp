@@ -5,6 +5,7 @@
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/models/piano_key.hpp>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -122,9 +123,13 @@ struct Settings {
     MidiSettings midi;
 };
 
-/// One setting's value: a number, a text, or a list of texts. Counts (e.g. `render.maxBlock`)
-/// are numbers too.
-using Value = std::variant<double, std::string, std::vector<std::string>>;
+/// A curve's points as a value: [key, value] pairs, keys as MIDI note numbers (see
+/// `engine_core::Curve`).
+using CurvePoints = std::vector<std::vector<double>>;
+
+/// One setting's value: a number, a text, a list of texts, or a curve. Counts (e.g.
+/// `render.maxBlock`) are numbers too.
+using Value = std::variant<double, std::string, std::vector<std::string>, CurvePoints>;
 
 /// Settings by their full name, e.g. `{"string.gain": 0.5}`.
 using Values = std::map<std::string, Value>;
@@ -134,19 +139,24 @@ enum class Kind : std::uint8_t {
     Number,   ///< a `double`
     Text,     ///< a `std::string`
     TextList, ///< a `std::vector<std::string>`
+    Curve,    ///< `CurvePoints`
 };
 
 /// One setting, described for the web API and the UI.
 struct SettingInfo {
     std::string name;             ///< full name, e.g. "string.gain"
     Kind kind = Kind::Number;     ///< the kind of `Value` it takes
-    std::optional<double> min;    ///< numbers only: the smallest valid value
-    std::optional<double> max;    ///< numbers only: the largest valid value
+    std::optional<double> min;    ///< numbers and curves: the smallest valid value
+    std::optional<double> max;    ///< numbers and curves: the largest valid value
     std::string unit;             ///< e.g. "Hz"; empty when it has none
     std::string description;      ///< one line for people
     Value defaultValue;           ///< the built-in value
     bool integer = false;         ///< numbers only: whole numbers only
     bool restartsDevices = false; ///< changing it reopens the audio or MIDI devices
+    /// Curves only: the two settings it replaces, by full name, a value at A0 and one at C8
+    /// (e.g. "hammer.massLow" and "hammer.massHigh"), which a settings file written before curves
+    /// may still hold. Empty for one that replaces nothing.
+    std::vector<std::string> replaces;
 };
 
 /// Every setting the file can hold, in the order the file lists them. Generated from the field

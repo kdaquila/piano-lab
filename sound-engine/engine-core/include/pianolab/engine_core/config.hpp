@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
 
 #include <cmath>
@@ -31,6 +32,22 @@ template <typename C, typename V> struct Field {
     V max;                        ///< largest valid value (inclusive)
     std::string_view unit;        ///< e.g. "Hz", "s", "samples"; empty when unitless
     std::string_view description; ///< one line for docs and the UI
+};
+
+/// One setting of the config struct `C` that varies along the keyboard: a `Curve` whose values
+/// must lie in `min`-`max`. `min` must be positive, as curves are interpolated as logarithms.
+template <typename C> struct CurveField {
+    std::string_view name;        ///< the setting's name, e.g. "mass"
+    Curve C::* member;            ///< the struct member it describes
+    double min = 1.0;             ///< smallest valid value (inclusive), above 0
+    double max = 1.0;             ///< largest valid value (inclusive)
+    std::string_view unit;        ///< e.g. "g"; empty when unitless
+    std::string_view description; ///< one line for docs and the UI
+    /// The two settings it replaces, a value at A0 and one at C8 (e.g. "massLow" and
+    /// "massHigh"), which a settings file written before curves may still hold; empty for a
+    /// curve that replaces nothing.
+    std::string_view replacesLow;
+    std::string_view replacesHigh;
 };
 
 template <typename T> class Valid;
@@ -132,6 +149,21 @@ void checkField(C& config, const C& defaults, std::string_view prefix, const Fie
         Error{std::format("{}; using the default {}{}", outOfRangeMessage(prefix, field, value),
                           formatValue(fallback), unitSuffix(field))});
     value = fallback;
+}
+
+/// See the `Field` overload: a curve that isn't valid (see `curveProblem`) is replaced whole.
+template <typename C>
+void checkField(C& config, const C& defaults, std::string_view prefix, const CurveField<C>& field,
+                std::vector<Error>& errors) {
+    Curve& curve = config.*field.member;
+    const auto problem = curveProblem(curve, field.min, field.max, field.unit);
+    if (!problem) {
+        return;
+    }
+    const Curve& fallback = defaults.*field.member;
+    errors.push_back(Error{std::format("{}{}: {}; using the default {}", prefix, field.name,
+                                       *problem, formatCurve(fallback))});
+    curve = fallback;
 }
 
 /// Checks every field in `fields` (a tuple of `Field`s for config struct `C`) and returns `config`

@@ -507,6 +507,10 @@ describe('settings files', () => {
         const sectionNames = everyPart.sections.map((section) => section.name);
         const keys = [
             ...everyPart.settings.map((info) => info.name.slice(info.name.indexOf('.') + 1)),
+            // The settings curves replace, read into them.
+            ...everyPart.settings.flatMap((info) =>
+                (info.replaces ?? []).map((name) => name.slice(name.indexOf('.') + 1)),
+            ),
             'sampleRate',
             'nonsense',
         ];
@@ -524,6 +528,28 @@ describe('settings files', () => {
             fc.constantFrom('true', 'inf', 'nan', '-0.0', '1_000', '0x10', '1979-05-27', '{}'),
             text,
             fc.array(text, { maxLength: 4 }).map((items) => `[${items.join(', ')}]`),
+            // Curves, and lists that look like them.
+            fc
+                .array(
+                    fc.oneof(
+                        fc
+                            .tuple(
+                                fc.integer({ min: 19, max: 110 }),
+                                fc.oneof(fc.double(), fc.integer({ min: 0, max: 100 })),
+                            )
+                            .map(([k, v]) => `[${String(k)}, ${String(v)}]`),
+                        fc.constantFrom(
+                            '[]',
+                            '[21]',
+                            '[21, 1, 2]',
+                            '[21.5, 1]',
+                            '["a", 1]',
+                            '[[21, 1]]',
+                        ),
+                    ),
+                    { maxLength: 34 },
+                )
+                .map((points) => `[${points.join(', ')}]`),
             fc.tuple(fc.constantFrom(...keys), fc.integer()).map(([k, n]) => `{ ${k} = ${n} }`),
         );
         const section = fc.constantFrom(...sectionNames, 'piano', 'audio.extra');

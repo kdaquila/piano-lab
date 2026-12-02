@@ -44,7 +44,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 27);
+    REQUIRE(infos.size() == 23);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -75,6 +75,16 @@ TEST_CASE("every setting is described, in the file's order") {
     CHECK_FALSE(inputs.min.has_value());
     CHECK(inputs.restartsDevices);
     CHECK(find("audio.output").kind == settings::Kind::Text);
+
+    const auto mass = find("hammer.mass");
+    CHECK(mass.kind == settings::Kind::Curve);
+    CHECK(mass.min == 1.0);
+    CHECK(mass.max == 50.0);
+    CHECK(mass.unit == "g");
+    CHECK(std::get<settings::CurvePoints>(mass.defaultValue) ==
+          settings::CurvePoints{{21.0, 11.0}, {108.0, 3.5}});
+    CHECK(mass.replaces == std::vector<std::string>{"hammer.massLow", "hammer.massHigh"});
+    CHECK(gain.replaces.empty());
 }
 
 TEST_CASE("every section is described, in the file's order") {
@@ -151,6 +161,49 @@ TEST_CASE("bad changes are rejected together, each with its reason") {
               "unknown setting 'render.sampleRate'",
               "unknown setting 'string.gian'",
           });
+}
+
+TEST_CASE("a curve is changed whole, by its points") {
+    const auto changed = settings::withChanges(
+        {}, {{"hammer.mass", settings::CurvePoints{{21.0, 12.0}, {60.0, 8.0}, {108.0, 3.0}}}});
+    REQUIRE(changed);
+    CHECK(changed->piano.hammer.mass ==
+          pianolab::engine_core::Curve{{21, 12.0}, {60, 8.0}, {108, 3.0}});
+    CHECK(std::get<settings::CurvePoints>(settings::valuesOf(*changed).at("hammer.mass")) ==
+          settings::CurvePoints{{21.0, 12.0}, {60.0, 8.0}, {108.0, 3.0}});
+}
+
+TEST_CASE("a curve that isn't valid is rejected, saying why") {
+    const auto problem = [](const settings::Value& value) {
+        const auto changed = settings::withChanges({}, {{"hammer.mass", value}});
+        REQUIRE_FALSE(changed);
+        REQUIRE(changed.error().size() == 1);
+        return changed.error()[0].message;
+    };
+    CHECK(problem(5.0) ==
+          "hammer.mass: expected a curve, a list of [key, value] points, found a number");
+    CHECK(problem(std::vector<std::string>{"A"}) ==
+          "hammer.mass: expected a curve, a list of [key, value] points, found a list");
+    CHECK(problem(std::vector<std::string>{}) == "hammer.mass: a curve needs at least one point");
+    CHECK(problem(settings::CurvePoints{}) == "hammer.mass: a curve needs at least one point");
+    CHECK(problem(settings::CurvePoints{{21.0}}) ==
+          "hammer.mass: point 1 isn't a [key, value] pair");
+    CHECK(problem(settings::CurvePoints{{21.0, 3.0}, {30.0, 3.0, 1.0}}) ==
+          "hammer.mass: point 2 isn't a [key, value] pair");
+    CHECK(problem(settings::CurvePoints{{21.5, 3.0}}) ==
+          "hammer.mass: point 1 is at key 21.5, not a whole key");
+    CHECK(problem(settings::CurvePoints{{21.0, 3.0}, {1e300, 3.0}}) ==
+          "hammer.mass: point 2 is at key 1e+300, off the keyboard (21-108)");
+    CHECK(problem(settings::CurvePoints{{std::numeric_limits<double>::quiet_NaN(), 3.0}}) ==
+          "hammer.mass: point 1 is at key nan, not a whole key");
+    CHECK(problem(settings::CurvePoints{{60.0, 3.0}, {40.0, 3.0}}) ==
+          "hammer.mass: point 2 is at key 40, not after point 1's key 60");
+    CHECK(problem(settings::CurvePoints{{60.0, 0.5}}) ==
+          "hammer.mass: point 1's value 0.5 g is outside 1-50 g");
+    CHECK(problem(settings::CurvePoints(33, {60.0, 3.0})) == "hammer.mass: more than 32 points");
+    CHECK(settings::withChanges({}, {{"midi.inputs", settings::CurvePoints{{21.0, 3.0}}}})
+              .error()[0]
+              .message == "midi.inputs: expected a list of names, found a curve");
 }
 
 TEST_CASE("numbers that can't be valid are rejected, not converted") {

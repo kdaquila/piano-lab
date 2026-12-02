@@ -2,6 +2,7 @@
 # offline rendering and tuning. Depends on nothing.
 
 add_library(pianolab_engine_core
+    src/curve.cpp
     src/diagnostics.cpp
     src/keyboard.cpp
     src/performance.cpp
@@ -15,6 +16,7 @@ pianolab_set_warnings(pianolab_engine_core)
 pianolab_add_tests(pianolab_engine_core_tests
     SOURCES
         tests/config_tests.cpp
+        tests/curve_tests.cpp
         tests/diagnostics_tests.cpp
         tests/keyboard_tests.cpp
         tests/performance_tests.cpp

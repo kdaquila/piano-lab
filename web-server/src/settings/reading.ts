@@ -4,11 +4,15 @@
 
 import { parseTOML, type AST } from 'toml-eslint-parser';
 import {
+    highestKey,
+    lowestKey,
     maxSettingListLength,
     maxSettingTextLength,
+    type CurveValue,
     type SettingInfo,
     type SettingValue,
 } from '@piano-lab/web-api';
+import { curveProblem, curveText, isCurve } from './curves.ts';
 import { formatNumber } from './format.ts';
 import { builtInValues, type SectionInfo, type SettingsSchema } from './schema.ts';
 
@@ -110,8 +114,10 @@ function expectation(info: SettingInfo): string {
             return info.integer ? 'a whole number, 0 or more' : 'a number';
         case 'text':
             return 'text in quotes';
-        default:
+        case 'textList':
             return 'a list of names in quotes, like ["A", "B"]';
+        case 'curve':
+            return 'a curve, a list of [key, value] points like [[21, 11], [108, 3.5]]';
     }
 }
 
@@ -151,6 +157,33 @@ function readValue(info: SettingInfo, node: AST.TOMLContentNode): SettingValue |
                 names.push(entry.value);
             }
             return names;
+        }
+        case 'curve': {
+            if (node.type !== 'TOMLArray') {
+                return { node };
+            }
+            const points: number[][] = [];
+            for (const [index, entry] of node.elements.entries()) {
+                if (entry.type !== 'TOMLArray') {
+                    return { node: entry, entry: index + 1 };
+                }
+                const point: number[] = [];
+                for (const part of entry.elements) {
+                    if (part.type !== 'TOMLValue') {
+                        return { node: part, entry: index + 1 };
+                    }
+                    if (part.kind === 'integer') {
+                        point.push(Number(part.bigint));
+                    } else if (part.kind === 'float') {
+                        point.push(part.value === 0 ? 0 : part.value);
+                    } else {
+                        return { node: part, entry: index + 1 };
+                    }
+                }
+                points.push(point);
+            }
+            // Its shape (pairs) is checked with the rest of the curve.
+            return points as CurveValue;
         }
     }
 }
@@ -201,6 +234,13 @@ export function inRange(info: SettingInfo, value: number): boolean {
  * list longer than the web API carries. Without the setting's name.
  */
 function problemWithValue(info: SettingInfo, value: SettingValue): string | undefined {
+    if (info.kind === 'curve') {
+        const problem = curveProblem(info, value as CurveValue);
+        const builtIn = isCurve(info.defaultValue) ? ` ${curveText(info.defaultValue)}` : '';
+        return problem === undefined
+            ? undefined
+            : `${info.name}: ${problem}; using the built-in value${builtIn}`;
+    }
     if (typeof value === 'number') {
         if (!inRange(info, value)) {
             const builtIn = info.defaultValue;
@@ -215,7 +255,7 @@ function problemWithValue(info: SettingInfo, value: SettingValue): string | unde
     if (typeof value === 'string' && !isAChoice(info, value)) {
         return `${notAChoice(info, value)}; using the built-in value ${JSON.stringify(info.defaultValue)}`;
     }
-    const texts = typeof value === 'string' ? [value] : value;
+    const texts = typeof value === 'string' ? [value] : (value as string[]);
     if (texts.some((text) => text.length > maxSettingTextLength)) {
         return `${info.name}: longer than ${String(maxSettingTextLength)} characters; using the built-in value`;
     }
@@ -223,6 +263,67 @@ function problemWithValue(info: SettingInfo, value: SettingValue): string | unde
         return `${info.name}: more than ${String(maxSettingListLength)} names; using the built-in value`;
     }
     return undefined;
+}
+
+/**
+ * Reads the settings curves replace (`oldValues`, e.g. `hammer.massLow = 11`) into their curves
+ * in `values`: a value at A0 and one at C8, so a straight line between them on a log scale as
+ * before. One left out is the built-in curve's value at that end. A curve the file sets itself
+ * wins. Each is reported, so people know the file has changed.
+ */
+function readReplacedSettings(
+    oldValues: ReadonlyMap<string, { line: number; node: AST.TOMLContentNode }>,
+    replaced: ReadonlyMap<string, { curve: SettingInfo; end: 0 | 1 }>,
+    setInFile: ReadonlySet<string>,
+    values: Map<string, SettingValue>,
+    report: (line: number, section: string, message: string) => void,
+): void {
+    const ends = ['A0', 'C8'];
+    const keys = [lowestKey, highestKey];
+    /** The new value of each curve that gets one: its two ends. */
+    const curves = new Map<SettingInfo, number[]>();
+    for (const [name, { line, node }] of oldValues) {
+        const { curve, end } = replaced.get(name) ?? {};
+        if (curve === undefined || end === undefined) {
+            continue;
+        }
+        const section = curve.name.slice(0, curve.name.indexOf('.'));
+        if (setInFile.has(curve.name)) {
+            report(
+                line,
+                section,
+                `${name} is now part of the curve ${curve.name}, which this file sets; ignored`,
+            );
+            continue;
+        }
+        const number = readValue({ ...curve, kind: 'number', integer: false }, node);
+        if (typeof number !== 'number') {
+            report(line, section, `${name}: expected a number, found ${describe(node)}; ignored`);
+            continue;
+        }
+        if (!inRange(curve, number)) {
+            report(line, section, `${outOfRange({ ...curve, name }, number)}; ignored`);
+            continue;
+        }
+        const builtIn = isCurve(curve.defaultValue) ? curve.defaultValue : [];
+        const both = curves.get(curve) ?? [
+            builtIn.at(0)?.[1] ?? number,
+            builtIn.at(-1)?.[1] ?? number,
+        ];
+        both[end] = number;
+        curves.set(curve, both);
+        report(
+            line,
+            section,
+            `${name} is now part of the curve ${curve.name}: read as its value at ${ends[end] ?? ''}`,
+        );
+    }
+    for (const [curve, [low = 1, high = 1]] of curves) {
+        values.set(curve.name, [
+            [keys[0] ?? lowestKey, low],
+            [keys[1] ?? highestKey, high],
+        ]);
+    }
 }
 
 /**
@@ -259,6 +360,18 @@ export function parseSettings(
     const report = (line: number, section: string, message: string) => {
         problems.push({ line, section, message: `${source}:${String(line)}: ${message}` });
     };
+    /** For each setting a curve replaces (e.g. `hammer.massLow`): the curve, and which end. */
+    const replaced = new Map<string, { curve: SettingInfo; end: 0 | 1 }>();
+    for (const info of schema.settings) {
+        if (info.replaces !== undefined) {
+            replaced.set(info.replaces[0], { curve: info, end: 0 });
+            replaced.set(info.replaces[1], { curve: info, end: 1 });
+        }
+    }
+    /** What the file gave the settings curves replace, by name, with their lines. */
+    const oldValues = new Map<string, { line: number; node: AST.TOMLContentNode }>();
+    /** The settings the file set itself. */
+    const setInFile = new Set<string>();
     /** Keys already reported, so each is reported once (e.g. `[piano]` and `[piano.extra]`). */
     const reported = new Set<string>();
     /** Whether `key` is yet to be reported; from now on, it has been. */
@@ -299,6 +412,10 @@ export function parseSettings(
         const isSetting = entry.path.length === 2 && entry.value !== undefined;
         if (!info) {
             if (!once(name)) {
+                continue;
+            }
+            if (replaced.has(name) && entry.path.length === 2 && entry.value !== undefined) {
+                oldValues.set(name, { line: entry.line, node: entry.value });
                 continue;
             }
             if (key === section.notSettable) {
@@ -343,7 +460,10 @@ export function parseSettings(
             continue;
         }
         values.set(name, value);
+        setInFile.add(name);
     }
+
+    readReplacedSettings(oldValues, replaced, setInFile, values, report);
 
     // Stable, so problems on one line keep the order they were found in.
     return { values, text, problems: problems.toSorted((a, b) => a.line - b.line) };

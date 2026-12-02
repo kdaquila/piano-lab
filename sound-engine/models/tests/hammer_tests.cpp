@@ -2,7 +2,8 @@
 // strongly that starts each partial. How the partials sound is measured by the sound-quality
 // tests in analysis/tests/test_sound.py.
 
-#include <pianolab/engine_core/keyboard.hpp>
+#include <pianolab/engine_core/curve.hpp>
+#include <pianolab/engine_core/keys.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/piano_key.hpp>
 
@@ -20,18 +21,14 @@ using Catch::Matchers::WithinRel;
 
 } // namespace
 
-TEST_CASE("hammer settings are spread along the keyboard on a log scale") {
-    CHECK_THAT(models::alongKeyboard(2.0, 8.0, ec::lowestNote), WithinRel(2.0, 1e-12));
-    CHECK_THAT(models::alongKeyboard(2.0, 8.0, ec::highestNote), WithinRel(8.0, 1e-12));
-    // Halfway along the 87 semitones: the geometric mean.
-    const double halfway = (ec::lowestNote + ec::highestNote) / 2.0;
-    CHECK(models::alongKeyboard(2.0, 8.0, static_cast<int>(std::floor(halfway))) < 4.0);
-    CHECK(models::alongKeyboard(2.0, 8.0, static_cast<int>(std::ceil(halfway))) > 4.0);
-
-    const models::HammerConfig config;
-    CHECK(models::strikePosition(config, ec::lowestNote) == config.strikePositionLow);
-    CHECK_THAT(models::strikePosition(config, ec::highestNote),
-               WithinRel(config.strikePositionHigh, 1e-12));
+TEST_CASE("the strike position follows its curve along the keyboard") {
+    models::HammerConfig config;
+    CHECK(models::strikePosition(config, ec::lowestNote) == 0.125);
+    CHECK(models::strikePosition(config, ec::highestNote) == 0.0625);
+    config.strikePosition = ec::Curve{{40, 0.2}, {60, 0.1}};
+    CHECK(models::strikePosition(config, ec::lowestNote) == 0.2);
+    CHECK_THAT(models::strikePosition(config, 50), WithinRel(std::sqrt(0.2 * 0.1), 1e-12));
+    CHECK(models::strikePosition(config, ec::highestNote) == 0.1);
 }
 
 TEST_CASE("the built-in hammers stay on the string 4 ms in the bass and 0.7 ms in the treble") {
@@ -40,11 +37,11 @@ TEST_CASE("the built-in hammers stay on the string 4 ms in the bass and 0.7 ms i
     CHECK_THAT(models::contactTime(config, ec::highestNote), WithinRel(0.0007, 0.01));
     // Heavier is longer, stiffer is shorter: pi sqrt(m / K).
     models::HammerConfig heavier = config;
-    heavier.massLow *= 4.0;
+    heavier.mass = ec::Curve{{ec::lowestNote, 44.0}, {ec::highestNote, 3.5}};
     CHECK_THAT(models::contactTime(heavier, ec::lowestNote),
                WithinRel(2.0 * models::contactTime(config, ec::lowestNote), 1e-12));
     models::HammerConfig stiffer = config;
-    stiffer.stiffnessLow *= 4.0;
+    stiffer.stiffness = ec::Curve{{ec::lowestNote, 4.0 * 6'800.0}, {ec::highestNote, 70'000.0}};
     CHECK_THAT(models::contactTime(stiffer, ec::lowestNote),
                WithinRel(0.5 * models::contactTime(config, ec::lowestNote), 1e-12));
 }
@@ -71,12 +68,13 @@ TEST_CASE("the felt's contact rolls the partials off at 12 dB an octave") {
 
 TEST_CASE("hammer settings are checked and named") {
     models::PianoConfig config;
-    config.hammer.massLow = 0.0;
-    config.hammer.strikePositionHigh = 0.9;
+    config.hammer.mass = ec::Curve{{ec::lowestNote, 0.0}};
+    config.hammer.strikePosition = ec::Curve{{ec::lowestNote, 0.1}, {ec::highestNote, 0.9}};
     const auto result = models::validate(config);
     REQUIRE(result.errors.size() == 2);
+    CHECK(result.errors[0].message.starts_with(
+        "hammer.strikePosition: point 2's value 0.9 is outside 0.02-0.5"));
     CHECK(
-        result.errors[0].message.starts_with("hammer.strikePositionHigh: 0.9 is outside 0.02-0.5"));
-    CHECK(result.errors[1].message.starts_with("hammer.massLow: 0 g is outside 1-50 g"));
-    CHECK(result.config->hammer.massLow == models::HammerConfig{}.massLow);
+        result.errors[1].message.starts_with("hammer.mass: point 1's value 0 g is outside 1-50 g"));
+    CHECK(result.config->hammer.mass == models::HammerConfig{}.mass);
 }

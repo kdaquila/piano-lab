@@ -5,7 +5,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { maxSettingListLength, maxSettingTextLength, type SettingValues } from '@piano-lab/web-api';
+import {
+    highestKey,
+    maxCurvePoints,
+    maxSettingListLength,
+    maxSettingTextLength,
+    type SettingValues,
+} from '@piano-lab/web-api';
 import { parseSchema, type SettingsSchema } from '../src/settings/schema.ts';
 import {
     LineSplitter,
@@ -19,7 +25,8 @@ import {
 describe('the largest messages', () => {
     it("fit the audio service's lines, with room to spare", () => {
         // Every setting at its longest, written the longest way: texts of control characters
-        // (6 bytes each in JSON), full lists of them, and numbers with every digit.
+        // (6 bytes each in JSON), full lists of them, numbers with every digit, and curves with
+        // every point.
         const schema = parseSchema(
             readFileSync(join(import.meta.dirname, 'fixtures', 'settings-schema.json'), 'utf8'),
         ) as SettingsSchema;
@@ -31,7 +38,12 @@ describe('the largest messages', () => {
                     ? -(1 / 3) * 1e-300
                     : info.kind === 'text'
                       ? longText
-                      : Array.from({ length: maxSettingListLength }, () => longText),
+                      : info.kind === 'curve'
+                        ? Array.from({ length: maxCurvePoints }, (_, i): [number, number] => [
+                              highestKey - i,
+                              -(1 / 3) * 1e-300,
+                          ])
+                        : Array.from({ length: maxSettingListLength }, () => longText),
             ]),
         );
         // pipe::maxLineBytes, which `ready` reports.

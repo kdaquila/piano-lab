@@ -66,7 +66,7 @@ export function tomlString(text: string): string {
     return `${result}"`;
 }
 
-/** A setting's value as TOML. */
+/** A setting's value as TOML: a curve as [key, value] pairs, e.g. `[[21, 11], [108, 3.5]]`. */
 export function tomlValue(value: SettingValue): string {
     if (typeof value === 'number') {
         return tomlNumber(value);
@@ -74,13 +74,25 @@ export function tomlValue(value: SettingValue): string {
     if (typeof value === 'string') {
         return tomlString(value);
     }
-    return `[${value.map(tomlString).join(', ')}]`;
+    return `[${value
+        .map((item) =>
+            typeof item === 'string' ? tomlString(item) : `[${item.map(tomlNumber).join(', ')}]`,
+        )
+        .join(', ')}]`;
 }
 
-/** Whether two values are the same setting value. */
+/** Whether two values are the same setting value: a list (or a curve) item by item. */
 export function sameValue(a: SettingValue, b: SettingValue): boolean {
     if (Array.isArray(a) && Array.isArray(b)) {
-        return a.length === b.length && a.every((item, index) => item === b[index]);
+        return (
+            a.length === b.length &&
+            a.every((item, index) => {
+                const other = b[index];
+                return Array.isArray(item) && Array.isArray(other)
+                    ? item.length === other.length && item.every((n, i) => Object.is(n, other[i]))
+                    : item === other;
+            })
+        );
     }
     return Object.is(a, b);
 }
