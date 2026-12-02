@@ -433,3 +433,37 @@ def test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up(
     assert held.t60 == pytest.approx(decay_t60(A4), rel=0.05)
     assert released.start == pytest.approx(2.0, abs=0.06)
     assert released.t60 == pytest.approx(0.4, rel=0.05)
+
+
+# --- The attack (step 4.1): today's strike, before milestone 4's hammer ------------------------
+
+
+@pytest.mark.parametrize("midi", [33, 60, 96])
+def test_todays_strike_is_no_brighter_when_harder(midi: int, tmp_path: Path) -> None:
+    """Velocity only scales the level so far: a soft note is a quieter copy of a loud one. The
+    hammer of step 4.2 changes this; until then, the measurement must see no difference."""
+    loud = play([Note(midi, start=0.0, beats=1.0, loudness=1.0)], tmp_path / "loud")
+    soft = play([Note(midi, start=0.0, beats=1.0, loudness=0.25)], tmp_path / "soft")
+    loud_values = [value for _, value in loud.report.notes[0].attack.brightness]
+    soft_values = [value for _, value in soft.report.notes[0].attack.brightness]
+    assert len(loud_values) == len(soft_values) > 0
+    for hard, gentle in zip(loud_values, soft_values, strict=True):
+        assert hard == pytest.approx(gentle, rel=0.01)
+    # High partials die faster than the fundamental (step 2.2), so the tone darkens as it rings.
+    assert loud_values[-1] <= loud_values[0]
+
+
+def test_the_rise_follows_the_attack_time(tmp_path: Path) -> None:
+    """The level glides to the struck one with `string.attackT60`: an exponential approach, whose
+    10% to 90% rise is ln 9 of its time constant, T60 / ln 1000. Held without decaying, so the
+    level's peak is the struck one."""
+    attack_t60 = 0.2
+    steady = "decayT60Low = 120\ndecayT60High = 120\n" + NO_PARTIAL_LOSS
+    played = play(
+        # After a moment's silence, against which the rise is measured.
+        [Note(60, start=0.5, beats=1.0)],
+        tmp_path,
+        f"[string]\nattackT60 = {attack_t60}\n" + steady,
+    )
+    expected = attack_t60 / math.log(1000) * math.log(9)
+    assert played.report.notes[0].attack.rise == pytest.approx(expected, rel=0.05)

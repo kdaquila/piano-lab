@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from .attack import Attack, measure_attack
 from .audio import Audio
 from .measure import (
     LEVEL_WINDOW,
@@ -39,6 +40,7 @@ class Note:
     partials: list[Partial]
     peak_db: float
     decay: list[DecayStage]
+    attack: Attack
 
 
 @dataclass(frozen=True)
@@ -79,18 +81,20 @@ def _note(audio: Audio, curve: Level, onset: float, end: float, previous: float)
     before = _partials(audio, onset - length, length)
     started = _started(found, before)
     loudest = sorted(found, key=lambda p: p.db, reverse=True)[:MOST_PARTIALS]
+    named = pitches(started or found)
     # The level is measured over 50 ms windows: those reaching into the next note aren't this one's.
     settled = max(onset, end - LEVEL_WINDOW / 2)
     inside = (curve.times >= onset) & (curve.times <= settled)
     return Note(
         onset=onset,
         end=end,
-        pitches=pitches(started or found),
+        pitches=named,
         partials=[
             _with_decay(audio, p, found, onset, end) for p in sorted(loudest, key=lambda p: p.hz)
         ],
         peak_db=float(curve.db[inside].max()) if inside.any() else float("-inf"),
         decay=decay(curve, onset, settled),
+        attack=measure_attack(audio, onset, end, named[0].hz if named else None),
     )
 
 
@@ -175,6 +179,10 @@ def to_json(report: Report) -> dict[str, object]:
                     }
                     for stage in note.decay
                 ],
+                "attack": {
+                    "riseTime": None if note.attack.rise is None else round(note.attack.rise, 4),
+                    "brightness": [[at, round(value, 3)] for at, value in note.attack.brightness],
+                },
                 "partials": [
                     {
                         "hz": round(p.hz, 3),
