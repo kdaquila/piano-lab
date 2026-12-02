@@ -333,6 +333,14 @@ describe('curves in the file', () => {
             'settings.toml:5: hammer.strikePositionLow: expected a number, found text; ignored',
         ]);
         expect(loaded.values.get('hammer.mass')).toEqual([[30, 5]]);
+
+        // A curve the file sets but that isn't valid wins too: it's the built-in one, as it says.
+        const refused = parse('[hammer]\nmass = [[21, 0]]\nmassLow = 12\n');
+        expect(messages(refused)).toEqual([
+            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 1-50 g; using the built-in value [[21, 11], [108, 3.5]]",
+            'settings.toml:3: hammer.massLow is now part of the curve hammer.mass, which this file sets; ignored',
+        ]);
+        expect(refused.values.get('hammer.mass')).toEqual(builtIn.get('hammer.mass'));
         expect(loaded.values.get('hammer.stiffness')).toEqual(builtIn.get('hammer.stiffness'));
         expect(loaded.values.get('hammer.strikePosition')).toEqual(
             builtIn.get('hammer.strikePosition'),

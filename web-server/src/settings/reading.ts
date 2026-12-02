@@ -370,7 +370,7 @@ export function parseSettings(
     }
     /** What the file gave the settings curves replace, by name, with their lines. */
     const oldValues = new Map<string, { line: number; node: AST.TOMLContentNode }>();
-    /** The settings the file set itself. */
+    /** The settings the file sets itself, whether or not they were valid. */
     const setInFile = new Set<string>();
     /** Keys already reported, so each is reported once (e.g. `[piano]` and `[piano.extra]`). */
     const reported = new Set<string>();
@@ -441,6 +441,8 @@ export function parseSettings(
             continue;
         }
         const node = entry.value as AST.TOMLContentNode;
+        // Set here, even if refused below: the settings a curve replaces don't fill in for it.
+        setInFile.add(name);
         const value = readValue(info, node);
         if (typeof value === 'object' && !Array.isArray(value)) {
             const found =
@@ -460,7 +462,6 @@ export function parseSettings(
             continue;
         }
         values.set(name, value);
-        setInFile.add(name);
     }
 
     readReplacedSettings(oldValues, replaced, setInFile, values, report);

@@ -38,6 +38,7 @@ import {
     movePoint,
     plotRange,
     removePoint,
+    roundValue,
     type Points,
 } from './curves.ts';
 import { usePiano, useSender } from './piano.tsx';
@@ -217,8 +218,12 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
     const [plot, setPlot] = useState<SVGSVGElement | null>(null);
     const points: Points =
         edited !== undefined && (edited.live || edited.from === current) ? edited.points : current;
-    // The scale holds still while a point is dragged, so the point stays under the finger.
+    // The scale holds still while a point is dragged, so the point stays under the finger; it
+    // fits piano-lab's curve again when that changes (here, or from another device).
     const [range, setRange] = useState(() => plotRange(points, min, max));
+    useEffect(() => {
+        if (drag.current === undefined) setRange(plotRange(current, min, max));
+    }, [current, min, max]);
 
     // How many of the plot's units a screen pixel is: on a phone the plot is drawn small, so the
     // points and labels are drawn bigger in its units, to stay finger-sized and readable.
@@ -247,7 +252,7 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
     const [low, high] = range;
     const yOf = (value: number) =>
         top + (1 - Math.log(value / low) / Math.log(high / low)) * plotHeight;
-    const valueAt = (y: number) => low * (high / low) ** (1 - (y - top) / plotHeight);
+    const valueAt = (y: number) => roundValue(low * (high / low) ** (1 - (y - top) / plotHeight));
 
     /** Shows `next` and sends it: now, or (while dragging) at most every `sendEveryMs`. */
     const change = (next: Points, now: boolean) => {
@@ -270,6 +275,12 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
         change(next, true);
         setRange(plotRange(next, min, max));
     };
+
+    // The points and how to settle a change as of the last render, for the hold timer.
+    const latest = useRef({ points, settle });
+    useEffect(() => {
+        latest.current = { points, settle };
+    });
 
     /** Where a pointer is, in the plot's own units. */
     const plotPoint = (event: PointerEvent) => {
@@ -294,15 +305,19 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
             moved: false,
             holdTimer: undefined,
         };
-        // Held without moving: the point is removed.
-        started.holdTimer = setTimeout(() => {
-            if (drag.current === started && !started.moved) {
-                drag.current = undefined;
-                const next = removePoint(points, index);
-                setSelected(Math.min(index, next.length - 1));
-                settle(next);
-            }
-        }, holdToRemoveMs);
+        // Held without moving, by a finger or a pen: the point is removed, from the curve as it
+        // is by then. A mouse pressed while deciding where to go mustn't lose its point: it has
+        // Delete and the Remove point button.
+        if (event.pointerType !== 'mouse') {
+            started.holdTimer = setTimeout(() => {
+                if (drag.current === started && !started.moved) {
+                    drag.current = undefined;
+                    const next = removePoint(latest.current.points, index);
+                    setSelected(Math.min(index, next.length - 1));
+                    latest.current.settle(next);
+                }
+            }, holdToRemoveMs);
+        }
         drag.current = started;
     };
 
@@ -348,8 +363,8 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
         const moves: Record<string, [number, number]> = {
             ArrowLeft: [key - 1, value],
             ArrowRight: [key + 1, value],
-            ArrowUp: [key, value * factor],
-            ArrowDown: [key, value / factor],
+            ArrowUp: [key, roundValue(value * factor)],
+            ArrowDown: [key, roundValue(value / factor)],
         };
         const move = moves[event.key];
         if (move !== undefined) {
@@ -571,7 +586,7 @@ function PointFields({
 }: PointFieldsProps): ReactNode {
     const [key, value] = point;
     const [keyText, setKeyText] = useState(String(key));
-    const [valueText, setValueText] = useState(String(Number(value.toPrecision(6))));
+    const [valueText, setValueText] = useState(String(value));
     const typedKey = Number(keyText);
     const typedValue = Number(valueText);
     const keyProblem =
@@ -585,8 +600,12 @@ function PointFields({
         valueText.trim() === '' || !(typedValue >= min && typedValue <= max)
             ? `From ${formatValue(min, unit)} to ${formatValue(max, unit)}`
             : undefined;
+    // Only what was typed is set: leaving a field untouched changes nothing.
     const commit = () => {
-        if (keyProblem === undefined && valueProblem === undefined) onMove(typedKey, typedValue);
+        const typed = keyText !== String(key) || valueText !== String(value);
+        if (typed && keyProblem === undefined && valueProblem === undefined) {
+            onMove(typedKey, typedValue);
+        }
     };
     /** Enter in a field sets the point, as leaving it does. */
     const onEnter = (event: KeyboardEvent) => {

@@ -10,7 +10,7 @@ The curve is drawn over a keyboard, A0 at the left and C8 at the right. Values g
 
 - **Move a point:** drag it. It moves a whole key at a time, and stays between its neighbours.
 - **Add a point:** tap the plot where you want it.
-- **Remove a point:** hold it still for a moment, or choose it and press **Remove point**. A curve always keeps at least one point.
+- **Remove a point:** hold it still for a moment with a finger or pen, or choose it and press **Remove point** (or Delete). A curve always keeps at least one point.
 - **Type a point exactly:** the chosen point's key (as a MIDI note number, 60 is middle C) and value have their own fields. Press Enter, or leave the field, to set them.
 - **With a keyboard:** Tab to a point; the arrows move it a key left or right, or its value a little up or down (more with Shift); Delete removes it.
 - **Reset to built-in** puts the curve back as piano-lab comes.

@@ -86,9 +86,9 @@ function clamp(value: number, min: number, max: number): number {
     return Math.min(Math.max(value, min), max);
 }
 
-/** A value set in the editor: within `min`-`max`, to 4 significant figures, as the sliders set them. */
-function edited(value: number, min: number, max: number): number {
-    return clamp(Number(value.toPrecision(4)), min, max);
+/** A value set by dragging or the arrows: 4 significant figures, as the sliders set them. */
+export function roundValue(value: number): number {
+    return Number(value.toPrecision(4));
 }
 
 /**
@@ -105,7 +105,7 @@ export function movePoint(
 ): Points {
     const low = (points[index - 1]?.[0] ?? lowestKey - 1) + 1;
     const high = (points[index + 1]?.[0] ?? highestKey + 1) - 1;
-    const moved = [clamp(Math.round(key), low, high), edited(value, min, max)] as const;
+    const moved = [clamp(Math.round(key), low, high), clamp(value, min, max)] as const;
     return points.map((point, i) => (i === index ? moved : point));
 }
 
@@ -120,7 +120,7 @@ export function addPoint(
     const at = clamp(Math.round(key), lowestKey, highestKey);
     if (points.some(([k]) => k === at)) return undefined;
     const index = points.filter(([k]) => k < at).length;
-    const added = [at, edited(value, min, max)] as const;
+    const added = [at, clamp(value, min, max)] as const;
     return {
         points: [...points.slice(0, index), added, ...points.slice(index)],
         index,

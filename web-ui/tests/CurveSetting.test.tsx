@@ -192,6 +192,36 @@ describe('a curve setting', () => {
         );
     });
 
+    it('keeps a point a mouse holds still: only fingers and pens remove by holding', () => {
+        vi.useFakeTimers();
+        const { sender } = setUp();
+        const mouse = { pointerId: 1, pointerType: 'mouse', clientX: xOfKey(21), clientY: 100 };
+        fireEvent.pointerDown(point(1), mouse);
+        act(() => vi.advanceTimersByTime(holdToRemoveMs * 2));
+        fireEvent.pointerUp(point(1), mouse);
+        expect(sent(sender)).toEqual([]);
+    });
+
+    it('changes nothing when a field is left as it was, and keeps a typed value exact', () => {
+        const { sender } = setUp([
+            [21, 16.68196244799057],
+            [108, 3.5],
+        ]);
+        const value = screen.getByRole('textbox', { name: 'Value (g)' });
+        fireEvent.focus(value);
+        fireEvent.blur(value);
+        fireEvent.keyDown(value, { key: 'Enter' });
+        expect(sent(sender)).toEqual([]);
+        fireEvent.change(value, { target: { value: '12.3456789' } });
+        fireEvent.blur(value);
+        expect(sent(sender)).toEqual([
+            [
+                [21, 12.3456789],
+                [108, 3.5],
+            ],
+        ]);
+    });
+
     it('goes back to the built-in curve, and to piano-lab’s if piano-lab refused a change', () => {
         vi.useFakeTimers();
         const { sender } = setUp([[60, 20]]);

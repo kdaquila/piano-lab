@@ -10,6 +10,7 @@ import {
     movePoint,
     plotRange,
     removePoint,
+    roundValue,
 } from '../src/curves.ts';
 
 describe('curveAt', () => {
@@ -104,9 +105,11 @@ describe('editing', () => {
         expect(movePoint(curve, 0, 0, 10, 1, 50)[0]).toEqual([21, 10]);
     });
 
-    it('keeps values to 4 significant figures, as the sliders do', () => {
-        expect(movePoint(curve, 1, 60, 16.68196244799057, 1, 50)[1]).toEqual([60, 16.68]);
-        expect(addPoint(curve, 40, 7.123456, 1, 50)?.points[1]).toEqual([40, 7.123]);
+    it('rounds dragged values to 4 significant figures, as the sliders do, and keeps others', () => {
+        expect(roundValue(16.68196244799057)).toBe(16.68);
+        expect(movePoint(curve, 1, 60, 16.68196244799057, 1, 50)[1]).toEqual([
+            60, 16.68196244799057,
+        ]);
     });
 
     it('adds a point in order of key, unless one is there', () => {
