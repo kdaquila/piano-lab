@@ -12,6 +12,7 @@ import type {
     Problem,
     ServiceState,
     SettingInfo,
+    SettingsPreset,
     SettingValue,
     SettingValues,
 } from '@piano-lab/web-api';
@@ -67,6 +68,8 @@ export interface PianoState {
     settings: Record<string, SettingValue>;
     /** Every setting's description, by name. */
     schema: Record<string, SettingInfo>;
+    /** The presets: settings chosen together, e.g. a whole piano's strings. */
+    presets: readonly SettingsPreset[];
     /** The audio outputs and MIDI inputs piano-lab can open, once read. */
     devices: Devices | undefined;
     /** The keys held down on the piano (from any source), by MIDI note number. */
@@ -109,6 +112,7 @@ export interface PianoActions {
     setService(service: ServiceState): void;
     setSettings(values: SettingValues): void;
     setSchema(infos: readonly SettingInfo[]): void;
+    setPresets(presets: readonly SettingsPreset[]): void;
     setDevices(devices: Devices): void;
     setHeldKeys(keys: readonly number[]): void;
     setPedal(down: boolean): void;
@@ -136,6 +140,7 @@ export const initialState: PianoState = {
     service: undefined,
     settings: {},
     schema: {},
+    presets: [],
     devices: undefined,
     heldKeys: {},
     pedal: false,
@@ -216,6 +221,7 @@ export function createPianoStore() {
             set(service === 'running' ? { service } : { service, load: undefined }),
         setSettings: (values) => set({ settings: { ...values } }),
         setSchema: (infos) => set({ schema: Object.fromEntries(infos.map((i) => [i.name, i])) }),
+        setPresets: (presets) => set({ presets }),
         setDevices: (devices) => set({ devices }),
         setHeldKeys: (keys) =>
             set({ heldKeys: Object.fromEntries(keys.map((key) => [key, true as const])) }),

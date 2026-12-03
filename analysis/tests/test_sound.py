@@ -12,60 +12,31 @@ import pytest
 from pianolab_analysis.measure import Partial, level, partial_ratio
 
 from .piano import Note, Pedal, available, play
+from .strings import A4, Strings, equal_temperament, presets, stretch_cents, toml_values
 
 pytestmark = pytest.mark.skipif(
     not available(), reason="plays piano-lab: run through `npm run test:analysis`"
 )
 
-A4 = 69
-
-
-def equal_temperament(midi: int, a4_hz: float = 440.0) -> float:
-    return float(a4_hz * 2.0 ** ((midi - A4) / 12.0))
-
-
-def stiffness(midi: int, scale: float = 1.0) -> float:
-    """The inharmonicity coefficient B of `midi`'s string, with piano-lab's built-in strings:
-    Rigaud et al.'s treble line plus the bass strings' share, 1.4e-4 at A0 and 2.9 times less
-    each octave up, times `scale`."""
-    treble = math.exp(9.26e-2 * midi - 13.64)
-    bass = 1.4e-4 * 2.9 ** (-(midi - 21) / 12)
-    return float(scale * (treble + bass))
-
-
-def octave_type(midi: int, bass_octave: float = 4.5) -> float:
-    """Which partials the octave from `midi` up lines up (the lower note's 2 rho with the upper's
-    rho): Rigaud et al.'s rho, with piano-lab's built-in octave type in the bass."""
-    return (bass_octave - 1.0) / 2.0 * (1.0 - math.erf((midi - 60.0) / 25.0)) + 1.0
-
-
-def stretch_cents(scale: float = 1.0) -> dict[int, float]:
-    """Every key's cents from equal temperament once stretch-tuned, for the built-in strings
-    times `scale`: the temperament octave A3-A4 set first, A3 an octave from A4 and the keys
-    between dividing it evenly, then every other key by octaves out from those."""
-
-    def widening(lower: int) -> float:
-        rho = octave_type(lower)
-        low, high = stiffness(lower, scale), stiffness(lower + 12, scale)
-        fundamentals = math.sqrt((1 + low * 4 * rho * rho) / (1 + high * rho * rho))
-        return 1200.0 * math.log2(fundamentals * math.sqrt((1 + high) / (1 + low)))
-
-    cents = {A4: 0.0, A4 - 12: -widening(A4 - 12)}
-    for midi in range(A4 - 11, A4):
-        cents[midi] = cents[A4 - 12] * (A4 - midi) / 12
-    for midi in range(A4 + 1, 109):
-        cents[midi] = cents[midi - 12] + widening(midi - 12)
-    for midi in range(A4 - 13, 20, -1):
-        cents[midi] = cents[midi + 12] - widening(midi)
-    return cents
-
-
-_STRETCH = stretch_cents()
+#: piano-lab's built-in strings: the concert grand's.
+BUILT_IN = Strings(presets()["concertGrand"])
+_STRETCH = stretch_cents(BUILT_IN)
 
 
 def tuned(midi: int) -> float:
     """`midi`'s pitch on the built-in piano, stretch-tuned."""
     return float(equal_temperament(midi) * 2.0 ** (_STRETCH[midi] / 1200.0))
+
+
+def stiffness(midi: int) -> float:
+    """The inharmonicity coefficient B of `midi`'s string, with the built-in strings, tuned."""
+    return BUILT_IN.b(midi, tuned(midi))
+
+
+def rigaud(midi: int) -> float:
+    """Rigaud, David and Daudet's treble line of B, fitted over six pianos (JASA 133(5), 2013),
+    which step 3.1 used before the strings had a design."""
+    return math.exp(9.26e-2 * midi - 13.64)
 
 
 def partial_hz(midi: int, number: int) -> float:
@@ -91,12 +62,14 @@ def test_every_key_plays_its_own_stretched_pitch(midi: int, tmp_path: Path) -> N
 
 def test_the_stretch_follows_the_railsback_curve() -> None:
     """The built-in tuning, from the model the engine uses: near equal temperament in the middle,
-    flat toward the bass and sharp toward the treble, rising all the way, within the range
-    measured on real pianos."""
-    cents = [_STRETCH[midi] for midi in range(21, 109)]
+    flat toward the bass and sharp toward the treble, rising octave by octave and, above the
+    bass, key by key, within the range measured on real pianos. Key by key it dips a little at the
+    bass break and the bottom keys, where the strings' stiffness does."""
+    cents = [_STRETCH[midi] for midi in range(48, 109)]
     assert all(later > earlier for earlier, later in itertools.pairwise(cents))
+    assert all(_STRETCH[m + 12] > _STRETCH[m] for m in range(21, 97))
     assert abs(_STRETCH[60]) < 3.0
-    assert -35.0 < _STRETCH[21] < -10.0
+    assert -35.0 < _STRETCH[21] < -5.0
     assert 20.0 < _STRETCH[108] < 45.0
 
 
@@ -286,15 +259,69 @@ def test_a_note_sounds_its_stiff_strings_partials(midi: int, tmp_path: Path) -> 
         assert [partial_number(midi, p.hz) for p in note.partials] == [1, 2, 3, 4]
 
 
-@pytest.mark.parametrize(("midi", "within"), [(21, 0.05), (A4, 0.03), (96, 0.03)])
+@pytest.mark.parametrize(
+    ("midi", "within"), [(21, 0.05), (40, 0.05), (41, 0.05), (A4, 0.03), (96, 0.03)]
+)
 def test_the_analysis_measures_each_strings_inharmonicity(
     midi: int, within: float, tmp_path: Path
 ) -> None:
-    """A0, A4 and C7: the B the analysis fits to each note's partials is the model's."""
+    """A0, E2 and F2 either side of the bass break, A4 and C7: the B the analysis fits to each
+    note's partials is the one the strings' design gives."""
     played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
     (note,) = played.report.notes
     (pitch,) = note.pitches
     assert pitch.inharmonicity == pytest.approx(stiffness(midi), rel=within)
+
+
+def test_the_built_in_strings_are_as_stiff_as_real_pianos(tmp_path: Path) -> None:
+    """Over the plain strings, the concert grand's B is within about 20% of step 3.1's fitted
+    curve (up to 22% below it in the top octave), and it jumps up at the bass break, F2, where
+    the strings get longer: in the model, and as the analysis measures E2 and F2."""
+    for midi in range(41, 109):
+        assert 0.75 < stiffness(midi) / rigaud(midi) < 1.2, midi
+    assert stiffness(41) > stiffness(40)
+    notes = [Note(40, start=0.0, beats=1.5), Note(41, start=2.0, beats=1.5)]
+    e2, f2 = play(notes, tmp_path, HAMMER).report.notes
+    lower, upper = e2.pitches[0].inharmonicity, f2.pitches[0].inharmonicity
+    assert lower is not None
+    assert upper is not None
+    assert upper > lower
+
+
+@pytest.mark.parametrize("preset", ["concertGrand", "smallerGrand", "upright"])
+def test_each_string_scale_plays_in_tune(preset: str, tmp_path: Path) -> None:
+    """Each preset's strings, chosen whole: A0, F2, A4 and C8 each at the pitch stretch tuning
+    gives those strings, to a tenth of a cent, with each string's own B."""
+    strings = Strings(presets()[preset])
+    stretch = stretch_cents(strings)
+    keys = [21, 41, A4, 108]
+    notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate(keys)]
+    played = play(notes, tmp_path, toml_values(presets()[preset]))
+    for midi, note in zip(keys, played.report.notes, strict=True):
+        pitch = equal_temperament(midi) * 2.0 ** (stretch[midi] / 1200.0)
+        assert note.pitches[0].hz == pytest.approx(pitch, rel=0.1 / 1200 * math.log(2)), midi
+        b = note.pitches[0].inharmonicity
+        if b is not None:
+            assert b == pytest.approx(strings.b(midi, pitch), rel=0.05), midi
+
+
+def test_odd_strings_play_safely(tmp_path: Path) -> None:
+    """Strings no piano has, within the settings' ranges: thick short bars, at the largest B a
+    design gives (1), or long thin threads. Each plays in tune (in equal temperament without the
+    stretch), doesn't clip, and keeps its partials below the Nyquist frequency."""
+    designs = {
+        "bars": "length = [[21, 10]]\ncoreDiameter = [[21, 10]]\nwoundStrings = 88\n",
+        "threads": "length = [[21, 10000]]\ncoreDiameter = [[21, 0.1]]\nwoundStrings = 0\n",
+    }
+    keys = [21, A4, 108]
+    for name, design in designs.items():
+        settings = "[tuning]\nstretch = 0\n[string]\n" + design
+        notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate(keys)]
+        played = play(notes, tmp_path / name, settings)
+        assert float(np.max(np.abs(played.audio.samples))) < 1.0, name
+        for midi, note in zip(keys, played.report.notes, strict=True):
+            assert note.pitches[0].hz == pytest.approx(equal_temperament(midi), rel=1e-4), name
+            assert all(p.hz < played.audio.rate / 2 for p in note.partials), name
 
 
 def test_harmonic_strings_sound_as_before(tmp_path: Path) -> None:
@@ -312,8 +339,11 @@ def test_the_analysis_names_every_key(tmp_path: Path) -> None:
     """A0 to C8, one after another: each named as itself, stretch-tuned stiff strings and all.
     Every key has a damper here, and each is held until the next is struck: an undamped top key
     still ringing loudly half a second on is named again with the next one, and a bass key's
-    release on its own can count as an onset, neither of which is what this checks."""
-    keys = range(21, 109)
+    release on its own can count as an onset, neither of which is what this checks. The keys go
+    up by fifths (round the keyboard), not semitones: the analysis's 85 ms frames can't tell
+    neighbouring bass keys' low partials apart, so a semitone step down there may not show as a
+    new note."""
+    keys = [21 + (7 * i) % 88 for i in range(88)]
     notes = [Note(midi, start=0.5 * i, beats=0.5) for i, midi in enumerate(keys)]
     played = play(notes, tmp_path, "[string]\nhighestDamper = 108\n")
     names = [[p.note for p in n.pitches][:1] for n in played.report.notes]

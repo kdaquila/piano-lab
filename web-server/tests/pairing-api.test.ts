@@ -31,6 +31,7 @@ const audio: Audio = {
 const changes: SettingValues[] = [];
 const settings: Settings = {
     schema: [],
+    presets: [],
     values: () => ({}),
     check: () => undefined,
     change: (values) => {

@@ -22,6 +22,7 @@ import { PairingScreen } from './pairing/PairingScreen.tsx';
 import { usePiano } from './piano.tsx';
 import { SettingSlider } from './SettingSlider.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
+import { StringScaleChoice } from './StringScale.tsx';
 
 /** The stretch for people: 0 is equal temperament, 1 the tuned piano (100%). */
 export function formatStretch(stretch: number): string {
@@ -80,6 +81,7 @@ function Piano(): ReactNode {
                         />
                         <SettingSlider name="string.releaseT60" label="Release" />
                         <StretchSlider />
+                        <StringScaleChoice />
                         <SettingSlider
                             name="string.inharmonicity"
                             label="String stiffness"

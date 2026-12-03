@@ -172,10 +172,28 @@ struct SectionInfo {
     /// `[render]`; empty when there's none. The file reports it with `notSettableReason`.
     std::string notSettable;
     std::string notSettableReason; ///< why `notSettable` can't be set here
+    /// Names this section held in older versions but no longer uses, e.g.
+    /// `bassInharmonicityA0` in `[string]`. The file reports them with `retiredReason`.
+    std::vector<std::string> retired;
+    std::string retiredReason; ///< why `retired` are no longer used
 };
 
 /// Every section of the settings file, in the order the file lists them.
 [[nodiscard]] std::vector<SectionInfo> describeSections();
+
+/// A preset: several settings chosen together, set at once, e.g. a whole piano's strings.
+// std::map's move constructor may allocate on MSVC, so it can only throw when out of memory.
+// NOLINTNEXTLINE(bugprone-exception-escape)
+struct PresetInfo {
+    std::string name;  ///< e.g. "concertGrand"
+    std::string title; ///< e.g. "Concert grand (Steinway D)", for people
+    std::string about; ///< where it comes from, cited
+    Values values;     ///< the settings it sets, by full name
+};
+
+/// Every preset: the string scales (`models::stringScales`), each setting every string-design
+/// setting. The first is the built-in strings.
+[[nodiscard]] std::vector<PresetInfo> describePresets();
 
 /// Every setting of `settings` by its full name.
 [[nodiscard]] Values valuesOf(const Settings& settings);

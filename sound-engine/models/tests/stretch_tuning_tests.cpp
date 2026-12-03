@@ -79,7 +79,7 @@ TEST_CASE("each octave lines up the partials its octave type chooses") {
     const models::StringConfig string;
     const auto pitches = models::stretchTuning(tuning, string);
     const auto partial = [&](int note, double number) {
-        const double b = models::inharmonicity(string, note);
+        const double b = models::inharmonicity(string, note, pitches.at(index(note)));
         return pitches.at(index(note)) * number *
                std::sqrt((1.0 + (b * number * number)) / (1.0 + b));
     };
@@ -103,19 +103,28 @@ TEST_CASE("the temperament octave is divided evenly") {
 TEST_CASE("the tuning follows the Railsback curve") {
     const auto curve = builtInCurve();
     // Within a few cents of equal temperament in the middle, flat in the bass, sharp in the
-    // treble, within the range measured on real pianos (about -30 to +30 cents, more at C8).
+    // treble, within the range measured on real pianos (about -30 to +30 cents, more at C8). The
+    // concert grand's bass strings are less stiff than step 3.1's fitted curve, so its bass
+    // stretches less.
     CHECK(std::abs(curve.at(index(60))) < 3.0);
-    CHECK_THAT(curve.at(index(ec::lowestNote)), WithinAbs(-16.1, 0.5));
-    CHECK_THAT(curve.at(index(ec::highestNote)), WithinAbs(37.2, 0.5));
+    CHECK_THAT(curve.at(index(ec::lowestNote)), WithinAbs(-8.7, 0.5));
+    CHECK_THAT(curve.at(index(ec::highestNote)), WithinAbs(34.8, 0.5));
     CHECK(curve.at(index(ec::lowestNote)) > -35.0);
-    // Rising all the way up.
-    for (int note = ec::lowestNote; note < ec::highestNote; ++note) {
+    // Rising octave by octave all the way up. Key by key it can dip a little where the strings'
+    // stiffness does, at the bass break and the bottom keys, as measured tunings do.
+    for (int note = ec::lowestNote; note + 12 <= ec::highestNote; ++note) {
+        INFO("note " << note);
+        CHECK(curve.at(index(note + 12)) > curve.at(index(note)));
+    }
+    for (int note = 48; note < ec::highestNote; ++note) {
         INFO("note " << note);
         CHECK(curve.at(index(note + 1)) > curve.at(index(note)));
     }
 }
 
 TEST_CASE("a stretch of 0 is strict equal temperament, and the stretch scales the curve") {
+    // Scales it nearly in proportion: the strings' stiffness follows their tension, so a string
+    // tuned further sharp is a little less stiff, and the other way round.
     ec::TuningConfig strict;
     strict.stretch = 0.0;
     ec::TuningConfig doubled;
@@ -127,7 +136,7 @@ TEST_CASE("a stretch of 0 is strict equal temperament, and the stretch scales th
         INFO("note " << note);
         CHECK_THAT(equal.at(index(note)), WithinRel(ec::equalTemperament(note, 440.0), 1e-12));
         CHECK_THAT(cents(twice.at(index(note)), note),
-                   WithinAbs(2.0 * curve.at(index(note)), 1e-9));
+                   WithinAbs(2.0 * curve.at(index(note)), 0.03 * std::abs(curve.at(index(note)))));
     }
 }
 

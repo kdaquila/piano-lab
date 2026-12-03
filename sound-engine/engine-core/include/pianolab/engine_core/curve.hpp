@@ -22,8 +22,9 @@
 /// point and above the last, the value stays level.
 namespace pianolab::engine_core {
 
-/// The most points a curve holds: plenty for shaping one by hand.
-inline constexpr std::size_t maxCurvePoints = 32;
+/// The most points a curve holds: one on every key, so a published string scale can be written
+/// key by key.
+inline constexpr std::size_t maxCurvePoints = keyCount;
 
 /// One point of a curve: at key `note` (a MIDI note number), the curve is `value`. Written as a
 /// pair, `{21, 11.0}`, as in the settings file.

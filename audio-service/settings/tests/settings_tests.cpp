@@ -1,5 +1,7 @@
 #include <pianolab/engine_core/error.hpp>
+#include <pianolab/engine_core/keys.hpp>
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/models/string_scales.hpp>
 #include <pianolab/settings/settings.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -44,7 +46,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 23);
+    REQUIRE(infos.size() == 26);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -87,6 +89,43 @@ TEST_CASE("every setting is described, in the file's order") {
     CHECK(gain.replaces.empty());
 }
 
+TEST_CASE("each string scale is a preset of every string-design setting, and applies") {
+    const auto presets = settings::describePresets();
+    REQUIRE(presets.size() == pianolab::models::stringScales.size());
+    CHECK(presets[0].name == "concertGrand");
+    CHECK(presets[1].name == "smallerGrand");
+    CHECK(presets[2].name == "upright");
+    const settings::Settings defaults;
+    const auto builtIn = settings::valuesOf(defaults);
+    for (const auto& preset : presets) {
+        INFO(preset.name);
+        CHECK_FALSE(preset.title.empty());
+        CHECK_FALSE(preset.about.empty());
+        std::vector<std::string> names;
+        for (const auto& [name, value] : preset.values) {
+            names.push_back(name);
+        }
+        CHECK(names == std::vector<std::string>{"string.coreDiameter", "string.length",
+                                                "string.windingDiameter", "string.woundStrings",
+                                                "string.youngsModulus"});
+        // Every value is valid: the preset applies as a change.
+        const auto applied = settings::withChanges(defaults, preset.values);
+        REQUIRE(applied.has_value());
+        CHECK(settings::valuesOf(*applied).at("string.woundStrings") ==
+              preset.values.at("string.woundStrings"));
+    }
+    // The concert grand is the built-in strings.
+    for (const auto& [name, value] : presets[0].values) {
+        INFO(name);
+        CHECK(value == builtIn.at(name));
+    }
+    // A scale written key by key: the Steinway B's wires in runs of one size keep only their ends.
+    const auto& core = std::get<settings::CurvePoints>(presets[1].values.at("string.coreDiameter"));
+    CHECK(core.size() < pianolab::engine_core::keyCount);
+    CHECK(core.front() == std::vector<double>{21.0, 1.6});
+    CHECK(core.back() == std::vector<double>{108.0, 0.775});
+}
+
 TEST_CASE("every section is described, in the file's order") {
     const auto sections = settings::describeSections();
     std::vector<std::string> names;
@@ -102,6 +141,11 @@ TEST_CASE("every section is described, in the file's order") {
     CHECK(sections[5].notSettable == "sampleRate");
     CHECK(sections[5].notSettableReason.contains("audio.sampleRate"));
     CHECK(sections[0].notSettable.empty());
+    // The bass-inharmonicity settings step 4.3 replaced with the strings' design.
+    CHECK(sections[3].retired ==
+          std::vector<std::string>{"bassInharmonicityA0", "bassInharmonicityFall"});
+    CHECK(sections[3].retiredReason.contains("coreDiameter"));
+    CHECK(sections[0].retired.empty());
 
     // Each setting belongs to one of them.
     for (const auto& info : settings::describeSettings()) {
@@ -200,7 +244,7 @@ TEST_CASE("a curve that isn't valid is rejected, saying why") {
           "hammer.mass: point 2 is at key 40, not after point 1's key 60");
     CHECK(problem(settings::CurvePoints{{60.0, 0.5}}) ==
           "hammer.mass: point 1's value 0.5 g is outside 1-50 g");
-    CHECK(problem(settings::CurvePoints(33, {60.0, 3.0})) == "hammer.mass: more than 32 points");
+    CHECK(problem(settings::CurvePoints(89, {60.0, 3.0})) == "hammer.mass: more than 88 points");
     CHECK(settings::withChanges({}, {{"midi.inputs", settings::CurvePoints{{21.0, 3.0}}}})
               .error()[0]
               .message == "midi.inputs: expected a list of names, found a curve");

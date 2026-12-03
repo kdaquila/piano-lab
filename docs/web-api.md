@@ -81,7 +81,7 @@ Settings are generic: every one has a dotted name (`string.gain`, `audio.bufferS
 
 A value is a number, a text (at most 256 characters), a list of texts (at most 64) or a curve. Names are dotted words of at most 64 characters, and one message holds at most 256 settings.
 
-A **curve** is a setting that varies along the keyboard, such as each hammer's mass: a list of `[key, value]` points, keys as MIDI note numbers from 21 (A0) to 108 (C8), in order, each key at most once, 1 to 32 points. For example `[[21, 11], [60, 7.5], [108, 3.5]]`. Between points the value follows a smooth curve through them that never overshoots them: a monotone cubic through the values' logarithms (Fritsch and Carlson's, as SciPy's `PchipInterpolator`), so two points make a straight line on a log scale and points on neighbouring keys make a step. Below the first point and above the last, it stays level. A curve is always changed whole.
+A **curve** is a setting that varies along the keyboard, such as each hammer's mass: a list of `[key, value]` points, keys as MIDI note numbers from 21 (A0) to 108 (C8), in order, each key at most once, 1 to 88 points (one on every key, so a string scale can be written key by key). For example `[[21, 11], [60, 7.5], [108, 3.5]]`. Between points the value follows a smooth curve through them that never overshoots them: a monotone cubic through the values' logarithms (Fritsch and Carlson's, as SciPy's `PchipInterpolator`), so two points make a straight line on a log scale and points on neighbouring keys make a step. Below the first point and above the last, it stays level. A curve is always changed whole.
 
 #### `GET /api/v0/settings/schema`
 Every setting's description, for drawing controls:
@@ -141,6 +141,25 @@ Every setting's description, for drawing controls:
 - `restartsDevices`: changing it reopens the audio or MIDI devices, with a short dropout.
 - `startupOnly`: it is read when piano-lab starts and can only be changed in `settings.toml`, while piano-lab is stopped (`server.port`). Changing it here is refused.
 - `choices`, for some texts only: the values it may take.
+
+#### `GET /api/v0/settings/presets`
+The presets: settings chosen together, to be set at once. Today they're the string scales, each a whole piano's strings from a published source, and each sets every one of the strings' design settings (`string.length`, `string.coreDiameter`, `string.woundStrings`, `string.windingDiameter`, `string.youngsModulus`):
+```json
+[
+  {
+    "name": "concertGrand",
+    "title": "Concert grand (Steinway D)",
+    "about": "Chabassier and Duruflé, Physical parameters for piano modeling, INRIA RT-0425, 2012, appendix A: ...",
+    "values": {
+      "string.length": [[21, 2009], [22, 2013], ...],
+      "string.woundStrings": 20,
+      ...
+    }
+  },
+  ...
+]
+```
+To choose one, send its `values` as a change (`POST /api/v0/settings` or a `settings.set` command). The first is piano-lab's built-in strings. Settings that match none of them make a design of your own.
 
 #### `GET /api/v0/settings`
 Every setting's current value, by name: `{"audio.bufferSize": 0, "string.gain": 0.25, "midi.inputs": [], ...}`.

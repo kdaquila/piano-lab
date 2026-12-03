@@ -91,12 +91,13 @@ TEST_CASE("points on neighbouring keys make a step, level either side") {
 
 TEST_CASE("only the first points fit in a curve") {
     std::vector<ec::CurvePoint> many;
-    for (int note = ec::lowestNote; note < ec::lowestNote + 40; ++note) {
+    many.reserve(ec::maxCurvePoints + 8);
+    for (int note = 0; note < static_cast<int>(ec::maxCurvePoints) + 8; ++note) {
         many.emplace_back(note, 1.0);
     }
     const ec::Curve curve(many);
     REQUIRE(curve.points().size() == ec::maxCurvePoints);
-    CHECK(curve.points().back().note == ec::lowestNote + static_cast<int>(ec::maxCurvePoints) - 1);
+    CHECK(curve.points().back().note == static_cast<int>(ec::maxCurvePoints) - 1);
 }
 
 TEST_CASE("a curve's problems are said plainly") {

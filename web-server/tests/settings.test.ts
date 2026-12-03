@@ -152,6 +152,20 @@ sampleRate = 44100
         expect(loaded.values).toEqual(builtIn);
     });
 
+    it('reports settings no longer used as such, and ignores them', () => {
+        const loaded = parse(`[string]
+bassInharmonicityA0 = 2e-4
+bassInharmonicityFall = 3
+`);
+        expect(messages(loaded)).toEqual([
+            "settings.toml:2: string.bassInharmonicityA0 is no longer used: the strings' stiffness now comes from their design (length, coreDiameter, woundStrings, windingDiameter, youngsModulus); ignored",
+            "settings.toml:3: string.bassInharmonicityFall is no longer used: the strings' stiffness now comes from their design (length, coreDiameter, woundStrings, windingDiameter, youngsModulus); ignored",
+        ]);
+        expect(loaded.values).toEqual(builtIn);
+        // Written back without them.
+        expect(settingsText(loaded.values, schema)).not.toContain('bassInharmonicity');
+    });
+
     it('reports an unknown section once, however it is written', () => {
         const loaded = parse('piano.volume = 3\n[piano.extra]\nx = 1\n');
         expect(messages(loaded)).toEqual([
@@ -279,8 +293,8 @@ describe('curves in the file', () => {
             ['[[60, 0.5]]', "point 1's value 0.5 g is outside 1-50 g"],
             ['[[60, nan]]', "point 1's value nan g is outside 1-50 g"],
             [
-                `[${Array.from({ length: 33 }, (_, i) => `[${String(21 + i)}, 3]`).join(', ')}]`,
-                'more than 32 points',
+                `[${Array.from({ length: 89 }, (_, i) => `[${String(21 + i)}, 3]`).join(', ')}]`,
+                'more than 88 points',
             ],
         ];
         for (const [given, problem] of cases) {
@@ -743,6 +757,17 @@ describe('parseSchema', () => {
         });
         expect('problem' in parseSchema('{')).toBe(true);
         expect('problem' in parseSchema('{"sections":[]}')).toBe(true);
+    });
+
+    it('refuses a preset that sets something that isn’t one of its settings', () => {
+        const broken: SettingsSchema = {
+            ...schema,
+            presets: [{ name: 'odd', title: 'Odd', about: '', values: { 'string.gian': 1 } }],
+        };
+        expect(parseSchema(JSON.stringify(broken))).toEqual({
+            problem:
+                "the settings schema's preset odd sets string.gian, which isn't one of its settings",
+        });
     });
 });
 

@@ -43,7 +43,7 @@ class FakeSocket extends EventTarget {
 /** Whether piano-lab answers that this page must pair first. */
 let unpaired = false;
 
-/** A fetch that answers who this page is, and the schema and devices requests. */
+/** A fetch that answers who this page is, and the schema, presets and devices requests. */
 function fakeFetch() {
     return vi.fn<typeof fetch>(async (url) => {
         const path = String(url);
@@ -57,12 +57,13 @@ function fakeFetch() {
                   )
                 : new Response(JSON.stringify({ thisComputer: true }), { status: 200 });
         }
-        const body = path.endsWith('/settings/schema')
-            ? []
-            : {
-                  audio: [{ type: 'Windows Audio', outputs: ['Speakers'] }],
-                  midi: ['Digital Piano'],
-              };
+        const body =
+            path.endsWith('/settings/schema') || path.endsWith('/settings/presets')
+                ? []
+                : {
+                      audio: [{ type: 'Windows Audio', outputs: ['Speakers'] }],
+                      midi: ['Digital Piano'],
+                  };
         return new Response(JSON.stringify(body), { status: 200 });
     });
 }
@@ -170,8 +171,8 @@ describe('the link to piano-lab', () => {
         const socket = sockets[0];
         socket?.open(); // starts reading the devices
         socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
-        // Who this page is, then the schema and the devices.
-        await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(3));
+        // Who this page is, then the schema, the presets and the devices.
+        await vi.waitFor(() => expect(fetched).toHaveBeenCalledTimes(4));
         await new Promise((resolve) => setTimeout(resolve, 20)); // the read's answer has landed
         expect(store.getState().devices).toEqual({ audio: [], midi: ['Pads'] });
     });
@@ -181,12 +182,12 @@ describe('the link to piano-lab', () => {
         socket?.open();
         socket?.receive({ type: 'service', state: 'running' });
         await vi.waitFor(() => expect(store.getState().devices).toBeDefined());
-        // Who this page is, then one read of the schema and one of the devices: opening the
-        // link did it.
-        expect(fetched).toHaveBeenCalledTimes(3);
+        // Who this page is, then one read each of the schema, the presets and the devices:
+        // opening the link did it.
+        expect(fetched).toHaveBeenCalledTimes(4);
         socket?.receive({ type: 'service', state: 'restarting' });
         socket?.receive({ type: 'service', state: 'running' });
-        expect(fetched).toHaveBeenCalledTimes(5);
+        expect(fetched).toHaveBeenCalledTimes(7);
     });
 
     it('keeps the page’s own log lines over a reconnection, while piano-lab resends its own', async () => {

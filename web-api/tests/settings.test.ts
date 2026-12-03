@@ -32,7 +32,7 @@ describe('SettingValues', () => {
         ).toBe(true);
         expect(
             values.Check({
-                'hammer.mass': Array.from({ length: 32 }, () => [21, 1]),
+                'hammer.mass': Array.from({ length: 88 }, () => [21, 1]),
             }),
         ).toBe(true);
     });
@@ -65,7 +65,7 @@ describe('SettingValues', () => {
             [[109, 1]],
             [[21.5, 1]],
             [['21', 1]],
-            Array.from({ length: 33 }, () => [21, 1]),
+            Array.from({ length: 89 }, () => [21, 1]),
             'x'.repeat(257),
             Array(65).fill('x'),
         ]) {

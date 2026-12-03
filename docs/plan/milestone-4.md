@@ -19,8 +19,8 @@
 | Step | What | Status |
 |---|---|---|
 | [4.1](#41-analysis-for-attacks) | Analysis for attacks: a constant-Q spectrogram, and each note's rise time and brightness over its attack | Done ([#43](https://github.com/kdaquila/piano-lab/pull/43)) |
-| [4.2](#42-curves) | Curves: settings that vary along the keyboard become curves of points, with an editor | In review |
-| [4.3](#43-the-string-scale) | The string scale: each key's string as a piano maker chooses it (length, wire, winding), with presets; tension from the tuning, inharmonicity from the strings | Not started |
+| [4.2](#42-curves) | Curves: settings that vary along the keyboard become curves of points, with an editor | Done ([#44](https://github.com/kdaquila/piano-lab/pull/44)) |
+| [4.3](#43-the-string-scale) | The string scale: each key's string as a piano maker chooses it (length, wire, winding), with presets; tension from the tuning, inharmonicity from the strings | In review |
 | [4.4](#44-the-hammer-strikes-the-string) | The hammer strikes the string: a felt hammer meeting the moving string, solved live, so the tone brightens with the hammer's speed | Not started |
 | [4.5](#45-touch) | Touch: MIDI velocity to hammer speed through an adjustable curve, and the soft-to-loud range calibrated | Not started |
 
@@ -83,7 +83,34 @@
 - **Presets** of whole string designs: a concert grand (the default, from a published scale, cited), and others such as a smaller grand and an upright, each setting every curve at once.
 - **Non-physical values are allowed:** the settings only keep the engine safe, so odd strings can be tried by ear in A/B/X tests.
 
-**Acceptance checks:** to be written when the step starts.
+**Acceptance checks:**
+- The default scale reproduces its published source key by key: every key's length, core and winding as published. The tension each key needs comes out within the range real scales use (roughly 500 to 1400 N a string), and the sum over the keyboard is close to the 20 tonnes or so quoted for a grand.
+- Tension from tuning: for a plain string, T = 4 mu (L f)^2 with mu from the wire's density and diameter, checked against a published worked example (Chaigne, Chabassier and Duruflé's C#5 for a Steinway D: 32.55 cm, 0.92 mm, 687 N). A wound string's weight adds its copper winding, its stiffness only the core's.
+- Inharmonicity from the strings: B = pi^3 E d^4 / (64 T L^2) (Fletcher, JASA 1964), on the core's diameter d. For the default scale, B lands within about 20% of step 3.1's fitted curve over the plain strings, and jumps up where the bass bridge ends, as measured on real pianos. The analysis measures the rendered partials and confirms both.
+- `string.inharmonicity` scales B: 0 gives harmonic partials and 1 the strings' own, as before.
+- Each preset sets every string curve at once, and the piano renders in tune with it. Changing a string setting while notes ring is click-free and takes effect from the next strike.
+- Odd strings (a value far from any real piano, within the settings' ranges) render safely: in tune, no clipping or instability, the partials kept below the Nyquist frequency.
+- Old settings files with `bassInharmonicityA0` and `bassInharmonicityFall` load, are reported as no longer used, and are dropped on the next save.
+- Manual: you pick each preset and play it; switching changes the bass's character, and an odd string design you draw can be heard.
+
+**Decided while building it:**
+- **Three presets, each from a cited source:**
+  - **Concert grand (the default):** a Steinway D, from Chabassier and Duruflé, *Physical parameters for piano modeling* (INRIA RT-0425, 2012), appendix A. Their scale is fitted through six strings measured on a Steinway D (D♯1, C2, F3, C♯5, G6, C7), smooth between them, and covers C1 to B7. A0 to B0 and C8 continue its trends.
+    - Its wound strings are given as one equivalent string of a denser material. Each becomes a steel core of that diameter, which keeps its stiffness, wound with as much copper as brings its weight per metre to theirs. So their weight, stiffness and tension come out exactly as published.
+  - **Smaller grand:** a Steinway B (211 cm), from Bogucki, Włodarczyk and Nurowski (*Archives of Acoustics* 50(3), 2025, Fig. 4), who took it from Steinway's service manual (Matthias, 1990). Every key, read from the figure's vector drawing: each wire lands on a standard piano-wire size and each winding on a round size.
+  - **Upright:** a Nyström upright from the same paper, measured by its authors. It has 85 keys, A0 to A7; the top three continue its trend.
+- **The physics, checked against them:**
+  - Tension: T = 4 mu (L f)^2 reproduces the report's tensions to within 1%, and Chaigne, Chabassier and Duruflé's C♯5 (Vienna Talk 2015) to within 2%. The Steinway B's tensions run from 516 to 1356 N a string.
+  - Inharmonicity: B = pi^3 E d^4 / (64 T L^2) over the plain strings lands within a few percent of step 3.1's fitted curve around the middle of the keyboard, and 10 to 25% below it in the top octave. Both grands break from the bass bridge at F2, where B jumps.
+  - Materials: steel at 7850 kg/m³ with E = 2.02 × 10¹¹ Pa (the report's), and copper at 8920 kg/m³. A close winding of round copper wire weighs rho pi² w (d + w) / 4 a metre (w the winding wire's diameter, d the core's), pi/4 of a solid tube of the same size.
+- **Settings:** `string.length` (mm), `string.coreDiameter` (mm), `string.windingDiameter` (mm) and `string.youngsModulus` (GPa) are curves; `string.woundStrings` is how many keys from A0 up are wound (a count, since a curve can't hold "none", its values being interpolated as logarithms). The winding curve runs over the wound keys only. Ranges only keep the engine safe: 10 mm to 10 m, 0.1 to 10 mm of core, 0.05 to 10 mm of winding, 1 to 1000 GPa.
+- **Curves hold up to 88 points,** one on every key, so a published scale is written key by key (4.2's limit was 32). A run of equal values, such as the Steinway B's wires, keeps only its ends, which the curve already holds level between.
+- **Tension and B together:** the tuner sets the first partial, at f0 sqrt(1 + B), so with c = (pi³ E d⁴ / 64 L²) / (4 mu L² pitch²), B = c / (1 - c) exactly. c is capped at 1/2 (B at most 1 before the `inharmonicity` scale), which keeps an absurd design's tension positive. Stretch tuning depends on B, and B on the tuned pitch, so the tuning is repeated until the pitches settle (a few rounds, to a billionth of a cent).
+- **What the concert grand changes:** its bass strings are less stiff than step 3.1's fitted curve (B about 0.6 to 0.8 of it below C2), so its bass stretches less: A0 is 8.7 cents flat, where it was 16.1, and C8 34.8 cents sharp (37.2). Over the plain strings B is within 20% of the fitted curve, up to 22% below it in the top octave. The stretch now dips by a fraction of a cent at the bottom keys and the bass break, where B does, as measured tunings do.
+- **Data details:** the report's plain strings F2 to G#2 have densities a little off steel's (7589 to 7887 kg/m³, from its fit): here they're steel, moving their tension by under 3%. The Nyström's wire at F3 is 1.58 mm, between 1.13 mm wires, as the figure draws it.
+- **Presets** are declared by the audio service with its settings (`piano-lab-audio schema` lists them, one per string scale, the concert grand's being the built-in values), and served at `GET /api/v0/settings/presets`. Choosing one sends its values as an ordinary change. The UI's **Strings** choice is on the main screen, for comparing by ear, and in Settings with each curve.
+- **Old settings:** a section of the schema lists the names it no longer uses, with why, so the settings file reports `string.bassInharmonicityA0` and `string.bassInharmonicityFall` as no longer used (not as unknown), and drops them on the next save.
+- **The analysis:** the sound tests compute tension, B and stretch from the presets as the schema lists them, independently of the engine's code, and check the rendered pitches and the measured B against them for every preset. Playing every key in turn now goes up by fifths: the analysis's 85 ms frames can't separate neighbouring bass keys' low partials, and with the new strings the A0 to A#0 step no longer showed as a new note.
 
 ## 4.4 The hammer strikes the string
 

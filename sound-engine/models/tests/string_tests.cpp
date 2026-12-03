@@ -25,6 +25,7 @@
 #include <numbers>
 #include <span>
 #include <string>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -416,7 +417,7 @@ TEST_CASE("the partials follow the stiff-string law, and are as loud as the hamm
     const auto keyboard = makeKeyboard();
     const auto& key = stringKey(keyboard, a4);
     const models::HammerConfig hammer;
-    const double b = models::inharmonicity(models::StringConfig{}, a4);
+    const double b = models::inharmonicity(models::StringConfig{}, a4, 440.0);
     const double position = models::strikePosition(hammer, a4);
     const double contact = models::contactTime(hammer, a4);
     const double fundamental = models::partialStrength(position, contact, 1, 440.0);
@@ -440,40 +441,138 @@ TEST_CASE("the partials follow the stiff-string law, and are as loud as the hamm
     }
 }
 
-TEST_CASE("the strings' stiffness follows the keyboard") {
-    const models::StringConfig config;
-    // Rigaud et al.'s treble line: about 3e-4 at middle C and 0.026 at C8.
-    CHECK_THAT(models::inharmonicity(config, 60), WithinRel(3.1e-4, 0.02));
-    CHECK_THAT(models::inharmonicity(config, ec::highestNote), WithinRel(0.026, 0.02));
-    // The bass strings make it rise again toward A0, from a least in the low tenor.
-    const double a0 = models::inharmonicity(config, ec::lowestNote);
-    CHECK_THAT(a0, WithinRel(1.4e-4 + std::exp((9.26e-2 * 21) - 13.64), 1e-9));
-    double least = a0;
-    int lowest = ec::lowestNote;
-    for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
-        if (models::inharmonicity(config, note) < least) {
-            least = models::inharmonicity(config, note);
-            lowest = note;
-        }
-    }
-    CHECK(lowest > 33); // above A1
-    CHECK(lowest < 48); // below C3
-    CHECK(least < a0 / 2.0);
+namespace {
 
-    // The scale multiplies the whole curve, down to harmonic strings at 0.
+/// A config whose every key has one plain string: `lengthMm` long, of `coreMm` steel wire.
+models::StringConfig plainString(double lengthMm, double coreMm) {
+    models::StringConfig config;
+    config.length = {{ec::lowestNote, lengthMm}};
+    config.coreDiameter = {{ec::lowestNote, coreMm}};
+    config.woundStrings = 0;
+    return config;
+}
+
+/// The index of MIDI `note`, a key on the keyboard (0 = A0).
+std::size_t index(int note) {
+    return static_cast<std::size_t>(note - ec::lowestNote);
+}
+
+/// Rigaud, David and Daudet's treble line of B, fitted over six pianos (JASA 133(5), 2013), which
+/// step 3.1 used before the strings had a design.
+double rigaudTreble(int note) {
+    return std::exp((9.26e-2 * note) - 13.64);
+}
+
+} // namespace
+
+TEST_CASE("a string's tension is what tunes it to its pitch") {
+    // Chaigne, Chabassier and Duruflé's C#5 of a Steinway D (Vienna Talk 2015): 32.55 cm of
+    // 0.92 mm wire at 687 N.
+    const double cSharp5 = ec::equalTemperament(73, 440.0);
+    CHECK_THAT(models::tension(plainString(325.5, 0.92), 73, cSharp5), WithinRel(687.0, 0.02));
+
+    // T = 4 mu (L f0)^2: a quarter the length, or half the pitch, needs a sixteenth or a quarter of
+    // the tension; the stiffness makes f0 a little below the pitch.
+    const models::StringConfig string = plainString(400.0, 1.0);
+    const double mu = models::steelDensity * std::numbers::pi * 1e-3 * 1e-3 / 4.0;
+    CHECK_THAT(models::linearDensity(string, 60), WithinRel(mu, 1e-12));
+    const double b = models::inharmonicity(string, 60, 262.0);
+    CHECK_THAT(models::tension(string, 60, 262.0),
+               WithinRel(4.0 * mu * 0.4 * 0.4 * 262.0 * 262.0 / (1.0 + b), 1e-12));
+
+    // A wound string: copper, close-wound, adds rho pi^2 w (d + w) / 4 a metre, and only on the
+    // keys that are wound.
+    models::StringConfig wound = plainString(1500.0, 1.2);
+    wound.woundStrings = 2;
+    wound.windingDiameter = {{ec::lowestNote, 1.5}};
+    const double core = models::steelDensity * std::numbers::pi * 1.2e-3 * 1.2e-3 / 4.0;
+    const double winding = models::copperDensity * std::numbers::pi * std::numbers::pi * 1.5e-3 *
+                           (1.2e-3 + 1.5e-3) / 4.0;
+    CHECK_THAT(models::linearDensity(wound, ec::lowestNote + 1), WithinRel(core + winding, 1e-12));
+    CHECK_THAT(models::linearDensity(wound, ec::lowestNote + 2), WithinRel(core, 1e-12));
+}
+
+TEST_CASE("the built-in strings are the Steinway D's, at its published tensions") {
+    const models::StringConfig config;
+    // Chabassier and Duruflé's six measured strings, at their pitches and tensions (INRIA RT-0425,
+    // appendix A). Their wound strings come out at their tension too, as a core and its winding.
+    const std::array<std::tuple<int, double, double>, 6> measured{{
+        {27, 38.98, 1773.0},
+        {36, 65.56, 915.0},
+        {53, 175.01, 766.0},
+        {73, 555.6, 695.0},
+        {91, 1571.35, 689.0},
+        {96, 2098.32, 670.0},
+    }};
+    for (const auto& [note, pitch, newtons] : measured) {
+        INFO("note " << note);
+        CHECK_THAT(models::tension(config, note, pitch), WithinRel(newtons, 0.01));
+    }
+
+    // Every string within the range real scales use, summing to about 20 tonnes as strung: one
+    // string a key at the bottom, two on the rest of the wound ones, three above.
+    const auto pitches = models::stretchTuning(ec::TuningConfig{}, config);
+    double total = 0.0;
+    for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
+        const double newtons = models::tension(config, note, pitches.at(index(note)));
+        INFO("note " << note);
+        CHECK(newtons > 500.0);
+        CHECK(newtons < 1800.0);
+        const std::size_t key = index(note);
+        const double strings = key < 8 ? 1.0 : key < config.woundStrings ? 2.0 : 3.0;
+        total += strings * newtons;
+    }
+    const double tonnes = total / 9.81 / 1000.0;
+    CHECK(tonnes > 18.0);
+    CHECK(tonnes < 23.0);
+}
+
+TEST_CASE("the strings' stiffness comes from their design") {
+    // B = pi^3 E d^4 / (64 T L^2) on the core (Fletcher 1964).
+    const models::StringConfig string = plainString(400.0, 1.0);
+    const double pitch = 262.0;
+    const double expected = std::pow(std::numbers::pi, 3) * 202e9 * std::pow(1e-3, 4) /
+                            (64.0 * models::tension(string, 60, pitch) * 0.4 * 0.4);
+    CHECK_THAT(models::inharmonicity(string, 60, pitch), WithinRel(expected, 1e-12));
+    // The winding adds weight, not stiffness: the same core, wound, needs more tension, so its B
+    // is lower.
+    models::StringConfig wound = string;
+    wound.woundStrings = ec::keyCount;
+    wound.windingDiameter = {{ec::lowestNote, 0.5}};
+    CHECK(models::inharmonicity(wound, 60, pitch) < 0.5 * expected);
+
+    // The built-in strings: within about 20% of step 3.1's fitted curve over the plain strings (up
+    // to 22% below it in the top octave), and a jump up where the bass bridge ends (F2, MIDI 41)
+    // and the strings get longer.
+    const models::StringConfig config;
+    const auto pitches = models::stretchTuning(ec::TuningConfig{}, config);
+    const auto b = [&](int note) {
+        return models::inharmonicity(config, note, pitches.at(index(note)));
+    };
+    for (int note = 41; note <= ec::highestNote; ++note) {
+        INFO("note " << note);
+        CHECK(b(note) / rigaudTreble(note) > 0.75);
+        CHECK(b(note) / rigaudTreble(note) < 1.2);
+    }
+    CHECK(b(41) > b(40));
+    CHECK(b(ec::highestNote) > 0.015);
+
+    // The scale multiplies every key's, down to harmonic strings at 0.
     models::StringConfig stiffer = config;
     stiffer.inharmonicity = 2.0;
-    CHECK_THAT(models::inharmonicity(stiffer, 60),
-               WithinRel(2.0 * models::inharmonicity(config, 60), 1e-12));
+    CHECK_THAT(models::inharmonicity(stiffer, 60, 262.0),
+               WithinRel(2.0 * models::inharmonicity(config, 60, 262.0), 1e-12));
     models::StringConfig flexible = config;
     flexible.inharmonicity = 0.0;
-    CHECK(models::inharmonicity(flexible, ec::lowestNote) == 0.0);
-    // The bass settings move only the bass.
-    models::StringConfig clangy = config;
-    clangy.bassInharmonicityA0 *= 4.0;
-    CHECK(models::inharmonicity(clangy, ec::lowestNote) > 3.5 * a0);
-    CHECK_THAT(models::inharmonicity(clangy, ec::highestNote),
-               WithinRel(models::inharmonicity(config, ec::highestNote), 1e-3));
+    CHECK(models::inharmonicity(flexible, ec::lowestNote, 27.5) == 0.0);
+}
+
+TEST_CASE("an absurdly stiff string is held at the largest B, with a positive tension") {
+    // A short thick bar tuned low: its stiffness alone would sound above its pitch.
+    const models::StringConfig bar = plainString(10.0, 10.0);
+    CHECK(models::inharmonicity(bar, ec::lowestNote, 27.5) == models::maxStringInharmonicity);
+    CHECK(models::tension(bar, ec::lowestNote, 27.5) > 0.0);
+    CHECK(std::isfinite(models::tension(bar, ec::lowestNote, 27.5)));
 }
 
 TEST_CASE("the first partial is the key's pitch") {
@@ -503,7 +602,7 @@ double extraLoss(const models::StringConfig& config, int note, double frequency,
     const double b3 = std::log(1000.0) / (config.partialLossT60 * tenKilohertz * tenKilohertz);
     const double omega = 2.0 * std::numbers::pi * frequency;
     const double partial =
-        omega * models::partialRatio(number, models::inharmonicity(config, note));
+        omega * models::partialRatio(number, models::inharmonicity(config, note, frequency));
     return b3 * ((partial * partial) - (omega * omega));
 }
 
