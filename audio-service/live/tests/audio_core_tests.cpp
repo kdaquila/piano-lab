@@ -400,12 +400,12 @@ TEST_CASE("a new keyboard's settings reach the ringing piano at the next block")
     REQUIRE(links->keyboards.tryPush(models::makePianoKeyboard(validated.config)));
 
     const auto& a4 = std::get<models::StringKey>(state.keyboard.keys.at(69 - ec::lowestNote));
-    const double before = a4.state.envelope;
+    const double before = a4.state.loudness;
     static_cast<void>(play(state, *links, 1));
     CHECK(a4.coeffs.modes[0].sinStep ==
           static_cast<float>(std::sin(2.0 * std::numbers::pi * 442.0 / sampleRate)));
     CHECK(state.keyboard.maxBlock == 64);
-    CHECK(a4.state.envelope > before * 0.9); // still ringing
+    CHECK(a4.state.loudness > before * 0.9); // still ringing
     CHECK_FALSE(links->keyboards.tryPop().has_value());
     // Sent back to be freed on the main thread, not freed by audio.
     CHECK(links->spentKeyboards.tryPop().has_value());

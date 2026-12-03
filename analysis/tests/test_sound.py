@@ -2,6 +2,7 @@
 use. How the engine works inside (exact timing, allocation, determinism, clicks, settings) is
 tested in C++, next to it."""
 
+import functools
 import itertools
 import math
 from pathlib import Path
@@ -12,7 +13,15 @@ import pytest
 from pianolab_analysis.measure import Partial, level, partial_ratio
 
 from .piano import Note, Pedal, available, play
-from .strings import A4, Strings, equal_temperament, presets, stretch_cents, toml_values
+from .strings import (
+    A4,
+    Strings,
+    equal_temperament,
+    presets,
+    stretch_cents,
+    strike,
+    toml_values,
+)
 
 pytestmark = pytest.mark.skipif(
     not available(), reason="plays piano-lab: run through `npm run test:analysis`"
@@ -130,14 +139,6 @@ def test_a_full_strike_is_loud_but_doesnt_clip(tmp_path: Path) -> None:
     assert note.peak_db > -20.0
 
 
-def test_loudness_follows_velocity(tmp_path: Path) -> None:
-    """Amplitude is proportional to velocity: a quarter of the velocity is 12 dB quieter."""
-    loud = play([Note(A4, start=0.0, beats=1.0, loudness=1.0)], tmp_path / "loud")
-    soft = play([Note(A4, start=0.0, beats=1.0, loudness=0.25)], tmp_path / "soft")
-    difference = loud.report.notes[0].peak_db - soft.report.notes[0].peak_db
-    assert difference == pytest.approx(20 * math.log10(4), abs=0.3)
-
-
 def test_the_damper_stops_a_note_in_its_release_time(tmp_path: Path) -> None:
     """With no extra loss for the high partials, so the note's level falls at the string's pace."""
     played = play(
@@ -148,10 +149,11 @@ def test_the_damper_stops_a_note_in_its_release_time(tmp_path: Path) -> None:
     assert held.t60 == pytest.approx(decay_t60(A4), rel=0.05)
     assert released.start == pytest.approx(1.0, abs=0.06)
     assert released.t60 == pytest.approx(0.4, rel=0.05)
-    # The render runs until the piano is silent: below -100 dB, 0.4 s for every 60 dB down.
-    assert played.audio.duration == pytest.approx(
-        1.0 + 0.4 * (released.start_db + 100) / 60, abs=0.05
-    )
+    # The render runs until the piano is silent: the partials' sizes, summed, below -100 dB, 0.4 s
+    # for every 60 dB down. The sum is the most they can add up to, so it's above the note's
+    # measured level: here by about 10 dB, with A4's many partials.
+    silent_at = 1.0 + 0.4 * (released.start_db + 100) / 60
+    assert silent_at - 0.05 < played.audio.duration < silent_at + 0.4 * 15 / 60
     curve = level(played.audio)
     assert float(np.min(curve.db[curve.times > 1.0])) < -90.0
 
@@ -214,34 +216,21 @@ def test_notes_start_when_they_are_played(tmp_path: Path) -> None:
 
 # --- Partials ------------------------------------------------------------------------------------
 
-#: The hammers for the partial tests, set out in full so the tests say what they expect: struck
-#: at 1/8 of the string at A0 and 1/16 at C8, with contacts of 4 ms and 0.7 ms. The partials all
-#: decay at the string's pace, so their levels stay as the hammer started them.
-HAMMER = (
-    "[hammer]\nstrikePosition = [[21, 0.125], [108, 0.0625]]\n"
-    "mass = [[21, 11], [108, 3.5]]\nstiffness = [[21, 6800], [108, 70000]]\n"
-    "[string]\n" + NO_PARTIAL_LOSS
-)
+#: The built-in hammers, with every partial decaying at the string's pace, so their levels stay as
+#: the hammer left them.
+HAMMER = "[string]\n" + NO_PARTIAL_LOSS
 
 
-def along_keyboard(low: float, high: float, midi: int) -> float:
-    """`low` at A0 and `high` at C8, spread evenly between on a log scale."""
-    return float(low * (high / low) ** ((midi - 21) / 87))
+@functools.cache
+def _struck(midi: int, velocity: float) -> dict[int, float]:
+    return strike(BUILT_IN, midi, tuned(midi), velocity)
 
 
-def partial_db(midi: int, number: int) -> float:
-    """How loud `HAMMER` starts partial `number` of `midi`, in dB against its fundamental: the
-    strike position's sin(n pi b) times the contact's 1 / (1 + (2 f t)^2), at the partial's real
-    frequency."""
-    position = along_keyboard(0.125, 0.0625, midi)
-    mass = along_keyboard(11.0, 3.5, midi) / 1000.0
-    contact = math.pi * math.sqrt(mass / along_keyboard(6800.0, 70000.0, midi))
-
-    def strength(n: int) -> float:
-        hz = partial_hz(midi, n)
-        return abs(math.sin(n * math.pi * position)) / (1.0 + (2.0 * hz * contact) ** 2)
-
-    return 20.0 * math.log10(strength(number) / strength(1))
+def partial_db(midi: int, number: int, velocity: float = 1.0) -> float:
+    """How loud the built-in hammer, at `velocity`, leaves partial `number` of `midi`, in dB
+    against its fundamental, worked out independently of the engine (`strings.strike`)."""
+    sizes = _struck(midi, velocity)
+    return 20.0 * math.log10(sizes[number] / sizes[1])
 
 
 @pytest.mark.parametrize("midi", [21, 33, A4, 96, 108])
@@ -309,7 +298,9 @@ def test_odd_strings_play_safely(tmp_path: Path) -> None:
     """Strings no piano has, within the settings' ranges: thick short bars, at the largest B a
     design gives (1), or long thin threads. Each plays in tune, in equal temperament without the
     stretch and stretch-tuned with it (no octave more than a semitone wide), doesn't clip, and
-    keeps its partials below the Nyquist frequency."""
+    keeps its partials below the Nyquist frequency. Each note is the pitched one that starts
+    within a tenth of a second of its key: on the threads' 10 m A0, the strike's wave takes
+    16 ms to reach the bridge, and the analysis can see its arrival as an onset of its own."""
     designs: dict[str, dict[str, object]] = {
         "bars": {
             "string.length": [[21, 10]],
@@ -330,7 +321,12 @@ def test_odd_strings_play_safely(tmp_path: Path) -> None:
             notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate(keys)]
             played = play(notes, tmp_path / f"{name}-{stretched}", toml_values(tuning | design))
             assert float(np.max(np.abs(played.audio.samples))) < 1.0, name
-            for midi, note in zip(keys, played.report.notes, strict=True):
+            for i, midi in enumerate(keys):
+                (note,) = [
+                    n
+                    for n in played.report.notes
+                    if n.pitches and 2.0 * i <= n.onset < 2.0 * i + 0.1
+                ]
                 cents = stretch[midi] if stretched else 0.0
                 pitch = equal_temperament(midi) * 2.0 ** (cents / 1200.0)
                 assert note.pitches[0].hz == pytest.approx(pitch, rel=1e-4), (name, midi)
@@ -370,9 +366,9 @@ def pitch_name(midi: int) -> str:
 
 
 @pytest.mark.parametrize("midi", [33, A4, 96])
-def test_the_partials_are_as_loud_as_the_hammer_makes_them(midi: int, tmp_path: Path) -> None:
-    """A1, A4 and C7: each partial within 1 dB of the model's level, down to 40 dB below the
-    fundamental."""
+def test_the_partials_are_as_loud_as_the_strike_leaves_them(midi: int, tmp_path: Path) -> None:
+    """A1, A4 and C7: each partial within 1 dB of the level an independent model of the hammer's
+    strike leaves it at, down to 40 dB below the fundamental."""
     played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
     (note,) = played.report.notes
     fundamental = next(p for p in note.partials if partial_number(midi, p.hz) == 1)
@@ -478,35 +474,22 @@ def test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up(
     assert released.t60 == pytest.approx(0.4, rel=0.05)
 
 
-# --- The attack (step 4.1): today's strike, before milestone 4's hammer ------------------------
+# --- The attack (step 4.4): the hammer's strike ---------------------------------------------------
 
 
 @pytest.mark.parametrize("midi", [33, 60, 96])
-def test_todays_strike_is_no_brighter_when_harder(midi: int, tmp_path: Path) -> None:
-    """Velocity only scales the level so far: a soft note is a quieter copy of a loud one. The
-    hammer of step 4.2 changes this; until then, the measurement must see no difference."""
+def test_a_faster_hammer_is_louder_and_brighter(midi: int, tmp_path: Path) -> None:
+    """A1, middle C and C7 at full velocity and at a quarter of it: the slower hammer squashes its
+    felt less, so it stays on the string longer and the felt is softer where it pushes. The note
+    is quieter and darker: its overtones' share of the brightness (above the 1 of a pure
+    fundamental) is at least half again as much loud as soft."""
     loud = play([Note(midi, start=0.0, beats=1.0, loudness=1.0)], tmp_path / "loud")
     soft = play([Note(midi, start=0.0, beats=1.0, loudness=0.25)], tmp_path / "soft")
+    assert loud.report.notes[0].peak_db - soft.report.notes[0].peak_db > 6.0
     loud_values = [value for _, value in loud.report.notes[0].attack.brightness]
     soft_values = [value for _, value in soft.report.notes[0].attack.brightness]
-    assert len(loud_values) == len(soft_values) > 0
-    for hard, gentle in zip(loud_values, soft_values, strict=True):
-        assert hard == pytest.approx(gentle, rel=0.01)
+    assert len(loud_values) > 0
+    assert len(soft_values) > 0
+    assert loud_values[0] - 1.0 > 1.5 * (soft_values[0] - 1.0)
     # High partials die faster than the fundamental (step 2.2), so the tone darkens as it rings.
     assert loud_values[-1] <= loud_values[0]
-
-
-def test_the_rise_follows_the_attack_time(tmp_path: Path) -> None:
-    """The level glides to the struck one with `string.attackT60`: an exponential approach, whose
-    10% to 90% rise is ln 9 of its time constant, T60 / ln 1000. Held without decaying, so the
-    level's peak is the struck one."""
-    attack_t60 = 0.2
-    steady = "decayT60 = [[21, 120]]\n" + NO_PARTIAL_LOSS
-    played = play(
-        # After a moment's silence, against which the rise is measured.
-        [Note(60, start=0.5, beats=1.0)],
-        tmp_path,
-        f"[string]\nattackT60 = {attack_t60}\n" + steady,
-    )
-    expected = attack_t60 / math.log(1000) * math.log(9)
-    assert played.report.notes[0].attack.rise == pytest.approx(expected, rel=0.05)

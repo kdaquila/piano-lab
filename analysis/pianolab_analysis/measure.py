@@ -279,22 +279,39 @@ def _fit_b(fundamental: float, hz: Samples, numbers: NDArray[np.int64]) -> float
 def _measure_b(fundamental: float, others: Samples, fit: float) -> tuple[float, bool]:
     """The inharmonicity coefficient of the note whose first partial is at `fundamental`: the B
     that puts the most of `others` within `fit` (a fraction) of the stiff-string law, refined by
-    fitting B to those. With it, whether it was measured: with fewer than two overtones, it's
-    only the least B that puts the one there is on the law, or 0 with none."""
+    fitting B to those, numbered from the lowest up (see `_track_b`). With it, whether it was
+    measured: with fewer than two overtones, it's only the least B that puts the one there is on
+    the law, or 0 with none."""
     counts = [len(_overtones(fundamental, others, fit, b)[0]) for b in _TRIED_B]
     b = float(_TRIED_B[int(np.argmax(counts))])  # the first, so the least B, on a tie
-    which, numbers = _overtones(fundamental, others, fit, b)
+    which, _ = _overtones(fundamental, others, fit, b)
     if len(which) < 2:
         return b, False
-    for _ in range(3):
-        refined = _fit_b(fundamental, others[which], numbers)
-        if refined is None:
-            break
-        refit, renumbered = _overtones(fundamental, others, fit, refined)
-        if len(refit) < 2:
-            break  # keep the last B that two or more overtones agreed on
-        b, which, numbers = refined, refit, renumbered
-    return b, True
+    return _track_b(fundamental, others[which], fit, b), True
+
+
+def _track_b(fundamental: float, overtones: Samples, fit: float, b: float) -> float:
+    """B refitted to `overtones` (on the law within `fit` for the first guess `b`), numbering them
+    from the lowest up, each by the B fitted to those below it. High up, a
+    smaller B with every partial numbered one higher can put them all within `fit` too (A0's 53rd
+    partial and its 54th at three-quarters of the B are 0.2% apart), so numbering them all by a
+    first guess can settle on the wrong B. Low down, where the law can't be mistaken, they fix it
+    first."""
+    numbered: list[tuple[float, int]] = []
+    for hz in np.sort(overtones):
+        which, numbers = _overtones(fundamental, np.array([hz]), fit, b)
+        if len(which) == 0 or any(n == numbers[0] for _, n in numbered):
+            continue
+        numbered.append((float(hz), int(numbers[0])))
+        if len(numbered) >= 2:
+            refined = _fit_b(
+                fundamental,
+                np.array([h for h, _ in numbered]),
+                np.array([n for _, n in numbered], dtype=np.int64),
+            )
+            if refined is not None:
+                b = refined
+    return b
 
 
 def pitches(

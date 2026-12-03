@@ -242,8 +242,7 @@ TEST_CASE("the schema for the settings layer has the sections and the settings")
                       .devices = false,
                       .notSettable = "sampleRate",
                       .notSettableReason = "the device decides it",
-                      .retired = {"oldBlock"},
-                      .retiredReason = "blocks are sized another way"}},
+                      .retired = {{.name = "oldBlock", .reason = "blocks are sized another way"}}}},
         .settings = {{.name = "render.maxBlock",
                       .kind = "number",
                       .min = 1.0,
@@ -263,7 +262,7 @@ TEST_CASE("the schema for the settings layer has the sections and the settings")
     CHECK(pipe::schemaText(schema) ==
           R"({"sections":[{"name":"render","about":"How the engine renders","devices":false,)"
           R"("notSettable":"sampleRate","notSettableReason":"the device decides it",)"
-          R"("retired":["oldBlock"],"retiredReason":"blocks are sized another way"}],)"
+          R"("retired":[{"name":"oldBlock","reason":"blocks are sized another way"}]}],)"
           R"("settings":[{"name":"render.maxBlock","kind":"number","min":1,"max":8192,)"
           R"("unit":"samples","description":"Longest block","defaultValue":512,"integer":true,)"
           R"("restartsDevices":false,"startupOnly":false}],"presets":[{"name":"short",)"

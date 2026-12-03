@@ -418,17 +418,18 @@ export function parseSettings(
                 oldValues.set(name, { line: entry.line, node: entry.value });
                 continue;
             }
+            const retired = section.retired.find((old) => old.name === key);
             if (key === section.notSettable) {
                 report(
                     entry.line,
                     sectionName,
                     `${name} can't be set here: ${section.notSettableReason}; ignored`,
                 );
-            } else if (section.retired.includes(key)) {
+            } else if (retired !== undefined) {
                 report(
                     entry.line,
                     sectionName,
-                    `${name} is no longer used: ${section.retiredReason}; ignored`,
+                    `${name} is no longer used: ${retired.reason}; ignored`,
                 );
             } else {
                 report(entry.line, sectionName, `unknown setting '${name}'; ignored`);

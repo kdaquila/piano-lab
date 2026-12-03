@@ -148,3 +148,66 @@ def toml_values(values: Mapping[str, object]) -> str:
     return "".join(
         f"[{s}]\n" + "".join(line + "\n" for line in lines) for s, lines in sections.items()
     )
+
+
+@cache
+def _built_in() -> dict[str, object]:
+    """Every setting's built-in value, by full name."""
+    schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
+    return {setting["name"]: setting["defaultValue"] for setting in schema["settings"]}
+
+
+def hammer_speed(velocity: float) -> float:
+    """The hammer's speed for a key struck at `velocity` (0-1), in m/s: a straight line from
+    0.1 m/s to 6 m/s, as Boutillon measured pianissimo to fortissimo (JASA 83(2), 1988)."""
+    return 0.1 + 5.9 * min(max(velocity, 0.0), 1.0)
+
+
+def strike(
+    strings: Strings, midi: int, pitch: float, velocity: float, rate: float = 48_000.0
+) -> dict[int, float]:
+    """How loud each partial of `midi`'s string, tuned to `pitch`, rings once the built-in hammer
+    has struck it at `velocity` and left: by number, as the bridge hears it (its size times its
+    number, the string's slope at the end), for the partials below `rate`'s Nyquist frequency.
+
+    The string is at rest; each mode is a mass mu L / 2 on a spring at its own frequency, pushed by
+    the felt's force K x^p as its shape sin(n pi b) at the strike point allows. Worked a microsecond
+    at a time (a leapfrog: half a push, each mode's exact free swing, half a push), far finer than
+    the engine's steps, and without decay, which the partial tests turn off."""
+    hammer = _built_in()
+
+    def at(name: str) -> float:
+        curve = hammer[f"hammer.{name}"]
+        assert isinstance(curve, list)
+        return curve_at(curve, midi)
+
+    mass, stiffness, exponent = at("mass") / 1000, at("feltStiffness"), at("feltExponent")
+    position = at("strikePosition")
+    b = strings.b(midi, pitch)
+    numbers = np.arange(1, 65)
+    omega = 2 * math.pi * pitch * numbers * np.sqrt((1 + b * numbers**2) / (1 + b))
+    keep = omega < math.pi * rate
+    numbers, omega = numbers[keep], omega[keep]
+    shape = np.sin(numbers * math.pi * position)
+    modal_mass = strings.mu(midi) * strings._curve("length", midi) / 1000 / 2
+    step = 1e-6
+    turn_cos, turn_sin = np.cos(omega * step), np.sin(omega * step)
+    where = np.zeros(len(numbers))
+    speed = np.zeros(len(numbers))
+    hammer_at, hammer_speed_now, force = 0.0, hammer_speed(velocity), 0.0
+    for _ in range(round(0.05 / step)):
+        speed += shape * force / modal_mass * step / 2
+        hammer_speed_now -= force / mass * step / 2
+        where, speed = (
+            where * turn_cos + speed / omega * turn_sin,
+            -where * omega * turn_sin + speed * turn_cos,
+        )
+        hammer_at += hammer_speed_now * step
+        squash = hammer_at - float(shape @ where)
+        force = stiffness * squash**exponent if squash > 0 else 0.0
+        speed += shape * force / modal_mass * step / 2
+        hammer_speed_now -= force / mass * step / 2
+        if squash <= 0 and hammer_speed_now <= 0:
+            break
+    size = np.hypot(where, speed / omega)
+    return {int(n): float(n * s) for n, s in zip(numbers, size, strict=True)}

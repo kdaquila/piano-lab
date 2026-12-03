@@ -278,13 +278,17 @@ std::vector<SectionInfo> describeSections() {
     const Settings defaults;
     detail::forEachSection(defaults, [&](const detail::Section& section, const auto& /*part*/,
                                          const auto& /*fields*/) {
+        std::vector<RetiredSetting> retired;
+        retired.reserve(section.retired.size());
+        for (const auto& old : section.retired) {
+            retired.push_back({.name = std::string(old.name), .reason = std::string(old.reason)});
+        }
         infos.push_back({.name = std::string(section.name),
                          .about = std::string(section.about),
                          .devices = section.devices,
                          .notSettable = std::string(section.notSettable),
                          .notSettableReason = std::string(section.notSettableReason),
-                         .retired = {section.retired.begin(), section.retired.end()},
-                         .retiredReason = std::string(section.retiredReason)});
+                         .retired = std::move(retired)});
     });
     return infos;
 }

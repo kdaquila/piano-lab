@@ -1,6 +1,7 @@
 {
     "relative": {
-        "one string": 0.415,
-        "88 strings": 0.404
+        "one string": 0.445,
+        "88 strings": 0.406,
+        "88 strikes": 1.643
     }
 }

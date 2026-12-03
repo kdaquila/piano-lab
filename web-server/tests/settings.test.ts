@@ -156,14 +156,22 @@ sampleRate = 44100
         const loaded = parse(`[string]
 bassInharmonicityA0 = 2e-4
 bassInharmonicityFall = 3
+attackT60 = 0.005
+[hammer]
+stiffness = [[21, 6800]]
 `);
         expect(messages(loaded)).toEqual([
             "settings.toml:2: string.bassInharmonicityA0 is no longer used: the strings' stiffness now comes from their design (length, coreDiameter, woundStrings, windingDiameter, youngsModulus); ignored",
             "settings.toml:3: string.bassInharmonicityFall is no longer used: the strings' stiffness now comes from their design (length, coreDiameter, woundStrings, windingDiameter, youngsModulus); ignored",
+            "settings.toml:4: string.attackT60 is no longer used: the hammer's strike now shapes each note's attack; ignored",
+            'settings.toml:6: hammer.stiffness is no longer used: the felt now pushes back as K x^p (feltStiffness and feltExponent); ignored',
         ]);
         expect(loaded.values).toEqual(builtIn);
         // Written back without them.
-        expect(settingsText(loaded.values, schema)).not.toContain('bassInharmonicity');
+        const written = settingsText(loaded.values, schema);
+        expect(written).not.toContain('bassInharmonicity');
+        expect(written).not.toContain('attackT60');
+        expect(written).not.toMatch(/^stiffness/m);
     });
 
     it('reports an unknown section once, however it is written', () => {
@@ -237,10 +245,10 @@ inputs = [
 
     it('keeps the built-in value for one out of range, naming the line and setting', () => {
         const loaded = parse(
-            '[string]\nattackT60 = -0.1\n[audio]\nsampleRate = 1\nbufferSize = 100000000000000000000\n',
+            '[string]\nreleaseT60 = -0.1\n[audio]\nsampleRate = 1\nbufferSize = 100000000000000000000\n',
         );
         expect(messages(loaded)).toEqual([
-            'settings.toml:2: string.attackT60: -0.1 s is outside 0.0005-1 s; using the built-in value 0.005 s',
+            'settings.toml:2: string.releaseT60: -0.1 s is outside 0.01-30 s; using the built-in value 0.25 s',
             'settings.toml:4: audio.sampleRate: 1 Hz is outside 8000-384000 Hz; using the built-in value 48000 Hz',
             'settings.toml:5: audio.bufferSize: 1e+20 samples is outside 0-8192 samples; using the built-in value 0 samples',
         ]);
@@ -290,8 +298,8 @@ describe('curves in the file', () => {
             ['[[20, 3]]', 'point 1 is at key 20, off the keyboard (21-108)'],
             ['[[60, 3], [40, 3]]', "point 2 is at key 40, not after point 1's key 60"],
             ['[[60, 3], [60, 4]]', "point 2 is at key 60, not after point 1's key 60"],
-            ['[[60, 0.5]]', "point 1's value 0.5 g is outside 1-50 g"],
-            ['[[60, nan]]', "point 1's value nan g is outside 1-50 g"],
+            ['[[60, 0.25]]', "point 1's value 0.25 g is outside 0.5-50 g"],
+            ['[[60, nan]]', "point 1's value nan g is outside 0.5-50 g"],
             [
                 `[${Array.from({ length: 89 }, (_, i) => `[${String(21 + i)}, 3]`).join(', ')}]`,
                 'more than 88 points',
@@ -299,7 +307,9 @@ describe('curves in the file', () => {
         ];
         for (const [given, problem] of cases) {
             const loaded = parse(`[hammer]\nmass = ${given}\n`);
-            const builtInText = problem.startsWith('expected') ? '' : ' [[21, 11], [108, 3.5]]';
+            const builtInText = problem.startsWith('expected')
+                ? ''
+                : ' [[36, 4.9], [60, 2.97], [96, 2.2]]';
             expect(messages(loaded), given).toEqual([
                 `settings.toml:2: hammer.mass: ${problem}; using the built-in value${builtInText}`,
             ]);
@@ -309,12 +319,12 @@ describe('curves in the file', () => {
 
     it('reads the low and high settings a curve replaces as its ends, saying so', () => {
         const loaded = parse(
-            '[hammer]\nmassLow = 12\nmassHigh = 4\nstiffnessHigh = 80000\n[string]\ndecayT60Low = 20\n',
+            '[hammer]\nmassLow = 12\nmassHigh = 4\nstrikePositionHigh = 0.05\n[string]\ndecayT60Low = 20\n',
         );
         expect(messages(loaded)).toEqual([
             'settings.toml:2: hammer.massLow is now part of the curve hammer.mass: read as its value at A0',
             'settings.toml:3: hammer.massHigh is now part of the curve hammer.mass: read as its value at C8',
-            'settings.toml:4: hammer.stiffnessHigh is now part of the curve hammer.stiffness: read as its value at C8',
+            'settings.toml:4: hammer.strikePositionHigh is now part of the curve hammer.strikePosition: read as its value at C8',
             'settings.toml:6: string.decayT60Low is now part of the curve string.decayT60: read as its value at A0',
         ]);
         expect(loaded.values.get('hammer.mass')).toEqual([
@@ -322,9 +332,9 @@ describe('curves in the file', () => {
             [108, 4],
         ]);
         // The end not given keeps the built-in curve's.
-        expect(loaded.values.get('hammer.stiffness')).toEqual([
-            [21, 6800],
-            [108, 80000],
+        expect(loaded.values.get('hammer.strikePosition')).toEqual([
+            [21, 0.125],
+            [108, 0.05],
         ]);
         expect(loaded.values.get('string.decayT60')).toEqual([
             [21, 20],
@@ -339,11 +349,11 @@ describe('curves in the file', () => {
 
     it('lets a curve in the file win over the settings it replaces, and checks them', () => {
         const loaded = parse(
-            '[hammer]\nmassLow = 12\nmass = [[30, 5]]\nstiffnessLow = 1\nstrikePositionLow = "x"\n',
+            '[hammer]\nmassLow = 12\nmass = [[30, 5]]\nstrikePositionHigh = 0.9\nstrikePositionLow = "x"\n',
         );
         expect(messages(loaded)).toEqual([
             'settings.toml:2: hammer.massLow is now part of the curve hammer.mass, which this file sets; ignored',
-            'settings.toml:4: hammer.stiffnessLow: 1 N/m is outside 100-1e+07 N/m; ignored',
+            'settings.toml:4: hammer.strikePositionHigh: 0.9 is outside 0.02-0.5; ignored',
             'settings.toml:5: hammer.strikePositionLow: expected a number, found text; ignored',
         ]);
         expect(loaded.values.get('hammer.mass')).toEqual([[30, 5]]);
@@ -351,11 +361,10 @@ describe('curves in the file', () => {
         // A curve the file sets but that isn't valid wins too: it's the built-in one, as it says.
         const refused = parse('[hammer]\nmass = [[21, 0]]\nmassLow = 12\n');
         expect(messages(refused)).toEqual([
-            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 1-50 g; using the built-in value [[21, 11], [108, 3.5]]",
+            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 0.5-50 g; using the built-in value [[36, 4.9], [60, 2.97], [96, 2.2]]",
             'settings.toml:3: hammer.massLow is now part of the curve hammer.mass, which this file sets; ignored',
         ]);
         expect(refused.values.get('hammer.mass')).toEqual(builtIn.get('hammer.mass'));
-        expect(loaded.values.get('hammer.stiffness')).toEqual(builtIn.get('hammer.stiffness'));
         expect(loaded.values.get('hammer.strikePosition')).toEqual(
             builtIn.get('hammer.strikePosition'),
         );
@@ -372,9 +381,9 @@ describe('curves in the file', () => {
             schema,
         );
         expect(written).toContain(
-            '# Mass of each hammer: heavier stays on the string longer, darker (1-50 g; [key, value] points, keys 21-108)\nmass = [[40, 9], [80, 4.25]]\n',
+            '# Mass of each hammer: heavier stays on the string longer, darker (0.5-50 g; [key, value] points, keys 21-108)\nmass = [[40, 9], [80, 4.25]]\n',
         );
-        expect(written).toContain('\n# stiffness = [[21, 6800], [108, 70000]]\n');
+        expect(written).toContain('\n# feltExponent = [[36, 2.3], [60, 2.5], [96, 3]]\n');
     });
 });
 
@@ -740,7 +749,7 @@ describe('withChanges to curves', () => {
             ]),
         ).toEqual(["hammer.mass: point 2 is at key 50, not after point 1's key 60"]);
         expect(refused([[60, 80]])).toEqual([
-            "hammer.mass: point 1's value 80 g is outside 1-50 g",
+            "hammer.mass: point 1's value 80 g is outside 0.5-50 g",
         ]);
         const lists = withChanges(builtIn, { 'midi.inputs': [[21, 3]] }, schema);
         expect('errors' in lists && lists.errors).toEqual([

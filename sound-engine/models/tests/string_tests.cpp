@@ -7,6 +7,7 @@
 
 #include "harness.hpp"
 
+#include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/diagnostics.hpp>
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/note_event.hpp>
@@ -158,12 +159,6 @@ TEST_CASE("rendering is deterministic") {
     CHECK(render() == render());
 }
 
-TEST_CASE("the T60 coefficient closes 60 dB in the given time") {
-    const double coeff = models::t60Coeff(0.25, sampleRate);
-    const double remaining = std::pow(1.0 - coeff, 0.25 * sampleRate);
-    CHECK_THAT(remaining, WithinAbs(1e-3, 1e-9));
-}
-
 // --- Configuration
 // --------------------------------------------------------------------------------
 
@@ -175,7 +170,7 @@ TEST_CASE("piano validation fixes every part and names the setting") {
     models::PianoConfig config;
     config.render.sampleRate = 0.0;
     config.tuning.a4Hz = 1000.0;
-    config.string.attackT60 = -0.1;
+    config.string.releaseT60 = -0.1;
 
     const auto result = models::validate(config);
 
@@ -183,10 +178,10 @@ TEST_CASE("piano validation fixes every part and names the setting") {
     CHECK(result.errors[0].message.starts_with("render.sampleRate: 0 Hz is outside"));
     CHECK(result.errors[1].message.starts_with("tuning.a4Hz: 1000 Hz is outside"));
     CHECK(result.errors[2].message ==
-          "string.attackT60: -0.1 s is outside 0.0005-1 s; using the default 0.005 s");
+          "string.releaseT60: -0.1 s is outside 0.01-30 s; using the default 0.25 s");
     CHECK(result.config->render.sampleRate == ec::RenderConfig{}.sampleRate);
     CHECK(result.config->tuning.a4Hz == ec::TuningConfig{}.a4Hz);
-    CHECK(result.config->string.attackT60 == models::StringConfig{}.attackT60);
+    CHECK(result.config->string.releaseT60 == models::StringConfig{}.releaseT60);
 }
 
 TEST_CASE("a fixed configuration still makes a working keyboard") {
@@ -293,10 +288,14 @@ TEST_CASE("a gain change is heard from the next strike") {
     const auto ringing = ec::renderOffline(keyboard, {}, seconds(0.1));
     CHECK_THAT(peak(ringing), WithinRel(heldLevel(models::StringConfig{}, 0.1), 0.02));
 
+    // Struck again, the string moves as it would have (gain only scales what's heard), and is
+    // heard at the new gain: twice as loud as the same re-strike under the old one.
+    auto kept = makeSineKeyboard();
+    static_cast<void>(ec::renderOffline(kept, first, seconds(0.2)));
     const std::array again{ec::noteOn(0, a4, 1.0F)};
     const auto struck = ec::renderOffline(keyboard, again, seconds(0.2));
-    CHECK_THAT(peak(std::span(struck).last(seconds(0.05))),
-               WithinRel(heldLevel(louder.string, 0.15), 0.02));
+    const auto struckAsBefore = ec::renderOffline(kept, again, seconds(0.2));
+    CHECK_THAT(peak(struck), WithinRel(2.0 * peak(struckAsBefore), 1e-4));
 }
 
 // --- Decay and dampers
@@ -366,7 +365,7 @@ TEST_CASE("a held key that has died away falls silent and stops") {
     const auto& key = stringKey(keyboard, ec::highestNote);
     CHECK_FALSE(key.state.released);
     CHECK(models::isSilent(key));
-    CHECK(key.state.level == 0.0);
+    CHECK(key.state.loudness == 0.0);
 }
 
 TEST_CASE("every key can have a damper, from the settings") {
@@ -413,14 +412,17 @@ TEST_CASE("a string has its partials up to the detail, all below the Nyquist fre
     CHECK(stringKey(keyboard, ec::highestNote).coeffs.renderedModes == 4);
 }
 
-TEST_CASE("the partials follow the stiff-string law, and are as loud as the hammer starts them") {
+TEST_CASE(
+    "the partials follow the stiff-string law; the hammer pushes them by their shape, and the "
+    "bridge hears them by their slope") {
     const auto keyboard = makeKeyboard();
     const auto& key = stringKey(keyboard, a4);
     const models::HammerConfig hammer;
-    const double b = models::inharmonicity(models::StringConfig{}, a4, 440.0);
+    const models::StringConfig config;
+    const double b = models::inharmonicity(config, a4, 440.0);
     const double position = models::strikePosition(hammer, a4);
-    const double contact = models::contactTime(hammer, a4);
-    const double fundamental = models::partialStrength(position, contact, 1, 440.0);
+    const double modalMass =
+        models::linearDensity(config, a4) * ec::curveAt(config.length, a4) / 1000.0 / 2.0;
     // A4 has the partials below 24 kHz: 38 of them, where a harmonic string has 54.
     REQUIRE(key.coeffs.modeCount == 38);
     for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
@@ -433,11 +435,14 @@ TEST_CASE("the partials follow the stiff-string law, and are as loud as the hamm
                    WithinAbs(std::remainder(2.0 * std::numbers::pi * hz / sampleRate,
                                             2.0 * std::numbers::pi),
                              1e-6));
-        // In the same proportion to the fundamental as the hammer starts them, at its real
-        // frequency.
-        const double expected = models::partialStrength(position, contact, number, hz);
+        // Heard in proportion to its number: its slope at the bridge, the far end.
         CHECK_THAT(mode.weight / key.coeffs.modes[0].weight,
-                   WithinAbs(expected / fundamental, 1e-6));
+                   WithinRel(number % 2 == 1 ? number : -number, 1e-6));
+        // Pushed by its shape at the strike point, as a mode of mass mu L / 2 at its frequency.
+        const double shape = std::sin(number * std::numbers::pi * position);
+        const auto& strike = key.coeffs.strikeModes.at(n);
+        CHECK_THAT(strike.shape, WithinAbs(shape, 1e-12));
+        CHECK_THAT(strike.push, WithinAbs(shape / (modalMass * 2.0 * std::numbers::pi * hz), 1e-9));
     }
 }
 
@@ -621,15 +626,12 @@ TEST_CASE("harmonic strings (inharmonicity 0) change nothing but the partials' f
         const auto& b = stringKey(stiff, note).coeffs;
         INFO("note " << note);
         // Every partial at a whole multiple of the pitch, as many as fit below the Nyquist
-        // frequency, as loud as the hammer starts a partial there, and decaying at that
-        // frequency's pace: a harmonic string, as in milestone 2.
+        // frequency, heard by its slope, and decaying at that frequency's pace: a harmonic
+        // string, as in milestone 2.
         const double pitch = ec::equalTemperament(note, 440.0);
         REQUIRE(a.modeCount == models::partialCount(models::maxModes, pitch, 0.0, sampleRate));
-        const models::HammerConfig hammer;
-        const double position = models::strikePosition(hammer, note);
-        const double contact = models::contactTime(hammer, note);
-        const double first = models::partialStrength(position, contact, 1, pitch);
         const models::StringConfig config = harmonic.string;
+        const double own = std::log(1000.0) / models::decayT60(config, note);
         for (std::size_t n = 0; n < a.modeCount; ++n) {
             const int number = static_cast<int>(n) + 1;
             INFO("partial " << number);
@@ -638,19 +640,55 @@ TEST_CASE("harmonic strings (inharmonicity 0) change nothing but the partials' f
                 step, WithinAbs(std::remainder(2.0 * std::numbers::pi * pitch * number / sampleRate,
                                                2.0 * std::numbers::pi),
                                 1e-6));
-            const double strength =
-                models::partialStrength(position, contact, number, pitch * number);
-            CHECK_THAT(a.modes.at(n).weight / a.modes[0].weight, WithinAbs(strength / first, 1e-6));
+            CHECK_THAT(a.modes.at(n).weight / a.modes[0].weight,
+                       WithinRel(number % 2 == 1 ? number : -number, 1e-6));
             CHECK_THAT(
                 a.modes.at(n).heldDecay,
-                WithinRel(std::exp(-extraLoss(config, note, pitch, number) / sampleRate), 1e-6));
+                WithinRel(std::exp(-(own + extraLoss(config, note, pitch, number)) / sampleRate),
+                          1e-6));
         }
-        // The string's level, its pace and the fundamental are the same either way.
-        CHECK(a.heldRate == b.heldRate);
-        CHECK(a.releasedRate == b.releasedRate);
+        // The fundamental and its pace are the same either way.
         CHECK(a.modes[0].cosStep == b.modes[0].cosStep);
         CHECK(a.modes[0].heldDecay == b.modes[0].heldDecay);
+        CHECK(a.modes[0].releasedDecay == b.modes[0].releasedDecay);
     }
+}
+
+TEST_CASE("new settings while the hammer touches keep every mode turning at its own rate") {
+    // A2 struck, then 1 ms in, while the hammer still touches, a harder felt (more substeps) and
+    // fewer modes. The modes the new settings drop keep ringing until the next strike; their
+    // turn over a substep is rescaled to the new substep, so per second they turn as before.
+    const std::array events{ec::noteOn(0, 45, 1.0F)};
+    auto keyboard = makeKeyboard();
+    auto out = ec::renderOffline(keyboard, events, seconds(0.001));
+    const models::StringKey was = stringKey(keyboard, 45);
+    REQUIRE(was.state.hammer.flying);
+    models::PianoConfig changed = models::testing::testConfig();
+    changed.hammer.feltStiffness = ec::Curve{{ec::lowestNote, 1e12}};
+    changed.string.detail = 8;
+    ec::adoptSettings(keyboard, models::testing::makeTestKeyboard(changed));
+    const models::StringKey& now = stringKey(keyboard, 45);
+    REQUIRE(now.coeffs.hammer.step != was.coeffs.hammer.step);
+    REQUIRE(now.coeffs.modeCount < was.coeffs.modeCount);
+    const auto perSecond = [](const models::StringKey& key, std::size_t n) {
+        const auto& mode = key.coeffs.strikeModes.at(n);
+        return std::atan2(mode.sinStep, mode.cosStep) / key.coeffs.hammer.step;
+    };
+    for (std::size_t n = now.coeffs.modeCount; n < was.coeffs.modeCount; ++n) {
+        INFO("mode " << n);
+        CHECK_THAT(perSecond(now, n), WithinRel(perSecond(was, n), 1e-9));
+    }
+
+    // The felt changes at once, and the sound carries on without a jump.
+    const auto after = ec::renderOffline(keyboard, {}, seconds(0.02));
+    const std::size_t at = out.size();
+    out.insert(out.end(), after.begin(), after.end());
+    double before = 0.0;
+    for (std::size_t i = 1; i < at; ++i) {
+        before = std::max(before, static_cast<double>(std::abs(out[i] - out[i - 1])));
+    }
+    CHECK(std::abs(out[at] - out[at - 1]) <= before);
+    CHECK(keyboard.diagnostics.total == 0);
 }
 
 TEST_CASE("a ringing key bends to new stiffness without a click") {
@@ -678,8 +716,11 @@ TEST_CASE("a ringing key bends to new stiffness without a click") {
 
 TEST_CASE("a struck string peaks at its gain, whatever its detail") {
     // Harmonic strings, whose waveform repeats: a stiff string's partials drift out of step, so
-    // its peak wanders (see the next test).
-    for (const int note : {ec::lowestNote, a4, ec::highestNote}) {
+    // its peak wanders (see the next test). The gain is the true peak, the strike included.
+    // Ringing, a string peaks at its gain; at the top, the push the bridge feels while the
+    // hammer touches is the peak (C8 keeps a few percent of the hammer's energy, and has too
+    // few modes to smooth that push), and the ringing is below it: quieter, but not lost.
+    for (const int note : {ec::lowestNote, a4}) {
         for (const std::size_t detail : {std::size_t{1}, std::size_t{8}, models::maxModes}) {
             models::PianoConfig config = models::testing::testConfig();
             config.string.detail = detail;
@@ -695,13 +736,31 @@ TEST_CASE("a struck string peaks at its gain, whatever its detail") {
                        WithinRel(config.string.gain, 0.03));
         }
     }
+    for (const std::size_t detail : {std::size_t{1}, std::size_t{8}, models::maxModes}) {
+        models::PianoConfig config = models::testing::testConfig();
+        config.string.detail = detail;
+        config.string.inharmonicity = 0.0;
+        config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
+        config.string.partialLossT60 = 1000.0;
+        auto keyboard = models::testing::makeTestKeyboard(config);
+        const std::array events{ec::noteOn(0, ec::highestNote, 1.0F)};
+        const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
+        INFO("detail " << detail);
+        CHECK_THAT(peak(out), WithinRel(config.string.gain, 0.03));
+        const double ringing = peak(std::span(out).last(seconds(0.1)));
+        CHECK(ringing < config.string.gain);
+        CHECK(ringing > config.string.gain / 8.0);
+    }
 }
 
-TEST_CASE("a stiff string's peak wanders near its gain, about as loud as a harmonic one") {
+TEST_CASE("a stiff string's peak wanders near its gain, and it's no quieter than a harmonic one") {
     // Stiffness moves the partials, and changes their levels only where their real frequency
-    // matters (the hammer's low-pass, the partials past the Nyquist frequency), so a stiff string
-    // is about as loud (its RMS) as a harmonic one. Its waveform changes shape as its partials
-    // drift out of step, so its peak wanders: never more than a few tenths above the gain.
+    // matters (the felt's force has less to give a partial pushed higher, and some go past the
+    // Nyquist frequency). Its waveform changes shape as its partials drift out of step, so its
+    // peak wanders: never more than a few tenths above the gain. In the middle a stiff string is
+    // about as loud (its RMS, within about 1 dB) as a harmonic one. In the bass, the bridge feels
+    // a harmonic string as sharp pulses, every partial in step, which stiffness smears out: at
+    // the same peak the stiff string carries more, so it's louder (A0 about 4 dB).
     const auto render = [](int note, double inharmonicity) {
         models::PianoConfig config = models::testing::testConfig();
         config.string.inharmonicity = inharmonicity;
@@ -725,7 +784,13 @@ TEST_CASE("a stiff string's peak wanders near its gain, about as loud as a harmo
         const auto settled = [](const std::vector<float>& out) {
             return std::span(out).last(seconds(0.5));
         };
-        CHECK_THAT(rms(settled(stiff)), WithinRel(rms(settled(harmonic)), 0.05));
+        const double louder = rms(settled(stiff)) / rms(settled(harmonic));
+        if (note == a4) {
+            CHECK_THAT(louder, WithinRel(1.0, 0.13));
+        } else {
+            CHECK(louder > 1.0);
+            CHECK(louder < 2.0);
+        }
         CHECK(peak(settled(stiff)) < 1.4 * models::StringConfig{}.gain);
     }
 }
@@ -733,7 +798,6 @@ TEST_CASE("a stiff string's peak wanders near its gain, about as loud as a harmo
 TEST_CASE("a detail of 1 is a pure sine at the fundamental") {
     auto keyboard = makeSineKeyboard();
     REQUIRE(stringKey(keyboard, a4).coeffs.modeCount == 1);
-    CHECK(stringKey(keyboard, a4).coeffs.modes[0].weight == 1.0);
     const std::array events{ec::noteOn(0, a4, 1.0F)};
     const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
     CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))), WithinAbs(440.0, 0.01));
@@ -744,8 +808,7 @@ TEST_CASE("hammer and detail changes are heard from the next strike") {
     models::PianoConfig rich = models::testing::testConfig();
     rich.string.detail = 16;
     models::PianoConfig changed = sineConfig();
-    changed.hammer.stiffness =
-        ec::Curve{{ec::lowestNote, 4.0 * 6'800.0}, {ec::highestNote, 70'000.0}};
+    changed.hammer.feltStiffness = ec::Curve{{36, 1.6e9}, {60, 1.8e10}, {96, 4e12}};
     const std::array events{ec::noteOn(0, 45, 1.0F)};
 
     auto kept = models::testing::makeTestKeyboard(rich);
@@ -766,9 +829,9 @@ TEST_CASE("hammer and detail changes are heard from the next strike") {
     CHECK(adopting.diagnostics.total == 0);
 }
 
-TEST_CASE("a partial that starts sounding at a strike starts from zero") {
+TEST_CASE("a partial that starts sounding at a strike starts from rest") {
     // Struck with one partial, the others don't sound; given every partial and struck again,
-    // they start at the beginning of their waveform rather than wherever they were left.
+    // they start from rest rather than wherever they were left, for the hammer to push.
     auto keyboard = makeSineKeyboard();
     const std::array events{ec::noteOn(0, 45, 1.0F)};
     static_cast<void>(ec::renderOffline(keyboard, events, seconds(0.1)));
@@ -779,7 +842,7 @@ TEST_CASE("a partial that starts sounding at a strike starts from zero") {
     REQUIRE(key.state.soundingModes == models::maxModes);
     for (std::size_t n = models::modeLanes; n < models::maxModes; ++n) {
         CHECK(key.state.modes.at(n).sin == 0.0F);
-        CHECK(key.state.modes.at(n).cos == 1.0F);
+        CHECK(key.state.modes.at(n).cos == 0.0F);
     }
     CHECK(key.state.modes[0].sin != 0.0F); // the fundamental rings on
 }
@@ -803,12 +866,15 @@ TEST_CASE("each partial decays faster than the string by b3 times its frequency 
     const auto keyboard = makeKeyboard();
     const auto& key = stringKey(keyboard, a4);
     const models::StringConfig config;
-    CHECK(key.coeffs.modes[0].heldDecay == 1.0F); // the fundamental keeps the string's pace
+    const double own = std::log(1000.0) / models::decayT60(config, a4);
+    // The fundamental keeps the string's own pace.
+    CHECK_THAT(key.coeffs.modes[0].heldDecay, WithinRel(std::exp(-own / sampleRate), 1e-7));
     for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
         const int number = static_cast<int>(n) + 1;
         INFO("partial " << number);
-        CHECK_THAT(key.coeffs.modes.at(n).heldDecay,
-                   WithinRel(std::exp(-extraLoss(config, a4, 440.0, number) / sampleRate), 1e-6));
+        CHECK_THAT(
+            key.coeffs.modes.at(n).heldDecay,
+            WithinRel(std::exp(-(own + extraLoss(config, a4, 440.0, number)) / sampleRate), 1e-6));
     }
     // Faster the higher it is.
     CHECK(key.coeffs.modes[30].heldDecay < key.coeffs.modes[10].heldDecay);
@@ -823,10 +889,9 @@ TEST_CASE("released, a damped partial dies at the damper's pace or its own, whic
     for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
         const int number = static_cast<int>(n) + 1;
         const double own = string + extraLoss(config, a4, 440.0, number);
-        const double extra = std::max(own, damper) - std::max(string, damper);
         INFO("partial " << number);
         CHECK_THAT(key.coeffs.modes.at(n).releasedDecay,
-                   WithinRel(std::exp(-extra / sampleRate), 1e-6));
+                   WithinRel(std::exp(-std::max(own, damper) / sampleRate), 1e-6));
     }
     // Undamped (C8): releasing changes nothing.
     const auto& top = stringKey(keyboard, ec::highestNote);
@@ -835,53 +900,46 @@ TEST_CASE("released, a damped partial dies at the damper's pace or its own, whic
 }
 
 TEST_CASE("a held partial's size follows its decay") {
-    auto keyboard = makeKeyboard();
-    const std::array events{ec::noteOn(0, 45, 1.0F)}; // A2
-    static_cast<void>(ec::renderOffline(keyboard, events, seconds(1.0)));
-    const auto& key = stringKey(keyboard, 45);
+    const auto sizesAt = [](double s) {
+        auto keyboard = makeKeyboard();
+        const std::array events{ec::noteOn(0, 45, 1.0F)}; // A2
+        static_cast<void>(ec::renderOffline(keyboard, events, seconds(s)));
+        return stringKey(keyboard, 45).state.modes;
+    };
+    const auto early = sizesAt(0.5);
+    const auto late = sizesAt(1.0);
     const models::StringConfig config;
     // A2's stretched pitch.
     const double a2 = models::stretchTuning(ec::TuningConfig{}, config).at(45 - ec::lowestNote);
-    // Full size once grown, after the strike's first boundaries; decaying from there.
-    const auto grown = static_cast<double>(models::regrowthChunks * models::chunkSize);
-    const double decaying = (static_cast<double>(seconds(1.0)) - grown) / sampleRate;
-    for (const int number : {2, 10, 30}) {
+    const double own = std::log(1000.0) / models::decayT60(config, 45);
+    for (const int number : {1, 2, 10, 30}) {
         INFO("partial " << number);
-        const double expected = std::exp(-extraLoss(config, 45, a2, number) * decaying);
-        CHECK_THAT(key.state.modes.at(static_cast<std::size_t>(number - 1)).radius,
-                   WithinRel(expected, 1e-3));
+        const auto n = static_cast<std::size_t>(number - 1);
+        const double expected = std::exp(-(own + extraLoss(config, 45, a2, number)) * 0.5);
+        CHECK_THAT(late.at(n).radius / early.at(n).radius, WithinRel(expected, 1e-3));
     }
 }
 
-TEST_CASE("a re-strike grows the faded partials back smoothly") {
-    // Two seconds of the built-in loss leave A2's partials part faded: about 0.6 of full size at
-    // the 10th, 0.01 at the 30th. Jumping them back to full size at the re-strike would click.
-    const std::size_t again = seconds(2.0) + 123; // mid-chunk
-    const std::array events{ec::noteOn(0, 45, 1.0F), ec::noteOn(again, 45, 1.0F)};
-    const auto sizes = [&events](std::size_t samples) {
+TEST_CASE("a re-strike meets the string as it's moving") {
+    // A2 struck, then struck again 0.3 s later. The felt's force depends on where the string is
+    // and how fast it moves, so the re-strike isn't the strike of a string at rest added to the
+    // ringing one.
+    const std::size_t again = seconds(0.3) + 123; // mid-chunk
+    const auto render = [](const std::vector<ec::TimedEvent>& events) {
         auto keyboard = makeKeyboard();
-        static_cast<void>(ec::renderOffline(keyboard, events, samples));
-        const auto& modes = stringKey(keyboard, 45).state.modes;
-        std::array<float, models::maxModes> result{};
-        for (std::size_t n = 0; n < result.size(); ++n) {
-            result.at(n) = std::hypot(modes.at(n).cos, modes.at(n).sin);
-        }
+        auto out = ec::renderOffline(keyboard, events, seconds(0.4));
         CHECK(keyboard.diagnostics.total == 0);
-        return result;
+        return out;
     };
-    const auto before = sizes(again);
-    const auto just = sizes(again + 10);
-    // Past the regrowth (at most `regrowthChunks` boundaries, 256 samples).
-    const auto after = sizes(again + 300);
-    for (const std::size_t n : {std::size_t{9}, std::size_t{29}}) {
-        INFO("partial " << n + 1);
-        REQUIRE(before.at(n) < 0.7F);
-        // Ten samples in, it has hardly grown: a twentieth of the way, on a log scale.
-        CHECK(just.at(n) < before.at(n) * std::pow(1.0F / before.at(n), 0.06F));
-        CHECK(just.at(n) > before.at(n));
-        // And then it's back near full size.
-        CHECK(after.at(n) > 0.9F);
+    const auto both = render({ec::noteOn(0, 45, 1.0F), ec::noteOn(again, 45, 1.0F)});
+    const auto first = render({ec::noteOn(0, 45, 1.0F)});
+    const auto second = render({ec::noteOn(again, 45, 1.0F)});
+    double difference = 0.0;
+    for (std::size_t i = again; i < both.size(); ++i) {
+        difference =
+            std::max(difference, static_cast<double>(std::abs(both[i] - (first[i] + second[i]))));
     }
+    CHECK(difference > 0.01 * models::StringConfig{}.gain);
 }
 
 TEST_CASE("a partial faded beyond hearing stops") {
@@ -927,7 +985,8 @@ TEST_CASE("the pedal going down lifts the damper off a string still dying under 
         static_cast<void>(ec::renderOffline(keyboard, events, seconds(at)));
         // Rendered past the pedal (which comes at the first sample after 0.3 s), it's caught.
         CHECK(stringKey(keyboard, a4).state.released == (at <= 0.3));
-        return stringKey(keyboard, a4).state.level;
+        // The fundamental's size: it decays at the string's own pace.
+        return static_cast<double>(stringKey(keyboard, a4).state.modes[0].radius);
     };
     const double caught = levelAt(0.3);
     const double later = levelAt(0.8);

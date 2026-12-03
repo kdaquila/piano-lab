@@ -71,7 +71,7 @@ template <typename W, typename R> Timing fastest(W work, R reference) {
 /// time through the whole second, as the keyboard renders one key at a time: each step depends on
 /// the last, so the compiler can't spread points across vector lanes, which would make the
 /// reference's speed depend on the CPU's vector width while the strings' doesn't.
-double timeReference(std::size_t modes) {
+double timeReference(std::size_t modes, std::size_t samples = renderSamples) {
     const double step = 2.0 * std::numbers::pi * 440.0 / sampleRate;
     const double cosStep = std::cos(step);
     const double sinStep = std::sin(step);
@@ -80,7 +80,7 @@ double timeReference(std::size_t modes) {
     for (std::size_t m = 0; m < modes; ++m) {
         double cos = 1.0;
         double sin = 0.0;
-        for (std::size_t sample = 0; sample < renderSamples; ++sample) {
+        for (std::size_t sample = 0; sample < samples; ++sample) {
             sum += sin;
             const double turned = (cos * cosStep) - (sin * sinStep);
             sin = (sin * cosStep) + (cos * sinStep);
@@ -92,9 +92,11 @@ double timeReference(std::size_t modes) {
     return took;
 }
 
-/// Renders one second of the keys from `lowest` to `highest` (MIDI notes) struck at full velocity
-/// and held, from a fresh `keyboard`. Returns the time the rendering took, in seconds.
-double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest) {
+/// Renders `samples` (one second by default) of the keys from `lowest` to `highest` (MIDI notes)
+/// struck at full velocity and held, from a fresh `keyboard`. Returns the time the rendering
+/// took, in seconds.
+double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest,
+                   std::size_t samples = renderSamples) {
     models::PianoKeyboard keyboard = fresh;
     std::vector<ec::TimedEvent> strikes;
     for (int note = lowest; note <= highest; ++note) {
@@ -102,7 +104,7 @@ double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest) 
     }
     std::vector<float> block(blockSize);
     const auto start = std::chrono::steady_clock::now();
-    for (std::size_t done = 0; done < renderSamples; done += blockSize) {
+    for (std::size_t done = 0; done < samples; done += blockSize) {
         const auto events = done == 0 ? std::span<const ec::TimedEvent>(strikes)
                                       : std::span<const ec::TimedEvent>{};
         ec::render(keyboard, block, events);
@@ -122,10 +124,14 @@ std::size_t modesOf(const models::PianoKeyboard& keyboard, int lowest, int highe
     return modes;
 }
 
-/// Prints one case as a JSON object member.
-void printCase(std::string_view name, const Timing& timing, std::size_t modes, bool last) {
+/// Prints one case as a JSON object member. A case that rendered `samples` rather than a second
+/// gives its time scaled to one second of sound, its share of the CPU while it plays.
+void printCase(std::string_view name, const Timing& timing, std::size_t modes, bool last,
+               std::size_t samples = renderSamples) {
+    const double perSecond =
+        timing.seconds * static_cast<double>(renderSamples) / static_cast<double>(samples);
     std::println(R"(    "{}": {{ "seconds": {:.9f}, "relative": {:.4f}, "modes": {} }}{})", name,
-                 timing.seconds, timing.seconds / timing.reference, modes, last ? "" : ",");
+                 perSecond, timing.seconds / timing.reference, modes, last ? "" : ",");
 }
 
 /// Runs every case and prints the results. Returns the exit code.
@@ -150,13 +156,19 @@ int run() {
     const Timing allStrings =
         fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote); },
                 [&] { return timeReference(allModes); });
+    // The worst block: every hammer on its string at once. The fastest hammers leave within 3 ms,
+    // so the first 10 ms block holds every contact.
+    const Timing allStrikes =
+        fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote, blockSize); },
+                [&] { return timeReference(allModes, blockSize); });
 
     std::println("{{");
     std::println(R"(  "sampleRate": {}, "blockSize": {}, "seconds": 1, "runs": {},)", sampleRate,
                  blockSize, runs);
     std::println(R"(  "cases": {{)");
     printCase("one string", oneString, oneModes, false);
-    printCase("88 strings", allStrings, allModes, true);
+    printCase("88 strings", allStrings, allModes, false);
+    printCase("88 strikes", allStrikes, allModes, true, blockSize);
     std::println("  }}");
     std::println("}}");
     return 0;
