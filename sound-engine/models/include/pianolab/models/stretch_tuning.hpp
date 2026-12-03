@@ -29,7 +29,19 @@
 /// keys. This tunes as a tuner does instead: it sets the temperament octave A3-A4 first, A3 an
 /// octave from A4 and the keys between dividing it evenly, then tunes every other key by octaves
 /// out from those. So every key is tuned by the model's own octaves, C8 included.
+///
+/// A string's B follows its tension, so the pitch it's tuned to (see `string_key.hpp`): the
+/// tuning is repeated, each time for the strings at the pitches the last one gave, until the
+/// pitches settle. So doubling the stretch doesn't quite double every key's cents.
+///
+/// No octave is widened or narrowed by more than `maxOctaveStretch`: real pianos' stay within
+/// about 20 cents, and strings far stiffer than any piano's (which the settings allow) would
+/// otherwise tune the bass octaves apart by whole octaves.
 namespace pianolab::models {
+
+/// The most an octave is tuned wider (or narrower) than 2:1, in cents: a semitone, beyond which
+/// it no longer sounds like an octave at all.
+inline constexpr double maxOctaveStretch = 100.0;
 
 /// Where the octave type is halfway between its bass value and 2:1 (middle C), and how quickly
 /// it changes along the keyboard, in semitones: Rigaud et al.'s m0 and alpha.

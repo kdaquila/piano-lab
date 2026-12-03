@@ -22,6 +22,8 @@ STEEL_DENSITY = 7850.0
 COPPER_DENSITY = 8920.0
 #: The largest B a string's design gives, before the `inharmonicity` scale.
 MAX_STRING_B = 1.0
+#: The most an octave is tuned wider or narrower than 2:1, in cents.
+MAX_OCTAVE_STRETCH = 100.0
 
 A4 = 69
 KEYS = range(21, 109)
@@ -109,7 +111,8 @@ def _cents_for(b: Mapping[int, float]) -> dict[int, float]:
         rho = octave_type(lower)
         low, high = b[lower], b[lower + 12]
         fundamentals = math.sqrt((1 + low * 4 * rho * rho) / (1 + high * rho * rho))
-        return 1200.0 * math.log2(fundamentals * math.sqrt((1 + high) / (1 + low)))
+        cents = 1200.0 * math.log2(fundamentals * math.sqrt((1 + high) / (1 + low)))
+        return max(-MAX_OCTAVE_STRETCH, min(cents, MAX_OCTAVE_STRETCH))
 
     cents = {A4: 0.0, A4 - 12: -widening(A4 - 12)}
     for midi in range(A4 - 11, A4):

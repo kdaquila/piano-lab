@@ -12,6 +12,7 @@ import {
     type SettingValue,
     type SettingValues,
 } from '@piano-lab/web-api';
+import { withChanges } from './changes.ts';
 
 /** One section of the settings file, e.g. `[string]`. */
 export const SectionInfo = Type.Object({
@@ -87,12 +88,11 @@ export function parseSchema(text: string): SettingsSchema | { problem: string } 
             return { problem: `the settings schema's ${info.name} isn't in one of its sections` };
         }
     }
-    const names = new Set(json.settings.map((info) => info.name));
     for (const preset of json.presets) {
-        const unknown = Object.keys(preset.values).find((name) => !names.has(name));
-        if (unknown !== undefined) {
+        const problems = withChanges(builtInValues(json), preset.values, json);
+        if ('errors' in problems) {
             return {
-                problem: `the settings schema's preset ${preset.name} sets ${unknown}, which isn't one of its settings`,
+                problem: `the settings schema's preset ${preset.name} isn't valid: ${problems.errors.join('; ')}`,
             };
         }
     }

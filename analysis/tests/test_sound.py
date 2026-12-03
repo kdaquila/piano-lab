@@ -307,21 +307,34 @@ def test_each_string_scale_plays_in_tune(preset: str, tmp_path: Path) -> None:
 
 def test_odd_strings_play_safely(tmp_path: Path) -> None:
     """Strings no piano has, within the settings' ranges: thick short bars, at the largest B a
-    design gives (1), or long thin threads. Each plays in tune (in equal temperament without the
-    stretch), doesn't clip, and keeps its partials below the Nyquist frequency."""
-    designs = {
-        "bars": "length = [[21, 10]]\ncoreDiameter = [[21, 10]]\nwoundStrings = 88\n",
-        "threads": "length = [[21, 10000]]\ncoreDiameter = [[21, 0.1]]\nwoundStrings = 0\n",
+    design gives (1), or long thin threads. Each plays in tune, in equal temperament without the
+    stretch and stretch-tuned with it (no octave more than a semitone wide), doesn't clip, and
+    keeps its partials below the Nyquist frequency."""
+    designs: dict[str, dict[str, object]] = {
+        "bars": {
+            "string.length": [[21, 10]],
+            "string.coreDiameter": [[21, 10]],
+            "string.woundStrings": 88,
+        },
+        "threads": {
+            "string.length": [[21, 10000]],
+            "string.coreDiameter": [[21, 0.1]],
+            "string.woundStrings": 0,
+        },
     }
     keys = [21, A4, 108]
     for name, design in designs.items():
-        settings = "[tuning]\nstretch = 0\n[string]\n" + design
-        notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate(keys)]
-        played = play(notes, tmp_path / name, settings)
-        assert float(np.max(np.abs(played.audio.samples))) < 1.0, name
-        for midi, note in zip(keys, played.report.notes, strict=True):
-            assert note.pitches[0].hz == pytest.approx(equal_temperament(midi), rel=1e-4), name
-            assert all(p.hz < played.audio.rate / 2 for p in note.partials), name
+        stretch = stretch_cents(Strings({**presets()["concertGrand"], **design}))
+        for stretched in (False, True):
+            tuning = {} if stretched else {"tuning.stretch": 0}
+            notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate(keys)]
+            played = play(notes, tmp_path / f"{name}-{stretched}", toml_values(tuning | design))
+            assert float(np.max(np.abs(played.audio.samples))) < 1.0, name
+            for midi, note in zip(keys, played.report.notes, strict=True):
+                cents = stretch[midi] if stretched else 0.0
+                pitch = equal_temperament(midi) * 2.0 ** (cents / 1200.0)
+                assert note.pitches[0].hz == pytest.approx(pitch, rel=1e-4), (name, midi)
+                assert all(p.hz < played.audio.rate / 2 for p in note.partials), name
 
 
 def test_harmonic_strings_sound_as_before(tmp_path: Path) -> None:

@@ -186,3 +186,23 @@ TEST_CASE("the tuning settings are checked") {
     CHECK(result.errors[0].message.starts_with("tuning.stretch: 3 is outside 0-2"));
     CHECK(result.errors[1].message.starts_with("tuning.bassOctave: 0.5 is outside 1-8"));
 }
+
+TEST_CASE("strings far stiffer than a piano's widen no octave past a semitone") {
+    // Short thick bars, at the largest B a design gives, four times over.
+    models::StringConfig bars;
+    bars.length = {{ec::lowestNote, 10.0}};
+    bars.coreDiameter = {{ec::lowestNote, 10.0}};
+    bars.youngsModulus = {{ec::lowestNote, 1000.0}};
+    bars.inharmonicity = 4.0;
+    const auto pitches = models::stretchTuning(ec::TuningConfig{}, bars);
+    for (int note = ec::lowestNote; note + 12 <= ec::highestNote; ++note) {
+        INFO("note " << note);
+        const double octave =
+            1200.0 * std::log2(pitches.at(index(note + 12)) / pitches.at(index(note))) - 1200.0;
+        CHECK(std::abs(octave) <= models::maxOctaveStretch + 1e-9);
+    }
+    // So A0 stays audible and C8 below 24 kHz.
+    CHECK(pitches.at(index(ec::lowestNote)) > 20.0);
+    CHECK(pitches.at(index(ec::highestNote)) < 6000.0);
+    CHECK_THAT(pitches.at(index(a4)), WithinRel(440.0, 1e-12));
+}

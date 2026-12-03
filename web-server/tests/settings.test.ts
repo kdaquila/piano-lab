@@ -759,14 +759,17 @@ describe('parseSchema', () => {
         expect('problem' in parseSchema('{"sections":[]}')).toBe(true);
     });
 
-    it('refuses a preset that sets something that isn’t one of its settings', () => {
-        const broken: SettingsSchema = {
+    it('refuses a preset that sets something that isn’t one of its settings, or out of range', () => {
+        const preset = (values: SettingValues): SettingsSchema => ({
             ...schema,
-            presets: [{ name: 'odd', title: 'Odd', about: '', values: { 'string.gian': 1 } }],
-        };
-        expect(parseSchema(JSON.stringify(broken))).toEqual({
+            presets: [{ name: 'odd', title: 'Odd', about: '', values }],
+        });
+        expect(parseSchema(JSON.stringify(preset({ 'string.gian': 1 })))).toEqual({
+            problem: "the settings schema's preset odd isn't valid: unknown setting 'string.gian'",
+        });
+        expect(parseSchema(JSON.stringify(preset({ 'string.woundStrings': 200 })))).toEqual({
             problem:
-                "the settings schema's preset odd sets string.gian, which isn't one of its settings",
+                "the settings schema's preset odd isn't valid: string.woundStrings: 200 keys is outside 0-88 keys",
         });
     });
 });

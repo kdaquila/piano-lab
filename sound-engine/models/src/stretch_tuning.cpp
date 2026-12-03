@@ -42,7 +42,8 @@ tuneFor(const engine_core::TuningConfig& tuning,
         const double fundamentals =
             std::sqrt((1.0 + (low * 4.0 * rho * rho)) / (1.0 + (high * rho * rho)));
         const double pitches = std::sqrt((1.0 + high) / (1.0 + low));
-        return 1200.0 * std::log2(fundamentals * pitches);
+        return std::clamp(1200.0 * std::log2(fundamentals * pitches), -maxOctaveStretch,
+                          maxOctaveStretch);
     };
 
     // The temperament octave: A4 at the tuning pitch, A3 an octave below it, and the keys between
