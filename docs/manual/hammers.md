@@ -1,6 +1,6 @@
 # The hammers: how a key strikes its string
 
-Each key throws a felt-covered hammer at its string. piano-lab works out the strike as it happens: the hammer squashes its felt against the string, the felt pushes back, the string moves away, and a moment later the hammer bounces off. How hard you play sets how fast the hammer flies, from 0.1 m/s at the softest to 6 m/s at the loudest, as measured on a real grand.
+Each key throws a felt-covered hammer at its string. piano-lab works out the strike as it happens: the hammer squashes its felt against the string, the felt pushes back, the string moves away, and a moment later the hammer bounces off. How hard you play sets how fast the hammer flies, through the [touch](touch.md): with the built-in touch, from 0.25 m/s at the softest to 6 m/s at the loudest, as measured on real grands.
 
 ## Why loud notes sound brighter
 Piano felt is soft when lightly squashed and gets much harder the more it's squashed. A fast hammer squashes it further, so it pushes harder and leaves the string sooner, and a short, sharp push sets the high overtones ringing. A slow hammer stays on the string longer and mostly sounds the low ones. So playing louder doesn't only make a note louder: it makes it brighter, as on a real piano.

@@ -306,6 +306,23 @@ TEST_CASE("keys and level events report what the audio side published") {
     CHECK(live::liveEvents(state, *links, 0.3).empty());
 }
 
+TEST_CASE("a played event reports each note played, once") {
+    auto links = live::makeAudioLinks(1);
+    live::EventState state;
+    CHECK(live::liveEvents(state, *links, 0.0).empty());
+
+    REQUIRE(links->played.tryPush({.note = 60, .velocity = 0.5F}));
+    REQUIRE(links->played.tryPush({.note = 67, .velocity = 1.0F}));
+    const auto events = live::liveEvents(state, *links, 0.1);
+    REQUIRE(events.size() == 1);
+    const auto& played = std::get<pipe::NotesPlayed>(events[0]).notes;
+    REQUIRE(played.size() == 2);
+    CHECK(played[0].key == 60);
+    CHECK(played[0].velocity == 0.5);
+    CHECK(played[1].key == 67);
+    CHECK(live::liveEvents(state, *links, 0.2).empty());
+}
+
 TEST_CASE("a pedal event reports the sustain pedal as it changes") {
     auto links = live::makeAudioLinks(1);
     live::EventState state;

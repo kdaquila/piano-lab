@@ -219,6 +219,7 @@ On one connection, commands are carried out in the order they're sent. If the au
 | `settings` | `values` (every setting) | On connecting, and after any change, from any client |
 | `devices` | `devices` (as `GET /api/v0/devices` answers) | When MIDI inputs are plugged in or out. Not sent on connecting: read `GET /api/v0/devices` then |
 | `keys` | `keys` (MIDI note numbers held down, lowest first) | On connecting, and whenever they change, from any source: a MIDI keyboard or a client |
+| `played` | `notes` (each `{key, velocity}`: the MIDI note number, and the MIDI velocity over 127, 0–1; oldest first) | Whenever notes are played, from any source, a few dozen times a second at most; for showing which velocities a keyboard sends |
 | `pedal` | `down` (true or false): whether the sustain pedal is down | On connecting, and whenever it changes, from any source: a MIDI pedal or a client |
 | `level` | `peak` (the loudest sample since the last one, 0 to 1; more when clipping) | About 30 times a second while anything sounds, then one `0` |
 | `load` | `peak` and `average`: how much of the audio blocks' time the piano took to render over the last second, for the busiest block and over them all (1 is all of it; more means late blocks, heard as glitches) | Once a second while an audio output is open |

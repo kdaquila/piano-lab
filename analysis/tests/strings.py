@@ -158,9 +158,13 @@ def _built_in() -> dict[str, object]:
 
 
 def hammer_speed(velocity: float) -> float:
-    """The hammer's speed for a key struck at `velocity` (0-1), in m/s: a straight line from
-    0.1 m/s to 6 m/s, as Boutillon measured pianissimo to fortissimo (JASA 83(2), 1988)."""
-    return 0.1 + 5.9 * min(max(velocity, 0.0), 1.0)
+    """The hammer's speed for a key struck at `velocity` (0-1, a MIDI velocity over 127), in m/s,
+    through the built-in touch: from 0.25 m/s at MIDI velocity 1 (pianissimo, as Goebl, Bresin and
+    Galembo measured it, JASA 118(2), 2005) to 6 m/s at 127 (fortissimo, as Boutillon did, JASA
+    83(2), 1988), spaced by a constant ratio so each step of velocity adds the same number of
+    decibels."""
+    x = min(max((velocity * 127.0 - 1.0) / 126.0, 0.0), 1.0)
+    return float(0.25 * (6.0 / 0.25) ** x)
 
 
 def strike(

@@ -135,6 +135,9 @@ export class LiveHub {
                 this.#keys = event.params.keys;
                 this.broadcast({ type: 'keys', keys: event.params.keys });
                 return;
+            case 'played':
+                this.broadcast({ type: 'played', notes: event.params.notes });
+                return;
             case 'pedal':
                 this.#pedal = event.params.down;
                 this.broadcast({ type: 'pedal', down: event.params.down });

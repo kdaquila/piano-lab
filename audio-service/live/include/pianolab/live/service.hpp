@@ -80,7 +80,8 @@ struct EventState {
 inline constexpr double loadInterval = 1.0;
 
 /// The events for what the audio side published since the last call, `now` being the time in
-/// seconds on any steady clock: `keys` when the keys held down changed, `pedal` when the sustain
+/// seconds on any steady clock: `keys` when the keys held down changed, `played` with the notes
+/// played since, `pedal` when the sustain
 /// pedal did, `level` while anything
 /// sounds (plus one at 0 when it falls silent), and `load` every `loadInterval`. The first call
 /// starts the load's first interval.

@@ -114,6 +114,7 @@ describe('the link to piano-lab', () => {
         socket?.receive({ type: 'service', state: 'running' });
         socket?.receive({ type: 'settings', values: { 'string.gain': 0.5 } });
         socket?.receive({ type: 'keys', keys: [60, 64] });
+        socket?.receive({ type: 'played', notes: [{ key: 60, velocity: 0.5 }] });
         socket?.receive({ type: 'pedal', down: true });
         socket?.receive({ type: 'load', peak: 0.04, average: 0.02 });
         socket?.receive({ type: 'devices', devices: { audio: [], midi: ['Pads'] } });
@@ -133,6 +134,7 @@ describe('the link to piano-lab', () => {
         expect(state.service).toBe('running');
         expect(state.settings).toEqual({ 'string.gain': 0.5 });
         expect(state.heldKeys).toEqual({ 60: true, 64: true });
+        expect(state.played).toMatchObject([{ key: 60, velocity: 0.5 }]);
         expect(state.pedal).toBe(true);
         expect(state.load).toEqual({ peak: 0.04, average: 0.02 });
         expect(state.devices).toEqual({ audio: [], midi: ['Pads'] });

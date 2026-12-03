@@ -37,6 +37,7 @@ models::StringKey stringFor(int note, const models::PianoConfig& config, double 
     return models::makeStringKey(note, pitches.at(static_cast<std::size_t>(note - ec::lowestNote)),
                                  ec::validPart(valid.config, &models::PianoConfig::string),
                                  ec::validPart(valid.config, &models::PianoConfig::hammer),
+                                 ec::validPart(valid.config, &models::PianoConfig::touch),
                                  sampleRate);
 }
 
@@ -101,13 +102,66 @@ TEST_CASE("the built-in hammers are Chaigne and Askenfelt's C2, C4 and C7") {
     CHECK(models::hammerFor(config, ec::highestNote).stiffness == c7.stiffness);
 }
 
-TEST_CASE("the hammer's speed is a straight line over the velocities") {
-    CHECK(models::hammerSpeed(0.0F) == models::slowestHammer);
-    CHECK(models::hammerSpeed(1.0F) == models::fastestHammer);
-    CHECK_THAT(models::hammerSpeed(0.5F),
-               WithinRel((models::slowestHammer + models::fastestHammer) / 2.0, 1e-12));
-    CHECK(models::hammerSpeed(2.0F) == models::fastestHammer);
-    CHECK(models::hammerSpeed(-1.0F) == models::slowestHammer);
+/// MIDI velocity `midi` as the engine has it.
+float velocity(int midi) {
+    return static_cast<float>(midi) / 127.0F;
+}
+
+TEST_CASE("velocity 1 throws the slowest hammer and 127 the fastest") {
+    const models::TouchConfig touch{.slowestHammer = 0.3, .fastestHammer = 5.0, .weight = 0.4};
+    CHECK_THAT(models::hammerSpeed(touch, velocity(1)), WithinRel(0.3, 1e-6));
+    CHECK_THAT(models::hammerSpeed(touch, velocity(127)), WithinRel(5.0, 1e-6));
+    // Outside the range, held to it.
+    CHECK_THAT(models::hammerSpeed(touch, 0.0F), WithinRel(0.3, 1e-6));
+    CHECK_THAT(models::hammerSpeed(touch, 2.0F), WithinRel(5.0, 1e-6));
+    CHECK_THAT(models::hammerSpeed(touch, -1.0F), WithinRel(0.3, 1e-6));
+}
+
+TEST_CASE("the built-in touch is even in decibels") {
+    // Each step of velocity multiplies the speed by the same ratio, so it adds the same number of
+    // decibels: a note's peak is in proportion to its hammer's speed.
+    const models::TouchConfig touch;
+    const double step = std::pow(touch.fastestHammer / touch.slowestHammer, 1.0 / 126.0);
+    for (int midi = 1; midi < 127; ++midi) {
+        INFO("velocity " << midi);
+        CHECK_THAT(models::hammerSpeed(touch, velocity(midi + 1)) /
+                       models::hammerSpeed(touch, velocity(midi)),
+                   WithinRel(step, 1e-5));
+    }
+}
+
+TEST_CASE("the touch's weight moves the velocities between, not the ends") {
+    const models::TouchConfig even;
+    const models::TouchConfig heavy{.weight = 1.0};
+    const models::TouchConfig light{.weight = -1.0};
+    for (const int midi : {16, 64, 100}) {
+        INFO("velocity " << midi);
+        CHECK(models::hammerSpeed(heavy, velocity(midi)) <
+              models::hammerSpeed(even, velocity(midi)));
+        CHECK(models::hammerSpeed(light, velocity(midi)) >
+              models::hammerSpeed(even, velocity(midi)));
+    }
+    for (const int midi : {1, 127}) {
+        CHECK_THAT(models::hammerSpeed(heavy, velocity(midi)),
+                   WithinRel(models::hammerSpeed(light, velocity(midi)), 1e-6));
+    }
+    // Speeds only rise with velocity.
+    for (const auto& touch : {even, heavy, light}) {
+        for (int midi = 1; midi < 127; ++midi) {
+            CHECK(models::hammerSpeed(touch, velocity(midi + 1)) >
+                  models::hammerSpeed(touch, velocity(midi)));
+        }
+    }
+}
+
+TEST_CASE("the touch is checked") {
+    const auto fixed = models::validate(
+        models::TouchConfig{.slowestHammer = 0.0, .fastestHammer = 50.0, .weight = 3.0}, "touch.");
+    CHECK(fixed.errors.size() == 3);
+    CHECK(fixed.config->slowestHammer == models::TouchConfig{}.slowestHammer);
+    CHECK(fixed.config->fastestHammer == models::TouchConfig{}.fastestHammer);
+    CHECK(fixed.config->weight == 0.0);
+    CHECK(models::validate(models::TouchConfig{}).errors.empty());
 }
 
 TEST_CASE("a faster hammer leaves sooner, within the contacts measured on real pianos") {
@@ -138,28 +192,31 @@ TEST_CASE("a strike can't sound the partials with a node where it lands") {
 TEST_CASE("the strike gives the string no more energy than the hammer brought, at any rate") {
     // Updated a step at a time, a stiff contact would feed itself energy and blow up: the
     // substeps keep it stable, from the lowest sample rate to the highest, at the fastest hammer.
-    const models::PianoConfig config = models::testing::testConfig();
-    for (const double rate : {8'000.0, 44'100.0, 96'000.0, 384'000.0}) {
-        for (const int note : {ec::lowestNote, 36, 60, 84, 96, ec::highestNote}) {
-            const auto before = stringFor(note, config, rate);
-            if (before.coeffs.modeCount == 0) {
-                continue;
-            }
-            const auto after = struck(before, 1.0F);
-            const auto hammer = models::hammerFor(config.hammer, note);
-            const double mu = models::linearDensity(config.string, note);
-            const double length = ec::curveAt(config.string.length, note) / 1000.0;
-            const double brought =
-                0.5 * hammer.mass * models::fastestHammer * models::fastestHammer;
-            const double left =
-                0.5 * hammer.mass * after.state.hammer.speed * after.state.hammer.speed;
-            INFO("rate " << rate << ", note " << note);
-            CHECK(stringEnergy(after, mu, length, rate) + left <= brought * 1.01);
-            // And up to C7 it took a good part of it: the strike really happened. C8 is struck
-            // 3 mm from its end, where the string is so stiff the hammer bounces off almost as
-            // fast as it came, leaving it about a hundredth.
-            if (note <= 96) {
-                CHECK(stringEnergy(after, mu, length, rate) > brought * 0.05);
+    models::PianoConfig fastest = models::testing::testConfig();
+    fastest.touch.fastestHammer = 12.0;
+    for (const auto& config : {models::testing::testConfig(), fastest}) {
+        for (const double rate : {8'000.0, 44'100.0, 96'000.0, 384'000.0}) {
+            for (const int note : {ec::lowestNote, 36, 60, 84, 96, ec::highestNote}) {
+                const auto before = stringFor(note, config, rate);
+                if (before.coeffs.modeCount == 0) {
+                    continue;
+                }
+                const auto after = struck(before, 1.0F);
+                const auto hammer = models::hammerFor(config.hammer, note);
+                const double mu = models::linearDensity(config.string, note);
+                const double length = ec::curveAt(config.string.length, note) / 1000.0;
+                const double brought =
+                    0.5 * hammer.mass * config.touch.fastestHammer * config.touch.fastestHammer;
+                const double left =
+                    0.5 * hammer.mass * after.state.hammer.speed * after.state.hammer.speed;
+                INFO("rate " << rate << ", note " << note);
+                CHECK(stringEnergy(after, mu, length, rate) + left <= brought * 1.01);
+                // And up to C7 it took a good part of it: the strike really happened. C8 is struck
+                // 3 mm from its end, where the string is so stiff the hammer bounces off almost as
+                // fast as it came, leaving it about a hundredth.
+                if (note <= 96) {
+                    CHECK(stringEnergy(after, mu, length, rate) > brought * 0.05);
+                }
             }
         }
     }

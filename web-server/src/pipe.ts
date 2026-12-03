@@ -111,6 +111,10 @@ export const events = {
     }),
     /** The keys held down changed: MIDI note numbers, lowest first. */
     keys: Type.Object({ keys: Type.Array(Type.Integer()) }),
+    /** Notes were played, from any source, oldest first: velocity is the MIDI velocity over 127. */
+    played: Type.Object({
+        notes: Type.Array(Type.Object({ key: Type.Integer(), velocity: Type.Number() })),
+    }),
     /** The sustain pedal went down or came up, from any source. */
     pedal: Type.Object({ down: Type.Boolean() }),
     /** The output level: the loudest sample since the last one, 0 to 1 (more when clipping). */

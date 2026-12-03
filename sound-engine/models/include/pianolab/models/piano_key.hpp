@@ -49,6 +49,9 @@ struct PianoConfig {
     engine_core::TuningConfig tuning;
     StringConfig string;
     HammerConfig hammer;
+    /// How velocity becomes the hammers' speed: the keyboard's, not the piano's sound, so the
+    /// presets leave it alone.
+    TouchConfig touch;
 };
 
 /// Validates the whole piano configuration. Always returns a usable one: every out-of-range

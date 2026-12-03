@@ -431,6 +431,25 @@ TEST_CASE("the keys held down are published as they change") {
     CHECK(live::heldKeys(*links) == live::HeldKeys{0, std::uint64_t{1} << (87U - 64U)});
 }
 
+TEST_CASE("the notes played are passed on with their velocities, in the order played") {
+    auto links = live::makeAudioLinks(2);
+    auto state = live::makeAudioState(testConfig());
+    CHECK(live::takePlayed(*links).empty());
+
+    live::receiveMidi(*links, 0, noteOnBytes(60, 127), 0.0);
+    live::receiveMidi(*links, 1, noteOnBytes(64, 32), 0.1);
+    live::receiveMidi(*links, 0, noteOffBytes(60), 0.2);    // not a note played
+    live::receiveMidi(*links, 0, noteOnBytes(5, 100), 0.3); // off the keyboard: not played
+    static_cast<void>(play(state, *links, 1));
+    const auto played = live::takePlayed(*links);
+    REQUIRE(played.size() == 2);
+    CHECK(played[0].note == 60);
+    CHECK(played[0].velocity == 1.0F);
+    CHECK(played[1].note == 64);
+    CHECK(played[1].velocity == 32.0F / 127.0F);
+    CHECK(live::takePlayed(*links).empty());
+}
+
 TEST_CASE("an input that goes away lets go of the keys it held, and only those") {
     auto links = live::makeAudioLinks(2);
     auto state = live::makeAudioState(testConfig());

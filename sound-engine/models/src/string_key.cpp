@@ -126,21 +126,46 @@ constexpr double silentModeShare = 1e-3;
 /// doesn't give: x = ((p + 1) m v^2 / (2 K))^(1 / (p + 1)), where the felt's stiffness is
 /// p K x^(p - 1). It works between the hammer's mass and the string's at the strike point, which
 /// gets all the modes' pushes at once: 1 / m + sum of 2 shape^2 / (mu L).
-std::size_t strikeSubsteps(const Hammer& hammer, double stringGive, double sampleRate) noexcept {
+std::size_t strikeSubsteps(const Hammer& hammer, double speed, double stringGive,
+                           double sampleRate) noexcept {
     const double p = hammer.exponent;
-    const double squash =
-        std::pow((p + 1.0) * hammer.mass * fastestHammer * fastestHammer / (2.0 * hammer.stiffness),
-                 1.0 / (p + 1.0));
+    const double squash = std::pow(
+        (p + 1.0) * hammer.mass * speed * speed / (2.0 * hammer.stiffness), 1.0 / (p + 1.0));
     const double felt = p * hammer.stiffness * std::pow(squash, p - 1.0);
     const double turn = std::sqrt(felt * ((1.0 / hammer.mass) + stringGive)) / sampleRate;
     const double substeps = std::ceil(turn / maxContactTurn);
     return std::clamp(static_cast<std::size_t>(substeps), std::size_t{1}, maxSubsteps);
 }
 
-/// The peak of `key` struck by the fastest hammer: while the hammer touches it, and ringing
-/// freely over the `window` samples after it leaves.
+/// `key` struck by a hammer flying at `speed` metres per second (see `strike`).
+StringKey strikeAt(StringKey key, double speed) noexcept {
+    StringState& state = key.state;
+    const std::size_t modes = std::max(key.coeffs.renderedModes, state.soundingModes);
+    double where = 0.0;
+    for (std::size_t n = 0; n < modes; ++n) {
+        ModeState& mode = state.modes.at(n);
+        mode.weight = key.coeffs.modes.at(n).weight;
+        if (n >= state.soundingModes || mode.weight == 0.0F) {
+            // Not sounding until now, or no longer in the settings: it starts from rest.
+            mode = {.cos = 0.0F, .sin = 0.0F, .radius = 0.0F, .weight = mode.weight};
+        }
+        where += key.coeffs.strikeModes.at(n).shape * static_cast<double>(mode.sin);
+    }
+    state.soundingModes = key.coeffs.renderedModes;
+    // The hammer starts just touching the string, wherever it is.
+    state.hammer = {.position = where,
+                    .speed = speed,
+                    .force = 0.0,
+                    .samples = 0,
+                    .flying = key.coeffs.modeCount > 0};
+    state.released = false;
+    return key;
+}
+
+/// The peak of `key` struck by the fastest hammer its touch throws: while the hammer touches it,
+/// and ringing freely over the `window` samples after it leaves.
 double strikePeak(StringKey key, std::size_t window) noexcept {
-    key = strike(key, 1.0F);
+    key = strikeAt(key, topSpeed(key.coeffs.hammer.touch));
     std::array<float, chunkSize> block{};
     double peak = 0.0;
     std::size_t after = 0;
@@ -161,7 +186,7 @@ double strikePeak(StringKey key, std::size_t window) noexcept {
 
 StringKey makeStringKey(int note, double frequency, const engine_core::Valid<StringConfig>& config,
                         const engine_core::Valid<HammerConfig>& hammer,
-                        double sampleRate) noexcept {
+                        const engine_core::Valid<TouchConfig>& touch, double sampleRate) noexcept {
     using std::numbers::pi;
     const double held = decayT60(*config, note);
     const bool damped = std::cmp_less_equal(note, config->highestDamper);
@@ -204,14 +229,15 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
         const double shape = std::sin(static_cast<double>(n + 1) * pi * position);
         stringGive += shape * shape / modalMass;
     }
-    const std::size_t substeps = strikeSubsteps(struck, stringGive, sampleRate);
+    const std::size_t substeps = strikeSubsteps(struck, topSpeed(*touch), stringGive, sampleRate);
     const double step = 1.0 / (sampleRate * static_cast<double>(substeps));
     coeffs.hammer = {.mass = struck.mass,
                      .stiffness = struck.stiffness,
                      .exponent = struck.exponent,
                      .substeps = substeps,
                      .step = step,
-                     .maxSamples = static_cast<std::size_t>(maxFlight * sampleRate)};
+                     .maxSamples = static_cast<std::size_t>(maxFlight * sampleRate),
+                     .touch = *touch};
 
     for (std::size_t n = 0; n < modeCount; ++n) {
         const double number = static_cast<double>(n) + 1.0;
@@ -247,8 +273,8 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
                                     .sinStep = decay * std::sin(omega * step)};
     }
 
-    // Scaled so the fastest hammer makes the key peak at its gain: while it touches the string,
-    // and ringing over the two periods of the fundamental after it leaves.
+    // Scaled so the touch's fastest hammer makes the key peak at its gain: while it touches the
+    // string, and ringing over the two periods of the fundamental after it leaves.
     StringKey key{.coeffs = coeffs, .state = {}};
     const auto window = static_cast<std::size_t>(2.0 * sampleRate / frequency);
     const double peak = modeCount > 0 ? strikePeak(key, window) : 0.0;
@@ -260,27 +286,8 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
 }
 
 StringKey strike(StringKey key, float velocity) noexcept {
-    StringState& state = key.state;
-    const std::size_t modes = std::max(key.coeffs.renderedModes, state.soundingModes);
-    double where = 0.0;
-    for (std::size_t n = 0; n < modes; ++n) {
-        ModeState& mode = state.modes.at(n);
-        mode.weight = key.coeffs.modes.at(n).weight;
-        if (n >= state.soundingModes || mode.weight == 0.0F) {
-            // Not sounding until now, or no longer in the settings: it starts from rest.
-            mode = {.cos = 0.0F, .sin = 0.0F, .radius = 0.0F, .weight = mode.weight};
-        }
-        where += key.coeffs.strikeModes.at(n).shape * static_cast<double>(mode.sin);
-    }
-    state.soundingModes = key.coeffs.renderedModes;
-    // The hammer starts just touching the string, wherever it is.
-    state.hammer = {.position = where,
-                    .speed = hammerSpeed(velocity),
-                    .force = 0.0,
-                    .samples = 0,
-                    .flying = key.coeffs.modeCount > 0};
-    state.released = false;
-    return key;
+    const double speed = hammerSpeed(key.coeffs.hammer.touch, velocity);
+    return strikeAt(key, speed);
 }
 
 StringKey release(StringKey key) noexcept {

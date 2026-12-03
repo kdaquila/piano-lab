@@ -4,6 +4,7 @@
 #include <pianolab/models/hammer.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -27,9 +28,24 @@ Hammer hammerFor(const HammerConfig& config, int note) noexcept {
             .exponent = engine_core::curveAt(config.feltExponent, note)};
 }
 
-double hammerSpeed(float velocity) noexcept {
-    const double held = std::clamp(static_cast<double>(velocity), 0.0, 1.0);
-    return slowestHammer + ((fastestHammer - slowestHammer) * held);
+engine_core::Validated<TouchConfig> validate(const TouchConfig& config, std::string_view prefix) {
+    std::vector<engine_core::Error> errors;
+    TouchConfig checked = engine_core::checkFields(config, prefix, touchConfigFields, errors);
+    return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
+}
+
+double hammerSpeed(const TouchConfig& touch, float velocity) noexcept {
+    constexpr double lowest = 1.0;
+    constexpr double highest = 127.0;
+    const double midi = static_cast<double>(velocity) * highest;
+    const double x = std::clamp((midi - lowest) / (highest - lowest), 0.0, 1.0);
+    const double bend = std::pow(4.0, touch.weight);
+    return touch.slowestHammer *
+           std::pow(touch.fastestHammer / touch.slowestHammer, std::pow(x, bend));
+}
+
+double topSpeed(const TouchConfig& touch) noexcept {
+    return std::max(touch.slowestHammer, touch.fastestHammer);
 }
 
 } // namespace pianolab::models

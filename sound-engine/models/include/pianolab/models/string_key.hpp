@@ -286,6 +286,8 @@ struct HammerCoeffs {
     double step = 0.0; ///< a substep, in seconds
     /// The longest the hammer is followed after a strike, in samples, even if it hasn't left.
     std::size_t maxSamples = 0;
+    /// How the key's velocity becomes the hammer's speed.
+    TouchConfig touch;
 };
 
 /// Values derived once from the configuration, the key and the sample rate.
@@ -377,15 +379,17 @@ struct StringKey {
 [[nodiscard]] std::size_t partialCount(std::size_t detail, double frequency, double b,
                                        double sampleRate) noexcept;
 
-/// A silent string for MIDI `note`, sounding at `frequency` hertz, struck by `hammer`,
-/// prepared for `sampleRate`. It's scaled so the fastest hammer makes it peak at `gain`,
-/// whatever its detail.
+/// A silent string for MIDI `note`, sounding at `frequency` hertz, struck by `hammer` at the
+/// speeds `touch` gives, prepared for `sampleRate`. It's scaled so the fastest hammer the touch
+/// throws makes it peak at `gain`, whatever its detail.
 [[nodiscard]] StringKey makeStringKey(int note, double frequency,
                                       const engine_core::Valid<StringConfig>& config,
                                       const engine_core::Valid<HammerConfig>& hammer,
+                                      const engine_core::Valid<TouchConfig>& touch,
                                       double sampleRate) noexcept;
 
-/// The key is pressed: its hammer flies at the string at the speed `velocity` (0-1) gives it,
+/// The key is pressed: its hammer flies at the string at the speed `velocity` (0-1) gives it
+/// through the key's touch,
 /// starting just where the string is, so the felt meets it from the next sample on, however it's
 /// moving. The strike sets each partial's weight from the current settings; a partial that
 /// wasn't sounding starts from rest.

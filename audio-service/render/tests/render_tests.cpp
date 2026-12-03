@@ -139,7 +139,9 @@ TEST_CASE("a score renders to a WAV that sounds, then falls silent") {
     CHECK(summary->seconds < 2.0);
     CHECK(samples.size() == static_cast<std::size_t>(std::lround(summary->seconds * 48'000.0)));
     const float peak = std::ranges::max(samples, {}, [](float s) { return std::abs(s); });
-    CHECK(std::abs(peak) > 0.05F);
+    // The score has no dynamics, so it's mf (velocity 80): through the built-in touch, about 13 dB
+    // below the loudest note's peak at the gain (0.25).
+    CHECK(std::abs(peak) > 0.02F);
     CHECK(std::abs(samples.back()) < 1e-4F);
 }
 

@@ -79,16 +79,19 @@ engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
     auto tuning = engine_core::validate(config.tuning, "tuning.");
     auto string = validate(config.string, "string.");
     auto hammer = validate(config.hammer, "hammer.");
+    auto touch = validate(config.touch, "touch.");
 
     std::vector<engine_core::Error> errors;
-    for (auto* part : {&render.errors, &tuning.errors, &string.errors, &hammer.errors}) {
+    for (auto* part :
+         {&render.errors, &tuning.errors, &string.errors, &hammer.errors, &touch.errors}) {
         errors.insert(errors.end(), std::make_move_iterator(part->begin()),
                       std::make_move_iterator(part->end()));
     }
     const PianoConfig checked{.render = *render.config,
                               .tuning = *tuning.config,
                               .string = *string.config,
-                              .hammer = *hammer.config};
+                              .hammer = *hammer.config,
+                              .touch = *touch.config};
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }
 
@@ -96,11 +99,12 @@ PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config) {
     const auto render = engine_core::validPart(config, &PianoConfig::render);
     const auto string = engine_core::validPart(config, &PianoConfig::string);
     const auto hammer = engine_core::validPart(config, &PianoConfig::hammer);
+    const auto touch = engine_core::validPart(config, &PianoConfig::touch);
     const auto pitches = stretchTuning(config->tuning, config->string);
     const double sampleRate = render->sampleRate;
     return engine_core::makeKeyboard<PianoKey>(render, [&](int note) -> PianoKey {
         const double pitch = pitches.at(static_cast<std::size_t>(note - engine_core::lowestNote));
-        return makeStringKey(note, pitch, string, hammer, sampleRate);
+        return makeStringKey(note, pitch, string, hammer, touch, sampleRate);
     });
 }
 

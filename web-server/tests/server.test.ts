@@ -497,6 +497,10 @@ describe('the WebSocket', () => {
         const second = await connect();
         first.socket.send(JSON.stringify({ type: 'note.on', key: 60, velocity: 0.7 }));
         await until(() => second.events.some((e) => e.type === 'keys' && e.keys.includes(60)));
+        expect(second.events).toContainEqual({
+            type: 'played',
+            notes: [{ key: 60, velocity: 0.7 }],
+        });
         first.socket.send(JSON.stringify({ type: 'pedal', down: true }));
         await until(() => second.events.some((e) => e.type === 'pedal' && e.down));
 

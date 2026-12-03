@@ -22,7 +22,7 @@
 | [4.2](#42-curves) | Curves: settings that vary along the keyboard become curves of points, with an editor | Done ([#44](https://github.com/kdaquila/piano-lab/pull/44)) |
 | [4.3](#43-the-string-scale) | The string scale: each key's string as a piano maker chooses it (length, wire, winding), with presets; tension from the tuning, inharmonicity from the strings | Done ([#45](https://github.com/kdaquila/piano-lab/pull/45)) |
 | [4.4](#44-the-hammer-strikes-the-string) | The hammer strikes the string: a felt hammer meeting the moving string, solved live, so the tone brightens with the hammer's speed | Done ([#46](https://github.com/kdaquila/piano-lab/pull/46)) |
-| [4.5](#45-touch) | Touch: MIDI velocity to hammer speed through an adjustable curve, and the soft-to-loud range calibrated | Not started |
+| [4.5](#45-touch) | Touch: MIDI velocity to hammer speed through an adjustable curve, and the soft-to-loud range calibrated | In review |
 
 ## 4.1 Analysis for attacks
 
@@ -168,3 +168,14 @@
 - Rendered across the velocities, level and brightness rise smoothly, with the built-in touch spanning the measured soft-to-loud range.
 - Changing the touch applies to the next strike, without disturbing a ringing note.
 - Manual: you play your own keyboard, adjust the touch until pianissimo and fortissimo come easily, and the piano responds to your playing.
+
+**Decided before building it:**
+- **Even in dB** (the owner's choice): with the built-in touch, each step of velocity adds the same number of decibels. A note's peak level rises in proportion to the hammer's speed (Goebl, Bresin and Galembo, JASA 118(2), 2005), so the speeds between the slowest and the fastest are spaced by a constant ratio, not a constant step. The light-to-heavy setting bends that curve.
+- **One touch for every input** (the owner's choice): the MIDI keyboards, the on-screen keys and rendered files share one set of touch settings, in a `[touch]` section of its own. A touch per keyboard could be added later without breaking it.
+- **Sliders and a live graph** (the owner's choice): the settings panel shows the touch curve, velocity across and level up, and marks each note played on it for a few seconds, so it's plain which velocities a keyboard sends. The audio service reports each note's velocity to the web server for it.
+- **The gain follows the fastest hammer** (the owner's choice): velocity 127 always peaks at `string.gain`. A faster fastest hammer makes fortissimo brighter and the soft-to-loud range wider, but never clips.
+
+**Decided while building it:**
+- **The built-in touch runs from 0.25 m/s to 6 m/s.** Pianissimo is Goebl, Bresin and Galembo's (JASA 118(2), 2005, 0.25 m/s), fortissimo Boutillon's (JASA 83(2), 1988). Step 4.4's slowest, Boutillon's 0.1 m/s, gave spans of 41 dB in the bass to 59 dB at C8, the treble's pianissimo barely audible. The model's felt hardens with speed, more in the treble, so peaks grow faster than speed: rendered, the built-in touch spans about 31 dB at C2, 34 dB at C4, 39 dB at C6 and 46 dB at C8, against the 28 dB that peaks in proportion to speed would give, rising smoothly at every key. Settings: `touch.slowestHammer` and `touch.fastestHammer` (0.01 to 12 m/s) and `touch.weight` (-1 to 1; the curve's exponent is 4^weight).
+- **Velocity 1 to 127:** the engine's velocity is the MIDI velocity over 127, so velocity 1 is the slowest hammer and 127 the fastest; the on-screen keys' 0-1 velocities are read the same way.
+- **The analysis can't hear the softest notes:** its onsets miss notes much below -45 dB, so the sound-quality test reads each velocity's peak from the samples, one note per render, and its brightness where the analysis hears it.

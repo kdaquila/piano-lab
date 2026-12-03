@@ -477,14 +477,61 @@ def test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up(
 # --- The attack (step 4.4): the hammer's strike ---------------------------------------------------
 
 
+#: MIDI velocities from pianissimo to fortissimo, evenly spaced.
+VELOCITIES = [1, 22, 43, 64, 85, 106, 127]
+
+#: The loudest notes at full scale, so the softest stay within the analysis's hearing: it misses
+#: notes much quieter than -45 dB.
+FULL_SCALE = "[string]\ngain = 1.0\n"
+
+
+@pytest.mark.parametrize("midi", [36, 60, 84])
+def test_the_built_in_touch_spans_pianissimo_to_fortissimo_smoothly(
+    midi: int, tmp_path: Path
+) -> None:
+    """C2, middle C and C6, each struck alone at velocities from 1 to 127 through the built-in
+    touch. Its hammers fly from 0.25 m/s to 6 m/s, spaced by a constant ratio: pianissimo as Goebl,
+    Bresin and Galembo measured it, fortissimo as Boutillon did. A note's peak rises in proportion
+    to its hammer's speed on a real piano (Goebl et al., JASA 118(2), 2005), 20 log10(24), about
+    28 dB, from the softest to the loudest. The model's felt hardens as it's squashed harder, more
+    so in the treble, so its loud notes gain more: wider in the middle and the treble, but rising
+    smoothly, step by step, and brighter all the way up. The peak is read from the samples: the
+    softest notes are too quiet for the analysis's onsets."""
+    peaks = []
+    brightness = []
+    for velocity in VELOCITIES:
+        note = Note(midi, start=0.0, beats=1.0, loudness=velocity / 127.0)
+        played = play([note], tmp_path / f"v{velocity}", FULL_SCALE)
+        peaks.append(20.0 * math.log10(float(np.max(np.abs(played.audio.samples)))))
+        heard = played.report.notes
+        if heard and heard[0].attack.brightness:
+            brightness.append(heard[0].attack.brightness[0][1])
+    steps = np.diff(peaks)
+    speeds = 20.0 * math.log10(6.0 / 0.25)
+    assert np.all(steps > 0)
+    assert speeds < peaks[-1] - peaks[0] < 1.6 * speeds
+    # Smooth: no step more than half again the smallest.
+    assert steps.max() < 1.5 * steps.min()
+    # Brighter as it gets louder, at the velocities the analysis hears (all but the softest few).
+    # High up, the soft notes are almost a pure fundamental (brightness 1), so between them it
+    # only wavers by the measurement's hundredths.
+    assert len(brightness) >= 4
+    assert np.all(np.diff(brightness) > -0.01)
+    assert brightness[-1] > brightness[0] + 0.05
+
+
 @pytest.mark.parametrize("midi", [33, 60, 96])
 def test_a_faster_hammer_is_louder_and_brighter(midi: int, tmp_path: Path) -> None:
-    """A1, middle C and C7 at full velocity and at a quarter of it: the slower hammer squashes its
+    """A1, middle C and C7 at full velocity and at velocity 64, whose hammer flies at about a fifth
+    of the speed (through the built-in touch; quieter, C7 is too soft for the analysis to hear
+    against the loud one at full scale): the slower hammer squashes its
     felt less, so it stays on the string longer and the felt is softer where it pushes. The note
     is quieter and darker: its overtones' share of the brightness (above the 1 of a pure
     fundamental) is at least half again as much loud as soft."""
-    loud = play([Note(midi, start=0.0, beats=1.0, loudness=1.0)], tmp_path / "loud")
-    soft = play([Note(midi, start=0.0, beats=1.0, loudness=0.25)], tmp_path / "soft")
+    loud = play([Note(midi, start=0.0, beats=1.0, loudness=1.0)], tmp_path / "loud", FULL_SCALE)
+    soft = play(
+        [Note(midi, start=0.0, beats=1.0, loudness=64 / 127)], tmp_path / "soft", FULL_SCALE
+    )
     assert loud.report.notes[0].peak_db - soft.report.notes[0].peak_db > 6.0
     loud_values = [value for _, value in loud.report.notes[0].attack.brightness]
     soft_values = [value for _, value in soft.report.notes[0].attack.brightness]

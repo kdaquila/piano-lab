@@ -269,6 +269,18 @@ struct ActiveKeys {
     std::vector<int> keys; ///< MIDI note numbers, lowest first
 };
 
+/// A note played, with its velocity.
+struct PlayedNote {
+    int key = 0;           ///< MIDI note number
+    double velocity = 0.0; ///< 0-1: the MIDI velocity over 127
+};
+
+/// Event: notes were played, from any source (a MIDI keyboard or the screen), oldest first. Sent
+/// with the other live events, a few dozen times a second while notes are played.
+struct NotesPlayed {
+    std::vector<PlayedNote> notes;
+};
+
 /// Event: the sustain pedal went down or came up, from any source: a MIDI pedal or the screen.
 struct PedalState {
     bool down = false;
@@ -301,11 +313,11 @@ struct Problems {
 };
 
 /// Something the audio service tells the web server without being asked.
-using Event = std::variant<Ready, LogLine, ActiveKeys, PedalState, Level, Load, SettingsChanged,
-                           Devices, Problems>;
+using Event = std::variant<Ready, LogLine, ActiveKeys, NotesPlayed, PedalState, Level, Load,
+                           SettingsChanged, Devices, Problems>;
 
 /// The line for `event`: a JSON-RPC notification whose method is the event's name ("ready",
-/// "log", "keys", "level", "load", "settings", "devices" or "problems").
+/// "log", "keys", "played", "level", "load", "settings", "devices" or "problems").
 [[nodiscard]] std::string eventLine(const Event& event);
 
 } // namespace pianolab::pipe

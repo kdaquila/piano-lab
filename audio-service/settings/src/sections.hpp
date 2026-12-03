@@ -96,6 +96,14 @@ template <typename S, typename F> void forEachSection(S& settings, const F& visi
                   .notSettableReason = {},
                   .retired = retiredHammerSettings},
           settings.piano.hammer, models::hammerConfigFields);
+    visit(Section{.name = "touch",
+                  .about = "The touch: how hard a key must be played for soft and loud, to suit "
+                           "the keyboard played. The keyboard's, not the piano's sound",
+                  .devices = false,
+                  .notSettable = {},
+                  .notSettableReason = {},
+                  .retired = {}},
+          settings.piano.touch, models::touchConfigFields);
     visit(Section{.name = "render",
                   .about = "How the engine renders (the sample rate comes from the audio device)",
                   .devices = false,
