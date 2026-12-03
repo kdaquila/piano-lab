@@ -82,7 +82,8 @@ function Voicing(): ReactNode {
             </Typography>
             <CurveSetting name="hammer.strikePosition" label="Strike position" />
             <CurveSetting name="hammer.mass" label="Hammer mass" />
-            <CurveSetting name="hammer.stiffness" label="Felt stiffness" />
+            <CurveSetting name="hammer.feltStiffness" label="Felt stiffness" />
+            <CurveSetting name="hammer.feltExponent" label="Felt hardening (exponent)" />
             <CurveSetting name="string.decayT60" label="Decay time" />
         </Stack>
     );

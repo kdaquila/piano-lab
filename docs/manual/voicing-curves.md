@@ -1,9 +1,9 @@
 # Voicing along the keyboard: curves
 
-Some settings are different for every key: how heavy each hammer is, how stiff its felt is, where it strikes the string, and how long a held note rings. Each of these is a **curve** over the keyboard, set with a few points.
+Some settings are different for every key: how heavy each hammer is, how hard its felt is, where it strikes the string, and how long a held note rings (see [The hammers](hammers.md)). Each of these is a **curve** over the keyboard, set with a few points.
 
 ## Where they are
-Open **Settings** (the gear) and look under **Voicing along the keyboard**. Each curve shows a small drawing and a summary, for example *11 g at A0 to 3.5 g at C8, 2 points*. Tap it to open its editor.
+Open **Settings** (the gear) and look under **Voicing along the keyboard**. Each curve shows a small drawing and a summary, for example *4.9 g at C2 to 2.2 g at C7, 3 points*. Tap it to open its editor.
 
 ## The editor
 The curve is drawn over a keyboard, A0 at the left and C8 at the right. Values go up the side on a log scale, so each step up is the same ratio (double, say), as the ear hears it.
@@ -24,6 +24,6 @@ Between points the curve is smooth, and it never goes past the points on either 
 A curve is written as its points, each `[key, value]`:
 ```toml
 [hammer]
-mass = [[21, 11], [60, 7.5], [108, 3.5]]
+mass = [[36, 4.9], [60, 2.97], [96, 2.2]]
 ```
 Settings files from before curves had a value at A0 and one at C8, such as `massLow` and `massHigh`. piano-lab reads them as a two-point curve, says so in the log, and writes the curve the next time it saves.

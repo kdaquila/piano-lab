@@ -29,10 +29,13 @@ export const SectionInfo = Type.Object({
     notSettable: Type.String(),
     /** Why `notSettable` can't be set here, for the message when the file tries. */
     notSettableReason: Type.String(),
-    /** Names the section held in older versions but no longer uses, e.g. `bassInharmonicityA0`. */
-    retired: Type.Array(Type.String({ minLength: 1 })),
-    /** Why `retired` are no longer used, for the message when the file still has them. */
-    retiredReason: Type.String(),
+    /**
+     * Names the section held in older versions but no longer uses, e.g. `bassInharmonicityA0`,
+     * each with why, for the message when the file still has it.
+     */
+    retired: Type.Array(
+        Type.Object({ name: Type.String({ minLength: 1 }), reason: Type.String({ minLength: 1 }) }),
+    ),
 });
 export type SectionInfo = Type.Static<typeof SectionInfo>;
 

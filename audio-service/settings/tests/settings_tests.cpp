@@ -31,12 +31,12 @@ std::vector<std::string> messages(const std::vector<pianolab::engine_core::Error
 
 TEST_CASE("out-of-range values are replaced by validation, which names the setting") {
     settings::Settings given;
-    given.piano.string.attackT60 = -0.1;
+    given.piano.string.releaseT60 = -0.1;
     given.audio.sampleRate = 1.0;
     const auto piano = pianolab::models::validate(given.piano);
     CHECK(messages(piano.errors) ==
-          std::vector<std::string>{"string.attackT60: -0.1 s is outside 0.0005-1 s; using the "
-                                   "default 0.005 s"});
+          std::vector<std::string>{"string.releaseT60: -0.1 s is outside 0.01-30 s; using the "
+                                   "default 0.25 s"});
     const auto audio = settings::validate(given.audio);
     CHECK(messages(audio.errors) ==
           std::vector<std::string>{"audio.sampleRate: 1 Hz is outside 8000-384000 Hz; using the "
@@ -80,11 +80,11 @@ TEST_CASE("every setting is described, in the file's order") {
 
     const auto mass = find("hammer.mass");
     CHECK(mass.kind == settings::Kind::Curve);
-    CHECK(mass.min == 1.0);
+    CHECK(mass.min == 0.5);
     CHECK(mass.max == 50.0);
     CHECK(mass.unit == "g");
     CHECK(std::get<settings::CurvePoints>(mass.defaultValue) ==
-          settings::CurvePoints{{21.0, 11.0}, {108.0, 3.5}});
+          settings::CurvePoints{{36.0, 4.9}, {60.0, 2.97}, {96.0, 2.2}});
     CHECK(mass.replaces == std::vector<std::string>{"hammer.massLow", "hammer.massHigh"});
     CHECK(gain.replaces.empty());
 }
@@ -141,10 +141,16 @@ TEST_CASE("every section is described, in the file's order") {
     CHECK(sections[5].notSettable == "sampleRate");
     CHECK(sections[5].notSettableReason.contains("audio.sampleRate"));
     CHECK(sections[0].notSettable.empty());
-    // The bass-inharmonicity settings step 4.3 replaced with the strings' design.
-    CHECK(sections[3].retired ==
-          std::vector<std::string>{"bassInharmonicityA0", "bassInharmonicityFall"});
-    CHECK(sections[3].retiredReason.contains("coreDiameter"));
+    // The settings the strings' design (step 4.3) and the strike (step 4.4) replaced, each with
+    // why.
+    REQUIRE(sections[3].retired.size() == 3);
+    CHECK(sections[3].retired[0].name == "bassInharmonicityA0");
+    CHECK(sections[3].retired[0].reason.contains("coreDiameter"));
+    CHECK(sections[3].retired[2].name == "attackT60");
+    CHECK(sections[3].retired[2].reason.contains("strike"));
+    REQUIRE(sections[4].retired.size() == 3);
+    CHECK(sections[4].retired[0].name == "stiffness");
+    CHECK(sections[4].retired[0].reason.contains("feltExponent"));
     CHECK(sections[0].retired.empty());
 
     // Each setting belongs to one of them.
@@ -242,8 +248,8 @@ TEST_CASE("a curve that isn't valid is rejected, saying why") {
           "hammer.mass: point 1 is at key nan, not a whole key");
     CHECK(problem(settings::CurvePoints{{60.0, 3.0}, {40.0, 3.0}}) ==
           "hammer.mass: point 2 is at key 40, not after point 1's key 60");
-    CHECK(problem(settings::CurvePoints{{60.0, 0.5}}) ==
-          "hammer.mass: point 1's value 0.5 g is outside 1-50 g");
+    CHECK(problem(settings::CurvePoints{{60.0, 0.25}}) ==
+          "hammer.mass: point 1's value 0.25 g is outside 0.5-50 g");
     CHECK(problem(settings::CurvePoints(89, {60.0, 3.0})) == "hammer.mass: more than 88 points");
     CHECK(settings::withChanges({}, {{"midi.inputs", settings::CurvePoints{{21.0, 3.0}}}})
               .error()[0]

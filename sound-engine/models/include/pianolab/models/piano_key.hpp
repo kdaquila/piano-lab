@@ -53,7 +53,7 @@ struct PianoConfig {
 
 /// Validates the whole piano configuration. Always returns a usable one: every out-of-range
 /// value is replaced with its built-in default and reported as an `Error` naming the setting,
-/// e.g. "string.attackT60: ...".
+/// e.g. "string.releaseT60: ...".
 [[nodiscard]] engine_core::Validated<PianoConfig> validate(const PianoConfig& config);
 
 /// A keyboard of stretch-tuned modal strings, built from a validated configuration. Setup

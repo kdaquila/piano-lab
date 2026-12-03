@@ -123,11 +123,11 @@ Every setting's description, for drawing controls:
   {
     "name": "hammer.mass",
     "kind": "curve",
-    "min": 1,
+    "min": 0.5,
     "max": 50,
     "unit": "g",
     "description": "Mass of each hammer: heavier stays on the string longer, darker",
-    "defaultValue": [[21, 11], [108, 3.5]],
+    "defaultValue": [[36, 4.9], [60, 2.97], [96, 2.2]],
     "integer": false,
     "restartsDevices": false,
     "startupOnly": false,

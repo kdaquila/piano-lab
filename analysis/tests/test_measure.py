@@ -178,6 +178,21 @@ class TestPitch:
         assert found.hz == pytest.approx(hz, abs=0.01)
         assert found.inharmonicity == pytest.approx(b, rel=0.02)
 
+    def test_high_partials_are_numbered_from_the_low_ones(self) -> None:
+        """A0 as a concert grand's bass string sounds struck hard at 1/8 of its length: 64
+        partials but every 8th, as loud as the strike position lets them be, and a B of 5.5e-5.
+        Its high partials would also fit a smaller B, each numbered one higher; the low ones say
+        which is right."""
+        b = 5.5e-5
+        note = [
+            (27.36 * float(partial_ratio(n, b)), 0.01 * abs(math.sin(n * math.pi / 8)))
+            for n in range(1, 65)
+            if n % 8
+        ]
+        (found,) = pitches(partials(audio(tone(note, seconds=1)), 0, 1))
+        assert found.note == "A0"
+        assert found.inharmonicity == pytest.approx(b, rel=0.02)
+
     def test_a_stiff_chord_is_its_notes(self) -> None:
         """C4, E4 and G4, each with six stiff partials."""
         chord = [

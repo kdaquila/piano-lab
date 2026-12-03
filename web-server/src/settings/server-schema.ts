@@ -19,7 +19,6 @@ export const serverSchema: SettingsSchema = {
             notSettable: '',
             notSettableReason: '',
             retired: [],
-            retiredReason: '',
         },
     ],
     settings: [

@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -22,15 +21,6 @@ engine_core::Validated<StringConfig> validate(const StringConfig& config, std::s
     std::vector<engine_core::Error> errors;
     StringConfig checked = engine_core::checkFields(config, prefix, stringConfigFields, errors);
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
-}
-
-double t60Coeff(double t60Seconds, double sampleRate) noexcept {
-    // An exponential glide closes a fraction c of the remaining gap each sample, so after n
-    // samples the gap is (1 - c)^n. A 60 dB drop is a factor of 1000: (1 - c)^n = 1/1000, so
-    // c = 1 - exp(-ln(1000) / n).
-    constexpr double sixtyDecibels = 1000.0;
-    const double samples = std::max(t60Seconds * sampleRate, 1.0);
-    return 1.0 - std::exp(-std::log(sixtyDecibels) / samples);
 }
 
 double decayT60(const StringConfig& config, int note) noexcept {
@@ -117,37 +107,52 @@ std::size_t partialCount(std::size_t detail, double frequency, double b,
 
 namespace {
 
-/// The factor a level is multiplied by each sample to fall 60 dB in `t60Seconds`.
-double t60Rate(double t60Seconds, double sampleRate) noexcept {
-    return 1.0 - t60Coeff(t60Seconds, sampleRate);
+/// The most substeps a sample the strike takes, however stiff the felt.
+constexpr std::size_t maxSubsteps = 256;
+
+/// How far the stiffest contact may turn in one substep, in radians: well inside the 2 at which
+/// the felt's force, updated a step at a time, would start feeding the strike energy.
+constexpr double maxContactTurn = 0.25;
+
+/// The longest the hammer is followed after a strike, in seconds.
+constexpr double maxFlight = 0.05;
+
+/// Below this share of the silence threshold a mode is silent beyond hearing: it stops here,
+/// before it decays on into denormals, which are slow on many CPUs.
+constexpr double silentModeShare = 1e-3;
+
+/// How many substeps a sample the strike needs to stay stable, at `sampleRate`. The stiffest
+/// contact is at the fastest hammer's deepest squash, which is deepest against a string that
+/// doesn't give: x = ((p + 1) m v^2 / (2 K))^(1 / (p + 1)), where the felt's stiffness is
+/// p K x^(p - 1). It works between the hammer's mass and the string's at the strike point, which
+/// gets all the modes' pushes at once: 1 / m + sum of 2 shape^2 / (mu L).
+std::size_t strikeSubsteps(const Hammer& hammer, double stringGive, double sampleRate) noexcept {
+    const double p = hammer.exponent;
+    const double squash =
+        std::pow((p + 1.0) * hammer.mass * fastestHammer * fastestHammer / (2.0 * hammer.stiffness),
+                 1.0 / (p + 1.0));
+    const double felt = p * hammer.stiffness * std::pow(squash, p - 1.0);
+    const double turn = std::sqrt(felt * ((1.0 / hammer.mass) + stringGive)) / sampleRate;
+    const double substeps = std::ceil(turn / maxContactTurn);
+    return std::clamp(static_cast<std::size_t>(substeps), std::size_t{1}, maxSubsteps);
 }
 
-/// The highest peak of one period of the waveform the partials `weights` make together, all
-/// starting at phase 0 as a strike starts them. Sampled at 64 points per period of the highest
-/// partial (a power of two, so every partial steps through one sine table), which finds the peak
-/// to within about 0.2%.
-///
-/// It takes the partials as harmonic. A stiff string's waveform never quite repeats, as its
-/// partials drift apart in phase, so its level is set by the peak they make in step, as a strike
-/// starts them.
-double wavePeak(std::span<const double> weights) noexcept {
-    constexpr std::size_t pointsPerPartial = 64;
-    constexpr std::size_t maxPoints = maxModes * pointsPerPartial;
-    const std::size_t points =
-        std::bit_ceil(std::max<std::size_t>(weights.size(), 1) * pointsPerPartial);
-    std::array<double, maxPoints> sine{};
-    for (std::size_t k = 0; k < points; ++k) {
-        sine.at(k) =
-            std::sin(2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(points));
-    }
+/// The peak of `key` struck by the fastest hammer: while the hammer touches it, and ringing
+/// freely over the `window` samples after it leaves.
+double strikePeak(StringKey key, std::size_t window) noexcept {
+    key = strike(key, 1.0F);
+    std::array<float, chunkSize> block{};
     double peak = 0.0;
-    for (std::size_t k = 0; k < points; ++k) {
-        double sum = 0.0;
-        for (std::size_t n = 0; n < weights.size(); ++n) {
-            // Partial n + 1 turns n + 1 times as fast as the fundamental.
-            sum += weights[n] * sine.at(((n + 1) * k) & (points - 1));
+    std::size_t after = 0;
+    while (after < window) {
+        if (!key.state.hammer.flying) {
+            after += chunkSize;
         }
-        peak = std::max(peak, std::abs(sum));
+        block.fill(0.0F);
+        key = renderAdd(key, block);
+        for (const float sample : block) {
+            peak = std::max(peak, static_cast<double>(std::abs(sample)));
+        }
     }
     return peak;
 }
@@ -157,101 +162,123 @@ double wavePeak(std::span<const double> weights) noexcept {
 StringKey makeStringKey(int note, double frequency, const engine_core::Valid<StringConfig>& config,
                         const engine_core::Valid<HammerConfig>& hammer,
                         double sampleRate) noexcept {
+    using std::numbers::pi;
     const double held = decayT60(*config, note);
     const bool damped = std::cmp_less_equal(note, config->highestDamper);
-    // Once released, a damped string dies at the damper's pace, or its own if that's faster.
-    const double released = damped ? std::min(held, config->releaseT60) : held;
     const double b = inharmonicity(*config, note, frequency);
     const std::size_t modeCount = partialCount(config->detail, frequency, b, sampleRate);
-    // How many times the key's pitch each partial sounds at.
-    std::array<double, maxModes> ratios{};
-    for (std::size_t n = 0; n < modeCount; ++n) {
-        ratios.at(n) = partialRatio(static_cast<int>(n) + 1, b);
-    }
+    const StringPhysics string = stringPhysics(*config, note);
+    const double stringTension = tension(*config, note, frequency);
+    const double position = strikePosition(*hammer, note);
+    const Hammer struck = hammerFor(*hammer, note);
 
     StringCoeffs coeffs{
         .modes = {},
+        .strikeModes = {},
+        .hammer = {},
         .modeCount = modeCount,
         .renderedModes = (modeCount + modeLanes - 1) / modeLanes * modeLanes,
-        .gain = config->gain,
-        .attackCoeff = t60Coeff(config->attackT60, sampleRate),
-        .heldRate = t60Rate(held, sampleRate),
-        .releasedRate = t60Rate(released, sampleRate),
+        .releaseChangesDecay = false,
         .silenceThreshold = config->silenceThreshold,
     };
-
-    // How strongly the hammer starts each partial.
-    const double position = strikePosition(*hammer, note);
-    const double contact = contactTime(*hammer, note);
-    std::array<double, maxModes> strengths{};
-    for (std::size_t n = 0; n < modeCount; ++n) {
-        const int number = static_cast<int>(n) + 1;
-        strengths.at(n) = partialStrength(position, contact, number, ratios.at(n) * frequency);
-    }
-    // Scaled together so the string's waveform peaks at 1 (its level), as a lone sine does.
-    const double peak = wavePeak(std::span(strengths).first(modeCount));
 
     // Each partial decays at sigma = b1 + b3 omega^2 (per second, in amplitude): the loss of the
     // string PDE of Chaigne and Askenfelt (JASA 95, 1994), whose damping terms are -2 b1 dy/dt
     // and +2 b3 d3y/dt3. The fundamental keeps the string's own decay, so a partial decays faster
-    // than the string's level by b3 (omega_n^2 - omega_1^2); b3 comes from `partialLossT60`, the
-    // T60 that loss alone gives a partial at 10 kHz.
+    // than it by b3 (omega_n^2 - omega_1^2); b3 comes from `partialLossT60`, the T60 that loss
+    // alone gives a partial at 10 kHz.
     const double sixtyDecibels = std::log(1000.0);
-    const double tenKilohertz = 2.0 * std::numbers::pi * 10'000.0;
+    const double tenKilohertz = 2.0 * pi * 10'000.0;
     const double b3 = sixtyDecibels / (config->partialLossT60 * tenKilohertz * tenKilohertz);
     const double stringHeld = sixtyDecibels / held;
     const double damper = sixtyDecibels / config->releaseT60;
-    // Once released, a damped partial dies at the damper's pace, or its own if that's faster.
-    const auto releasedRate = [&](double own) { return damped ? std::max(own, damper) : own; };
-    const double fundamental = 2.0 * std::numbers::pi * frequency;
-    const auto factor = [&](double extra, double samples) {
-        return static_cast<float>(std::exp(-extra * samples / sampleRate));
+    const double fundamental = 2.0 * pi * frequency;
+    const auto factor = [&](double rate, double samples) {
+        return static_cast<float>(std::exp(-rate * samples / sampleRate));
     };
+
+    // The string's give at the strike point, for the substeps.
+    const double modalMass = string.mu * string.length / 2.0;
+    double stringGive = 0.0;
     for (std::size_t n = 0; n < modeCount; ++n) {
-        const double omega = ratios.at(n) * fundamental;
-        const double step = omega / sampleRate;
-        const double ownHeld = stringHeld + (b3 * ((omega * omega) - (fundamental * fundamental)));
-        const double extraHeld = ownHeld - stringHeld;
-        const double extraReleased = releasedRate(ownHeld) - releasedRate(stringHeld);
+        const double shape = std::sin(static_cast<double>(n + 1) * pi * position);
+        stringGive += shape * shape / modalMass;
+    }
+    const std::size_t substeps = strikeSubsteps(struck, stringGive, sampleRate);
+    const double step = 1.0 / (sampleRate * static_cast<double>(substeps));
+    coeffs.hammer = {.mass = struck.mass,
+                     .stiffness = struck.stiffness,
+                     .exponent = struck.exponent,
+                     .substeps = substeps,
+                     .step = step,
+                     .maxSamples = static_cast<std::size_t>(maxFlight * sampleRate)};
+
+    for (std::size_t n = 0; n < modeCount; ++n) {
+        const double number = static_cast<double>(n) + 1.0;
+        const double omega = partialRatio(static_cast<int>(n) + 1, b) * fundamental;
+        const double heldRate = stringHeld + (b3 * ((omega * omega) - (fundamental * fundamental)));
+        // Once released, a damped partial dies at the damper's pace, or its own if that's faster.
+        const double releasedRate = damped ? std::max(heldRate, damper) : heldRate;
+        const double turn = omega / sampleRate;
+        // The bridge force per metre of the mode: the tension times its slope at the bridge, the
+        // far end from the hammer (whose strike position is measured from the near end), which
+        // is n pi / L, alternating in sign as sin(n pi x / L) ends rising or falling. Scaled to
+        // the key's gain below.
+        const double bridgeSide = n % 2 == 0 ? 1.0 : -1.0;
         coeffs.modes.at(n) = {
-            .cosStep = static_cast<float>(std::cos(step)),
-            .sinStep = static_cast<float>(std::sin(step)),
-            .weight = static_cast<float>(peak > 0.0 ? strengths.at(n) / peak : 0.0),
-            .heldDecay = factor(extraHeld, 1.0),
-            .releasedDecay = factor(extraReleased, 1.0),
-            .heldChunkDecay = factor(extraHeld, static_cast<double>(chunkSize)),
-            .releasedChunkDecay = factor(extraReleased, static_cast<double>(chunkSize))};
-        if (coeffs.modes.at(n).releasedDecay != coeffs.modes.at(n).heldDecay) {
+            .cosStep = static_cast<float>(std::cos(turn)),
+            .sinStep = static_cast<float>(std::sin(turn)),
+            .weight = static_cast<float>(bridgeSide * stringTension * number * pi / string.length),
+            .heldDecay = factor(heldRate, 1.0),
+            .releasedDecay = factor(releasedRate, 1.0),
+            .heldChunkDecay = factor(heldRate, static_cast<double>(chunkSize)),
+            .releasedChunkDecay = factor(releasedRate, static_cast<double>(chunkSize))};
+        if (releasedRate != heldRate) {
             coeffs.releaseChangesDecay = true;
         }
+        // A pinned stiff string's modes are still sines, so the hammer pushes mode n as its shape
+        // at the strike point allows: a push of F dt starts it ringing as 2 shape F dt / (mu L
+        // omega) sin(omega t).
+        const double shape = std::sin(number * pi * position);
+        const double decay = std::exp(-heldRate * step);
+        coeffs.strikeModes.at(n) = {.shape = shape,
+                                    .push = shape / (modalMass * omega),
+                                    .cosStep = decay * std::cos(omega * step),
+                                    .sinStep = decay * std::sin(omega * step)};
     }
-    return {.coeffs = coeffs, .state = {}};
+
+    // Scaled so the fastest hammer makes the key peak at its gain: while it touches the string,
+    // and ringing over the two periods of the fundamental after it leaves.
+    StringKey key{.coeffs = coeffs, .state = {}};
+    const auto window = static_cast<std::size_t>(2.0 * sampleRate / frequency);
+    const double peak = modeCount > 0 ? strikePeak(key, window) : 0.0;
+    const double scale = peak > 0.0 ? config->gain / peak : 0.0;
+    for (std::size_t n = 0; n < modeCount; ++n) {
+        key.coeffs.modes.at(n).weight = static_cast<float>(key.coeffs.modes.at(n).weight * scale);
+    }
+    return key;
 }
 
 StringKey strike(StringKey key, float velocity) noexcept {
     StringState& state = key.state;
-    // A ringing mode grows back to full size over the samples to the `regrowthChunks`th boundary
-    // from here, smoothly, as the hammer excites it again.
-    const auto samples =
-        static_cast<float>((chunkSize - state.sinceTrued) + ((regrowthChunks - 1) * chunkSize));
-    for (std::size_t n = 0; n < std::max(key.coeffs.renderedModes, state.soundingModes); ++n) {
+    const std::size_t modes = std::max(key.coeffs.renderedModes, state.soundingModes);
+    double where = 0.0;
+    for (std::size_t n = 0; n < modes; ++n) {
         ModeState& mode = state.modes.at(n);
-        const float radius = std::hypot(mode.cos, mode.sin);
-        if (n >= state.soundingModes || radius <= 0.0F) {
-            // Not sounding until now: start its waveform at zero, so it doesn't jump in.
-            mode.cos = 1.0F;
-            mode.sin = 0.0F;
-            mode.growth = 1.0F;
-        } else {
-            mode.growth = std::pow(1.0F / radius, 1.0F / samples);
-        }
-        mode.radius = 1.0F;
-        // Beyond the settings' modes this is 0: the partial stops.
         mode.weight = key.coeffs.modes.at(n).weight;
+        if (n >= state.soundingModes || mode.weight == 0.0F) {
+            // Not sounding until now, or no longer in the settings: it starts from rest.
+            mode = {.cos = 0.0F, .sin = 0.0F, .radius = 0.0F, .weight = mode.weight};
+        }
+        where += key.coeffs.strikeModes.at(n).shape * static_cast<double>(mode.sin);
     }
     state.soundingModes = key.coeffs.renderedModes;
-    state.growing = regrowthChunks;
-    state.level = static_cast<double>(velocity) * key.coeffs.gain;
+    // The hammer starts just touching the string, wherever it is.
+    state.hammer = {.position = where,
+                    .speed = hammerSpeed(velocity),
+                    .force = 0.0,
+                    .samples = 0,
+                    .flying = key.coeffs.modeCount > 0};
     state.released = false;
     return key;
 }
@@ -274,39 +301,173 @@ StringKey lift(StringKey key) noexcept {
 
 namespace {
 
-/// Below this a mode is silent beyond hearing (-120 dB under the string's level): it stops
-/// here, before it decays on into denormals, which are slow on many CPUs.
-constexpr float silentRadius = 1e-6F;
+/// The most the modes `modes` can sound at: their sizes times their weights.
+double loudnessOf(std::span<const ModeState> modes) noexcept {
+    double sum = 0.0;
+    for (const ModeState& mode : modes) {
+        sum += std::abs(static_cast<double>(mode.weight)) *
+               static_cast<double>(std::hypot(mode.cos, mode.sin));
+    }
+    return sum;
+}
 
 /// At a `chunkSize` boundary: puts each mode's point back on its circle, since turning by
 /// multiplication drifts off it by rounding, slowly. The circle's radius is where the mode's
-/// decay has taken it over the last `chunkSize` samples; full size once it has grown back after
-/// a strike; or wherever it is while growing, or when its decay changed between boundaries.
+/// decay has taken it over the last `chunkSize` samples, or wherever it is when the hammer, a
+/// release or new settings changed it between boundaries.
 void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes) noexcept {
-    const bool grown = state.growing == 1;
+    const double silent = coeffs.silenceThreshold * silentModeShare;
+    double loudness = 0.0;
     for (std::size_t n = 0; n < modes.size(); ++n) {
         ModeState& mode = modes[n];
         const float now = std::hypot(mode.cos, mode.sin);
-        if (grown) {
-            mode.radius = 1.0F;
-        } else if (state.growing > 0 || state.decayChanged) {
+        if (state.decayChanged) {
             mode.radius = now;
         } else {
             const ModeCoeffs& turn = coeffs.modes[n];
             mode.radius *= state.released ? turn.releasedChunkDecay : turn.heldChunkDecay;
         }
-        if (mode.radius < silentRadius || now <= 0.0F) {
+        const double heard = std::abs(static_cast<double>(mode.weight)) * mode.radius;
+        if (heard < silent || now <= 0.0F) {
             mode.radius = 0.0F;
             mode.cos = 0.0F;
             mode.sin = 0.0F;
         } else {
             mode.cos *= mode.radius / now;
             mode.sin *= mode.radius / now;
+            loudness += heard;
         }
     }
-    state.growing = state.growing > 0 ? state.growing - 1 : 0;
+    // Below the threshold the string has died away, held or not: it stops here, so it falls
+    // silent and isn't rendered again until it's struck.
+    if (loudness < coeffs.silenceThreshold && !state.hammer.flying) {
+        for (ModeState& mode : modes) {
+            mode.radius = 0.0F;
+            mode.cos = 0.0F;
+            mode.sin = 0.0F;
+        }
+        loudness = 0.0;
+    }
+    state.loudness = loudness;
     state.decayChanged = false;
     state.sinceTrued = 0;
+}
+
+/// Renders `out` while the hammer flies, sample by sample, and returns how many samples it
+/// rendered: all of them, or up to the one after which the hammer left.
+///
+/// Each substep is a half push, a move and a half push (a leapfrog, which keeps the energy the
+/// felt and the string trade from drifting): the felt's force F = K x^p pushes each mode as its
+/// shape allows and slows the hammer for half the substep; the modes turn and the hammer moves;
+/// the force is worked out again from the felt's new compression x, the hammer's position less the
+/// string's at the strike point, and pushes for the other half. The hammer has left once it's no
+/// longer squashing the felt and is moving back, or after `HammerCoeffs::maxSamples`.
+///
+/// The modes are worked in double precision within a sample and kept in single between samples,
+/// as the rest of the time, so the sound doesn't depend on where the blocks split.
+std::size_t renderStrike(StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
+                         std::span<float> out) noexcept {
+    const HammerCoeffs& felt = coeffs.hammer;
+    const double half = felt.step / 2.0;
+    HammerState& hammer = state.hammer;
+    std::array<double, maxModes> real{};
+    std::array<double, maxModes> imag{};
+    const auto push = [&](double impulse) {
+        for (std::size_t n = 0; n < modes.size(); ++n) {
+            real.at(n) += coeffs.strikeModes.at(n).push * impulse;
+        }
+        hammer.speed -= impulse / felt.mass;
+    };
+    std::size_t rendered = 0;
+    while (rendered < out.size() && hammer.flying) {
+        float sum = 0.0F;
+        for (std::size_t n = 0; n < modes.size(); ++n) {
+            real.at(n) = modes[n].cos;
+            imag.at(n) = modes[n].sin;
+            sum += modes[n].weight * modes[n].sin;
+        }
+        out[rendered] += sum;
+        double squash = 0.0;
+        for (std::size_t s = 0; s < felt.substeps; ++s) {
+            push(hammer.force * half);
+            double where = 0.0;
+            for (std::size_t n = 0; n < modes.size(); ++n) {
+                const StrikeModeCoeffs& mode = coeffs.strikeModes.at(n);
+                const double turned = (real.at(n) * mode.cosStep) - (imag.at(n) * mode.sinStep);
+                imag.at(n) = (imag.at(n) * mode.cosStep) + (real.at(n) * mode.sinStep);
+                real.at(n) = turned;
+                where += mode.shape * imag.at(n);
+            }
+            hammer.position += hammer.speed * felt.step;
+            squash = hammer.position - where;
+            hammer.force = squash > 0.0 ? felt.stiffness * std::pow(squash, felt.exponent) : 0.0;
+            push(hammer.force * half);
+        }
+        for (std::size_t n = 0; n < modes.size(); ++n) {
+            modes[n].cos = static_cast<float>(real.at(n));
+            modes[n].sin = static_cast<float>(imag.at(n));
+        }
+        ++rendered;
+        ++hammer.samples;
+        if ((squash <= 0.0 && hammer.speed <= 0.0) || hammer.samples >= felt.maxSamples) {
+            hammer.flying = false;
+            hammer.force = 0.0;
+        }
+    }
+    state.decayChanged = true;
+    if (!hammer.flying) {
+        state.loudness = loudnessOf(modes);
+    }
+    return rendered;
+}
+
+/// Renders `chunk`, all within one `chunkSize` stretch, while the hammer is off the string.
+///
+/// The modes are summed one group of `modeLanes` modes at a time. A group's modes don't depend on
+/// each other, so the CPU turns them all at once, instead of waiting on each step of one mode
+/// before the next.
+void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
+                std::span<float> chunk) noexcept {
+    std::array<float, chunkSize> sound{};
+    for (std::size_t group = 0; group < modes.size(); group += modeLanes) {
+        std::array<float, modeLanes> cos{};
+        std::array<float, modeLanes> sin{};
+        std::array<float, modeLanes> cosStep{};
+        std::array<float, modeLanes> sinStep{};
+        std::array<float, modeLanes> weight{};
+        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+            const ModeState& mode = modes[group + lane];
+            const ModeCoeffs& turn = coeffs.modes[group + lane];
+            // Each step also shrinks the point by the mode's decay.
+            const float scale = state.released ? turn.releasedDecay : turn.heldDecay;
+            cos[lane] = mode.cos;
+            sin[lane] = mode.sin;
+            cosStep[lane] = turn.cosStep * scale;
+            sinStep[lane] = turn.sinStep * scale;
+            weight[lane] = mode.weight;
+        }
+        for (std::size_t i = 0; i < chunk.size(); ++i) {
+            float sum = 0.0F;
+            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+                sum += weight[lane] * sin[lane];
+            }
+            // Turn each mode's point by one sample's phase step.
+            std::array<float, modeLanes> turned{};
+            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+                turned[lane] = (cos[lane] * cosStep[lane]) - (sin[lane] * sinStep[lane]);
+                sin[lane] = (sin[lane] * cosStep[lane]) + (cos[lane] * sinStep[lane]);
+            }
+            cos = turned;
+            sound[i] += sum;
+        }
+        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+            modes[group + lane].cos = cos[lane];
+            modes[group + lane].sin = sin[lane];
+        }
+    }
+    for (std::size_t i = 0; i < chunk.size(); ++i) {
+        chunk[i] += sound[i];
+    }
 }
 
 } // namespace
@@ -316,76 +477,24 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
     // state in place and returns it at the end.
     StringState& state = key.state;
     const StringCoeffs& coeffs = key.coeffs;
-    const double rate = state.released ? coeffs.releasedRate : coeffs.heldRate;
     const auto modes = std::span(state.modes).first(state.soundingModes);
 
-    // The modes are summed into `sound` a chunk of samples at a time, one group of `modeLanes`
-    // modes at a time. A group's modes don't depend on each other, so the CPU turns them all at
-    // once, instead of waiting on each step of one mode before the next.
-    //
     // Chunks end every `chunkSize` samples of the string's own count, wherever the blocks split,
     // and that's when the modes are put back on their circles (see `trueUp`). So the sound doesn't
     // depend on how it's cut into blocks: a live render and an offline one match sample for
     // sample.
     for (std::size_t start = 0; start < out.size();) {
         const std::size_t length = std::min(chunkSize - state.sinceTrued, out.size() - start);
-        const auto chunk = out.subspan(start, length);
+        auto chunk = out.subspan(start, length);
         start += length;
-        std::array<float, chunkSize> sound{};
-        for (std::size_t group = 0; group < modes.size(); group += modeLanes) {
-            std::array<float, modeLanes> cos{};
-            std::array<float, modeLanes> sin{};
-            std::array<float, modeLanes> cosStep{};
-            std::array<float, modeLanes> sinStep{};
-            std::array<float, modeLanes> weight{};
-            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-                const ModeState& mode = modes[group + lane];
-                const ModeCoeffs& turn = coeffs.modes[group + lane];
-                // Each step also shrinks the point by the mode's decay, or grows it back after a
-                // strike: the same all chunk long.
-                const float scale = state.growing > 0 ? mode.growth
-                                    : state.released  ? turn.releasedDecay
-                                                      : turn.heldDecay;
-                cos[lane] = mode.cos;
-                sin[lane] = mode.sin;
-                cosStep[lane] = turn.cosStep * scale;
-                sinStep[lane] = turn.sinStep * scale;
-                weight[lane] = mode.weight;
-            }
-            for (std::size_t i = 0; i < chunk.size(); ++i) {
-                float sum = 0.0F;
-                for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-                    sum += weight[lane] * sin[lane];
-                }
-                // Turn each mode's point by one sample's phase step.
-                std::array<float, modeLanes> turned{};
-                for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-                    turned[lane] = (cos[lane] * cosStep[lane]) - (sin[lane] * sinStep[lane]);
-                    sin[lane] = (sin[lane] * cosStep[lane]) + (cos[lane] * sinStep[lane]);
-                }
-                cos = turned;
-                sound[i] += sum;
-            }
-            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-                modes[group + lane].cos = cos[lane];
-                modes[group + lane].sin = sin[lane];
-            }
-        }
-        for (std::size_t i = 0; i < chunk.size(); ++i) {
-            chunk[i] += static_cast<float>(state.envelope * static_cast<double>(sound[i]));
-            state.level *= rate;
-            state.envelope += (state.level - state.envelope) * coeffs.attackCoeff;
-        }
         state.sinceTrued += length;
+        if (state.hammer.flying) {
+            chunk = chunk.subspan(renderStrike(state, coeffs, modes, chunk));
+        }
+        renderFree(state, coeffs, modes, chunk);
         if (state.sinceTrued == chunkSize) {
             trueUp(state, coeffs, modes);
         }
-    }
-    // Below the threshold the string has died away, held or not: stop it here, before its level
-    // decays on into denormals, which are slow on many CPUs.
-    if (state.level < coeffs.silenceThreshold && state.envelope < coeffs.silenceThreshold) {
-        state.level = 0.0;
-        state.envelope = 0.0;
     }
     return key;
 }
@@ -399,6 +508,15 @@ StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
     for (std::size_t n = fresh.coeffs.modeCount; n < live.state.soundingModes; ++n) {
         live.coeffs.modes.at(n) = before.modes.at(n);
         live.coeffs.modes.at(n).weight = 0.0F; // stops at the next strike
+        // Its turn over a substep, rescaled to the new settings' substep, so a hammer still on
+        // the string turns it at its own rate.
+        StrikeModeCoeffs kept = before.strikeModes.at(n);
+        const double steps = fresh.coeffs.hammer.step / before.hammer.step;
+        const double angle = std::atan2(kept.sinStep, kept.cosStep) * steps;
+        const double shrink = std::pow(std::hypot(kept.cosStep, kept.sinStep), steps);
+        kept.cosStep = shrink * std::cos(angle);
+        kept.sinStep = shrink * std::sin(angle);
+        live.coeffs.strikeModes.at(n) = kept;
     }
     // If the modes' decay changed, it did so partway to the next boundary.
     for (std::size_t n = 0; n < live.state.soundingModes; ++n) {
@@ -412,8 +530,7 @@ StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
 }
 
 bool isSilent(const StringKey& key) noexcept {
-    return key.state.level < key.coeffs.silenceThreshold &&
-           key.state.envelope < key.coeffs.silenceThreshold;
+    return !key.state.hammer.flying && key.state.loudness < key.coeffs.silenceThreshold;
 }
 
 } // namespace pianolab::models

@@ -188,13 +188,17 @@ Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const logging::
 pipe::SettingsSchema settingsSchema() {
     pipe::SettingsSchema result{.sections = {}, .settings = schema(), .presets = {}};
     for (auto& section : settings::describeSections()) {
+        std::vector<pipe::RetiredSetting> retired;
+        retired.reserve(section.retired.size());
+        for (auto& old : section.retired) {
+            retired.push_back({.name = std::move(old.name), .reason = std::move(old.reason)});
+        }
         result.sections.push_back({.name = std::move(section.name),
                                    .about = std::move(section.about),
                                    .devices = section.devices,
                                    .notSettable = std::move(section.notSettable),
                                    .notSettableReason = std::move(section.notSettableReason),
-                                   .retired = std::move(section.retired),
-                                   .retiredReason = std::move(section.retiredReason)});
+                                   .retired = std::move(retired)});
     }
     for (auto& preset : settings::describePresets()) {
         result.presets.push_back({.name = std::move(preset.name),

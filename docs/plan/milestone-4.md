@@ -20,8 +20,8 @@
 |---|---|---|
 | [4.1](#41-analysis-for-attacks) | Analysis for attacks: a constant-Q spectrogram, and each note's rise time and brightness over its attack | Done ([#43](https://github.com/kdaquila/piano-lab/pull/43)) |
 | [4.2](#42-curves) | Curves: settings that vary along the keyboard become curves of points, with an editor | Done ([#44](https://github.com/kdaquila/piano-lab/pull/44)) |
-| [4.3](#43-the-string-scale) | The string scale: each key's string as a piano maker chooses it (length, wire, winding), with presets; tension from the tuning, inharmonicity from the strings | In review |
-| [4.4](#44-the-hammer-strikes-the-string) | The hammer strikes the string: a felt hammer meeting the moving string, solved live, so the tone brightens with the hammer's speed | Not started |
+| [4.3](#43-the-string-scale) | The string scale: each key's string as a piano maker chooses it (length, wire, winding), with presets; tension from the tuning, inharmonicity from the strings | Done ([#45](https://github.com/kdaquila/piano-lab/pull/45)) |
+| [4.4](#44-the-hammer-strikes-the-string) | The hammer strikes the string: a felt hammer meeting the moving string, solved live, so the tone brightens with the hammer's speed | In review |
 | [4.5](#45-touch) | Touch: MIDI velocity to hammer speed through an adjustable curve, and the soft-to-loud range calibrated | Not started |
 
 ## 4.1 Analysis for attacks
@@ -128,17 +128,29 @@
   - The partials' starting levels from a fixed contact time (step 2.1's formula). The contact time now comes out of the strike, shorter for a faster hammer.
   - `string.attackT60`'s glide toward the struck level: the strike shapes the attack itself.
   - Velocity as a plain volume scale: velocity becomes the hammer's speed (step 4.5 gives it its curve; until then a straight line over real hammers' range, about 1 to 6 m/s).
-- **The same loudness at the top:** the fastest hammer still makes the key peak near `string.gain`, so the keyboard stays balanced and nothing clips.
+- **The same loudness at the top:** the fastest hammer still makes the key peak near `string.gain`, so the keyboard stays balanced and nothing clips. (At the top keys the strike itself is the peak, and their ringing is quieter: see below.)
 - **Cost kept in hand:** the strike is solved only while the hammer touches the string. The benchmark gains a worst case of many keys struck at once, and the plan records its cost.
 
 **Acceptance checks:**
 - A faster hammer gives a louder and brighter note, at the bottom, middle and top of the keyboard, measured with 4.1's brightness. The contact time shortens as the hammer speeds up, within the range measured on real pianos (a few milliseconds in the bass, well under one in the treble).
-- At the hammer's speed for the old full velocity, the partials' levels are close to step 2.1's, so the defaults still sound like the same piano at forte.
+- The partials' levels are those the strike leaves, checked against an independent model of it. (This was "close to step 2.1's at forte"; it changed while building, as the built-in hammers became measured ones: see below.)
 - The strike position's missing partials are still missing.
 - Re-striking a ringing string is click-free, and the strike depends on the string's motion (a re-strike differs from a strike on a string at rest).
 - The engine-correctness tests still pass: exact timing, no allocation, determinism, click-free settings changes.
 - Many keys struck at once stay well inside the CPU budget.
 - Manual: you play it, and loud notes ring bright while soft ones are round, not just quieter.
+
+**Decided while building it:**
+- **The built-in hammers are measured ones:** Chaigne and Askenfelt's C2, C4 and C7 hammers (JASA 95(2), 1994, Table I), the keys between them in between and the keys beyond level: mass 4.9, 2.97 and 2.2 g, K 4e8, 4.5e9 and 1e12 N/m^p, p 2.3, 2.5 and 3.0. At full speed they stay on the string about 2.8 ms at C2 and 0.6 ms at C7. Settings: `hammer.mass` (now 0.5 to 50 g), `hammer.feltStiffness` (1e3 to 1e15) and `hammer.feltExponent` (1 to 5), each a curve. `hammer.stiffness` (a linear spring) and `string.attackT60` are reported as no longer used, with why, and dropped on the next save.
+- **What it changes, measured against step 2.1's formula** (with an offline model at forte): A4 is much as before; the bass is brighter (A1's 2nd to 6th partials 5 to 8 dB up against its fundamental), and the top darker, as the measured hammers are softer there than the old formula's 0.7 ms contact. That is the real hammers' balance, so the acceptance check against step 2.1 was replaced by one against an independent model of the strike.
+- **Velocity is the hammer's speed,** a straight line from 0.1 m/s to 6 m/s, as Boutillon measured from pianissimo to fortissimo (JASA 83(2), 1988; 0.11 to 6.83 m/s), until step 4.5's touch.
+- **The string is its modes, each a mass mu L / 2 on a spring at its own frequency** (the string's weight from 4.3). Each mode's state is a point turning on a circle, as before, now in metres: its displacement and speed. The felt's force pushes each mode by sin(n pi b) at the strike point; the bridge hears each mode in proportion to its number, with alternate modes' signs flipped (the string's slope at the bridge, the far end from the hammer, T n pi / L cos(n pi)). The near end's slope, with no flips, would put a spike of twice the ringing's peak at the strike.
+- **The contact is worked out in substeps,** a leapfrog (half a push, each mode's exact turn, half a push), which keeps the energy the hammer gives the string within 1% of what it loses, at any sample rate from 8 kHz to 384 kHz. Enough substeps are taken that the stiffest the felt gets, at the fastest hammer, is resolved (up to 256 a sample, in the treble). The hammer leaves when its felt is no longer squashed and it's moving away, or after 50 ms at most; until then it can bounce and strike again.
+- **Every mode carries its whole decay each sample,** so the old level envelope, attack glide and regrowth are gone. A note is silent once its modes' summed size at the bridge falls below `string.silenceThreshold`.
+- **`string.gain` is the true peak, the strike included** (the owner's choice): each key's output is scaled so the fastest hammer makes it peak at `gain`, over the contact and the first two periods of ringing after it, so nothing clips. Below the top octave the ringing is the peak, so the keyboard stays balanced. At the top, the push the bridge feels while the hammer touches is louder than the ringing (C8 keeps a few percent of the hammer's energy), so the top keys ring quieter: C8 by about 4 to 15 dB, depending on its strings. Much of that push is the model's: with only the few modes below the Nyquist frequency, it isn't smoothed out as the missing modes would smooth it. Adding the missing modes' share back as one static term made a sharp thump at every strike, which the click tests rejected, so the push the bridge feels during the contact moves to milestone 6, with the strike's knock.
+- **The analysis numbers a note's overtones from the lowest up,** refitting B as it goes. A hard strike now sounds A0's partials up to the 64th, and high up a smaller B with every partial numbered one higher fits them as well, which the old fit (all numbered at once by a first guess) settled on: A0 measured 4.8e-5 for 5.5e-5.
+- **Renders don't depend on the block size:** the modes are rounded to single precision every sample, so the same notes render the same whether in 1-sample or 8192-sample blocks.
+- **The cost:** the benchmark's new worst case strikes all 88 keys at once at full speed; the 10 ms block that holds every contact takes about 58% of its time to render (this computer, 2026-12-03), against about 14% for the same 88 strings ringing. That's inside the budget for the one block it lasts, and a real chord strikes far fewer keys. If it gets tight, the substeps are the lever: they're sized for the stiffest the felt gets at the fastest hammer.
 
 ## 4.5 Touch
 

@@ -134,15 +134,20 @@ struct SettingInfo {
     std::optional<std::vector<std::string>> replaces;
 };
 
+/// A setting a section no longer uses, and why.
+struct RetiredSetting {
+    std::string name;
+    std::string reason;
+};
+
 /// One section of the settings file, as the web server's settings layer reads and writes it.
 struct SectionInfo {
-    std::string name;                 ///< e.g. "string"
-    std::string about;                ///< one line on what it's for, for the file
-    bool devices = false;             ///< it sets up the audio or MIDI devices, not the piano
-    std::string notSettable;          ///< a name the section can't set; empty when there's none
-    std::string notSettableReason;    ///< why `notSettable` can't be set there
-    std::vector<std::string> retired; ///< names the section no longer uses; may be empty
-    std::string retiredReason;        ///< why `retired` are no longer used
+    std::string name;                    ///< e.g. "string"
+    std::string about;                   ///< one line on what it's for, for the file
+    bool devices = false;                ///< it sets up the audio or MIDI devices, not the piano
+    std::string notSettable;             ///< a name the section can't set; empty when there's none
+    std::string notSettableReason;       ///< why `notSettable` can't be set there
+    std::vector<RetiredSetting> retired; ///< names the section no longer uses; may be empty
 };
 
 /// A preset: several settings set together, e.g. a whole piano's strings.

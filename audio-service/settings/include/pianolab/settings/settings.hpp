@@ -163,6 +163,12 @@ struct SettingInfo {
 /// tables.
 [[nodiscard]] std::vector<SettingInfo> describeSettings();
 
+/// A setting a section held in older versions but no longer uses.
+struct RetiredSetting {
+    std::string name;   ///< e.g. "bassInharmonicityA0"
+    std::string reason; ///< why it's no longer used, for the message when a file still has it
+};
+
 /// One section of the settings file, described for whoever reads and writes the file.
 struct SectionInfo {
     std::string name;     ///< e.g. "string"; its settings are named "string.gain", ...
@@ -173,9 +179,8 @@ struct SectionInfo {
     std::string notSettable;
     std::string notSettableReason; ///< why `notSettable` can't be set here
     /// Names this section held in older versions but no longer uses, e.g.
-    /// `bassInharmonicityA0` in `[string]`. The file reports them with `retiredReason`.
-    std::vector<std::string> retired;
-    std::string retiredReason; ///< why `retired` are no longer used
+    /// `bassInharmonicityA0` in `[string]`, each with why: the file reports them so.
+    std::vector<RetiredSetting> retired;
 };
 
 /// Every section of the settings file, in the order the file lists them.

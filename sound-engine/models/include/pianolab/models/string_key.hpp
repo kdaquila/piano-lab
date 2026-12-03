@@ -17,8 +17,25 @@
 /// is held, and the damper stops it when the key is released.
 ///
 /// The modes are the string's partials, up to the `detail` setting and below the Nyquist
-/// frequency, so nothing aliases. How loud each starts comes from the hammer (see `hammer.hpp`):
-/// where it strikes and how long its felt stays on.
+/// frequency, so nothing aliases.
+///
+/// **The strike** is worked out live, against the moving string (see `hammer.hpp` for the
+/// hammer). While the hammer touches the string, each sample the felt's force comes from how far
+/// it's squashed: the hammer's position less the string's at the strike point, the sum of the
+/// modes' displacements there. The force pushes each mode as its shape at the strike point allows,
+/// and slows the hammer, until the hammer bounces off. Each mode is a resonator whose response to
+/// a push is exact (Bank, Zambon and Fontana 2010), and the felt's force is updated several times a
+/// sample where it's stiff enough to need it (`HammerCoeffs::substeps`), so the strike is stable
+/// at any sample rate. A ringing string struck again meets the hammer as it's moving, as a real
+/// one does.
+///
+/// **What's heard** is the force the string puts on the bridge, its tension times its slope
+/// there, at the far end from the hammer: mode n gives it in proportion to n times its
+/// displacement, with alternate modes' signs flipped. So partial n's level is its
+/// shape at the strike point times the felt force's spectrum at its frequency, which makes a
+/// faster hammer, with its shorter, harder contact, brighter. Each key is scaled so the fastest
+/// hammer makes it peak at `gain`, the strike included: at the top keys the push the bridge
+/// feels while the hammer touches is the peak, and the ringing is quieter.
 ///
 /// The string is stiff, as piano wire is, so its partials sit sharp of whole multiples of its
 /// fundamental: partial n of a string pinned at both ends sounds at n f0 sqrt(1 + B n^2), where f0
@@ -54,14 +71,9 @@ static_assert(maxModes % modeLanes == 0);
 
 /// Settings shared by every string. The defaults are the built-in settings.
 struct StringConfig {
-    /// Peak amplitude at full velocity, as the strike starts the partials in step. A stiff
-    /// string's partials then drift out of step, so its peak wanders around this, up to about a
-    /// third above it at the top of the keyboard. Kept well below 1.0 so several keys can sound
-    /// together.
+    /// Peak amplitude of a key struck by the fastest hammer, from the strike to a little after the
+    /// hammer leaves. Kept well below 1.0 so several keys can sound together.
     double gain = 0.25;
-    /// How fast a strike reaches its level: the time to close 60 dB of the gap, in seconds.
-    /// Short enough to sound instant, long enough to avoid a click.
-    double attackT60 = 0.005;
     /// How long a held note takes to fall by 60 dB, in seconds, along the keyboard (see
     /// `engine_core::Curve`).
     engine_core::Curve decayT60{{engine_core::lowestNote, 30.0}, {engine_core::highestNote, 1.0}};
@@ -109,14 +121,6 @@ inline constexpr std::tuple stringConfigFields{
         .max = 1.0,
         .unit = "",
         .description = "Peak amplitude of one key at full velocity",
-    },
-    engine_core::Field<StringConfig, double>{
-        .name = "attackT60",
-        .member = &StringConfig::attackT60,
-        .min = 0.0005,
-        .max = 1.0,
-        .unit = "s",
-        .description = "Time for a strike to settle within 60 dB of its level",
     },
     engine_core::CurveField<StringConfig>{
         .name = "decayT60",
@@ -241,7 +245,8 @@ inline constexpr double maxStringInharmonicity = 1.0;
 [[nodiscard]] engine_core::Validated<StringConfig> validate(const StringConfig& config,
                                                             std::string_view prefix = "");
 
-/// One mode's fixed values: how far it turns each sample, and how loud it is.
+/// One mode's fixed values for rendering: how far it turns each sample, how fast it decays and
+/// how loud it is.
 ///
 /// Single precision, like the mode's state, so the CPU turns twice as many modes at once. It's
 /// plenty: the phase step's rounding moves a pitch by well under a thousandth of a cent, and the
@@ -249,9 +254,10 @@ inline constexpr double maxStringInharmonicity = 1.0;
 struct ModeCoeffs {
     float cosStep = 1.0F; ///< cos of the phase step per sample
     float sinStep = 0.0F; ///< sin of the phase step per sample
-    float weight = 0.0F;  ///< its share of the string's level; 0 for a padding mode
-    /// How much faster than the string's level it decays, as a factor per sample: 1 for the
-    /// fundamental, less for higher partials. While the key is held, and once it's released.
+    /// How much it gives the sound per metre of displacement (the bridge force it makes, scaled
+    /// to the key's gain); 0 for a padding mode.
+    float weight = 0.0F;
+    /// How much it decays, as a factor per sample: while the key is held, and once it's released.
     float heldDecay = 1.0F;
     float releasedDecay = 1.0F;
     /// The same factors over `chunkSize` samples.
@@ -259,49 +265,77 @@ struct ModeCoeffs {
     float releasedChunkDecay = 1.0F;
 };
 
+/// One mode's fixed values for the strike, in double precision: the felt's force is the
+/// difference of two nearly equal positions.
+struct StrikeModeCoeffs {
+    double shape = 0.0; ///< its shape at the strike point, sin(n pi b)
+    /// How far one newton-second of the hammer's push moves it, in metres: 2 shape / (mu L omega).
+    double push = 0.0;
+    double cosStep = 1.0; ///< its turn over one substep, decay included
+    double sinStep = 0.0;
+};
+
+/// The key's hammer, ready to strike.
+struct HammerCoeffs {
+    double mass = 1.0;      ///< kg
+    double stiffness = 0.0; ///< the felt's K, in N/m^p
+    double exponent = 1.0;  ///< the felt's p
+    /// How many times a sample the felt's force is worked out while the hammer touches the string:
+    /// enough that the stiffest contact the fastest hammer makes stays stable.
+    std::size_t substeps = 1;
+    double step = 0.0; ///< a substep, in seconds
+    /// The longest the hammer is followed after a strike, in samples, even if it hasn't left.
+    std::size_t maxSamples = 0;
+};
+
 /// Values derived once from the configuration, the key and the sample rate.
 struct StringCoeffs {
     std::array<ModeCoeffs, maxModes> modes{};
+    std::array<StrikeModeCoeffs, maxModes> strikeModes{};
+    HammerCoeffs hammer;
     std::size_t modeCount = 0; ///< the modes that sound; 0 if even the fundamental can't
     /// The modes rendered: `modeCount` rounded up to a whole number of `modeLanes` groups.
     std::size_t renderedModes = 0;
-    double gain = 0.0;
-    double attackCoeff = 0.0;  ///< per-sample glide toward the struck level
-    double heldRate = 1.0;     ///< per-sample level factor while the key is held
-    double releasedRate = 1.0; ///< per-sample level factor once the key is released
-    /// True when releasing the key changes how fast some mode decays beyond the string's level.
+    /// True when releasing the key changes how fast some mode decays.
     bool releaseChangesDecay = false;
     double silenceThreshold = 0.0;
 };
 
-/// A mode's running state: where it is in its cycle, as a point on a circle whose radius is how
-/// far the mode has decayed beyond the string's level (1 just after a strike).
+/// A mode's running state: its displacement, in metres, as the imaginary part of a point turning
+/// on a circle whose radius is the mode's size.
 struct ModeState {
-    float cos = 1.0F;
-    float sin = 0.0F;    ///< the mode's waveform; starts at 0, so a strike doesn't jump
-    float radius = 1.0F; ///< the radius the point should be at, put right every `chunkSize`
-    /// While it grows back after a re-strike (see `strike`): its growth factor per sample.
-    float growth = 1.0F;
-    /// How loud it sounds: its weight from the last strike. Hammer and detail settings shape the
-    /// strike, so a change to them is heard from the next one, never mid-note.
+    float cos = 0.0F;
+    float sin = 0.0F;    ///< the mode's displacement; it starts at 0, so a strike doesn't jump
+    float radius = 0.0F; ///< the radius the point should be at, put right every `chunkSize`
+    /// How loud it sounds: its weight from the last strike. Settings that change it are heard
+    /// from the next strike, never mid-note.
     float weight = 0.0F;
 };
 
-/// The running state. The level is double precision, for accuracy over long notes; the modes are
-/// single (see `ModeCoeffs`).
+/// The hammer, from the strike until it has left the string.
+struct HammerState {
+    double position = 0.0;   ///< m, in the direction it strikes
+    double speed = 0.0;      ///< m/s
+    double force = 0.0;      ///< the felt's, in newtons, as of the last substep
+    std::size_t samples = 0; ///< since the strike
+    bool flying = false;     ///< true until it has bounced off
+};
+
+/// The running state. The modes are single precision (see `ModeCoeffs`), except while the
+/// hammer touches the string.
 struct StringState {
     std::array<ModeState, maxModes> modes{};
     /// The modes rendered: those the last strike set sounding, rounded up to whole groups.
     std::size_t soundingModes = 0;
-    double level = 0.0;    ///< the level the string rings at, decaying every sample
-    double envelope = 0.0; ///< the level heard, gliding toward `level` (the attack)
+    HammerState hammer;
+    /// The most the string can sound at: the sum of its modes' sizes times their weights, as of
+    /// the last time the modes were put right or the hammer left.
+    double loudness = 0.0;
     /// Samples rendered since the modes were last put back on their circles (see `renderAdd`).
     std::size_t sinceTrued = 0;
-    /// How many more `chunkSize` boundaries the modes keep growing back after a strike.
-    std::size_t growing = 0;
-    /// True when something changed the modes' decay partway between two boundaries (a release,
-    /// new settings): the next boundary takes their radii as they are, instead of putting them
-    /// right.
+    /// True when something changed the modes' size or decay partway between two boundaries (the
+    /// hammer, a release, new settings): the next boundary takes their radii as they are, instead
+    /// of putting them right.
     bool decayChanged = false;
     bool released = true;
 };
@@ -310,19 +344,11 @@ struct StringState {
 /// most it sums at once.
 inline constexpr std::size_t chunkSize = 64;
 
-/// How many `chunkSize` boundaries a re-struck mode takes to grow back to full size: about 5 ms,
-/// like the attack, so a re-strike brightens the note again without a click.
-inline constexpr std::size_t regrowthChunks = 4;
-
 /// One key's string: its fixed coefficients and its running state.
 struct StringKey {
     StringCoeffs coeffs;
     StringState state;
 };
-
-/// The per-sample smoothing coefficient that closes 60 dB of the gap to a target in
-/// `t60Seconds`, at `sampleRate` samples per second.
-[[nodiscard]] double t60Coeff(double t60Seconds, double sampleRate) noexcept;
 
 /// The held-note T60 of MIDI `note`, from the `decayT60` curve.
 [[nodiscard]] double decayT60(const StringConfig& config, int note) noexcept;
@@ -352,17 +378,17 @@ struct StringKey {
                                        double sampleRate) noexcept;
 
 /// A silent string for MIDI `note`, sounding at `frequency` hertz, struck by `hammer`,
-/// prepared for `sampleRate`. Its partials are scaled together so that, struck at full
-/// velocity, the string peaks at `gain` whatever its detail.
+/// prepared for `sampleRate`. It's scaled so the fastest hammer makes it peak at `gain`,
+/// whatever its detail.
 [[nodiscard]] StringKey makeStringKey(int note, double frequency,
                                       const engine_core::Valid<StringConfig>& config,
                                       const engine_core::Valid<HammerConfig>& hammer,
                                       double sampleRate) noexcept;
 
-/// The key is pressed: the string's level jumps to the one for this velocity, and the sound
-/// glides there quickly. Each mode's phase carries on, so re-striking a ringing string changes
-/// its level smoothly instead of clicking. The strike sets each partial's weight from the
-/// current settings; a partial that wasn't sounding starts from zero.
+/// The key is pressed: its hammer flies at the string at the speed `velocity` (0-1) gives it,
+/// starting just where the string is, so the felt meets it from the next sample on, however it's
+/// moving. The strike sets each partial's weight from the current settings; a partial that
+/// wasn't sounding starts from rest.
 [[nodiscard]] StringKey strike(StringKey key, float velocity) noexcept;
 
 /// The key is released: the damper comes down (if the key has one) and the sound dies faster.
@@ -376,12 +402,14 @@ struct StringKey {
 [[nodiscard]] StringKey renderAdd(StringKey key, std::span<float> out) noexcept;
 
 /// `live` with the settings of `fresh` (the same key, built from new settings), keeping its
-/// sound: each mode's phase and the level carry on, so a ringing string changes pitch or decay
+/// sound: each mode's displacement carries on, so a ringing string changes pitch or decay
 /// without a click. Gain, hammer and detail changes are heard from the next strike: they shape
-/// the strike, and changing a ringing partial's weight would make it jump.
+/// the strike, and changing a ringing partial's weight would make it jump. (A hammer still on the
+/// string meets the new felt at once; that moves the string, not its sound, so nothing jumps.)
 [[nodiscard]] StringKey adopt(StringKey live, const StringKey& fresh) noexcept;
 
-/// True when the key has died away below its silence threshold, whether held or released.
+/// True when the key has died away below its silence threshold, whether held or released, and
+/// its hammer has left the string.
 [[nodiscard]] bool isSilent(const StringKey& key) noexcept;
 
 } // namespace pianolab::models
