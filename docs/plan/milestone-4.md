@@ -21,7 +21,7 @@
 | [4.1](#41-analysis-for-attacks) | Analysis for attacks: a constant-Q spectrogram, and each note's rise time and brightness over its attack | Done ([#43](https://github.com/kdaquila/piano-lab/pull/43)) |
 | [4.2](#42-curves) | Curves: settings that vary along the keyboard become curves of points, with an editor | Done ([#44](https://github.com/kdaquila/piano-lab/pull/44)) |
 | [4.3](#43-the-string-scale) | The string scale: each key's string as a piano maker chooses it (length, wire, winding), with presets; tension from the tuning, inharmonicity from the strings | Done ([#45](https://github.com/kdaquila/piano-lab/pull/45)) |
-| [4.4](#44-the-hammer-strikes-the-string) | The hammer strikes the string: a felt hammer meeting the moving string, solved live, so the tone brightens with the hammer's speed | In review |
+| [4.4](#44-the-hammer-strikes-the-string) | The hammer strikes the string: a felt hammer meeting the moving string, solved live, so the tone brightens with the hammer's speed | Done ([#46](https://github.com/kdaquila/piano-lab/pull/46)) |
 | [4.5](#45-touch) | Touch: MIDI velocity to hammer speed through an adjustable curve, and the soft-to-loud range calibrated | Not started |
 
 ## 4.1 Analysis for attacks
