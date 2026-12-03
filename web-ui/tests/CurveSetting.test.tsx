@@ -149,6 +149,21 @@ describe('a curve setting', () => {
         expect(curve?.map(([key]) => key)).toEqual([21, 60, 108]);
     });
 
+    it('chooses the point already on a tapped key, adding none', () => {
+        const { sender } = setUp([
+            [21, 11],
+            [60, 7],
+            [108, 3.5],
+        ]);
+        fireEvent.pointerDown(screen.getByTestId('curve-plot'), {
+            pointerId: 1,
+            clientX: xOfKey(60),
+            clientY: plotGeometry.top + 10,
+        });
+        expect(sent(sender)).toEqual([]);
+        expect(screen.getByRole('textbox', { name: 'Key' })).toHaveProperty('value', '60');
+    });
+
     it('drags a point by finger, and sends where it ends up', () => {
         const { sender } = setUp();
         const finger = { pointerId: 1, pointerType: 'touch' };

@@ -104,6 +104,7 @@ describe.skipIf(lanAddress === undefined)('the network listener', () => {
     };
     const settings: Settings = {
         schema: [],
+        presets: [],
         values: () => ({}),
         check: () => undefined,
         change: () => Promise.resolve({}),

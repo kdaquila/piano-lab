@@ -4,6 +4,7 @@
 #include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/keys.hpp>
 #include <pianolab/models/hammer.hpp>
+#include <pianolab/models/string_scales.hpp>
 
 #include <array>
 #include <cstddef>
@@ -27,11 +28,12 @@
 /// (1 + B)) times it. A pinned stiff string's mode shapes are still sines, so the hammer's strike
 /// position silences the same partials as on a flexible string.
 ///
-/// B along the keyboard follows the two-bridge model of Rigaud, David and Daudet, "A parametric
-/// model and estimation techniques for the inharmonicity and tuning of the piano", JASA 133(5),
-/// 2013: log B is a straight line on each bridge, and B is the sum of the two. The treble bridge's
-/// line is much the same on every piano (their fit over six pianos); the bass bridge's, where
-/// wound strings make B rise again toward A0, is each piano's own, and comes from the settings.
+/// B comes from each key's string as designed (see `string_scales.hpp`): its speaking length L,
+/// its steel core of diameter d and Young's modulus E, and on the bass strings a copper winding,
+/// which adds weight but almost no stiffness. The tuner sets the tension T that brings the string
+/// to its pitch: T = 4 mu (L f0)^2, mu its weight per metre and f0 its flexible-string fundamental.
+/// Then B = pi^3 E d^4 / (64 T L^2) (Fletcher 1964). So B jumps where the bass bridge ends and
+/// the strings get longer, and rises toward C8 as they get short, as measured on real pianos.
 ///
 /// Sources: the modal approach (a string as a sum of exponentially decaying partials) follows
 /// Bank, Zambon and Fontana, "A modal-based real-time piano synthesizer", IEEE Trans. Audio,
@@ -82,17 +84,20 @@ struct StringConfig {
     /// 1e-5 is -100 dB.
     double silenceThreshold = 1e-5;
     /// How stiff the strings are, as a scale on every key's inharmonicity coefficient B: 1 is the
-    /// built-in concert grand, 0 a perfectly flexible string whose partials are harmonic.
+    /// strings' own, as designed, and 0 a perfectly flexible string whose partials are harmonic.
     double inharmonicity = 1.0;
-    /// The bass bridge's share of B at A0: how inharmonic the wound strings make the bottom of
-    /// the keyboard. With `bassInharmonicityFall`, the voicing of the bass. The defaults are Rigaud
-    /// et al.'s typical grand (their sB = -8.9e-2 and yB = -7, from which 1.4e-4 and 2.9 come),
-    /// a starting point for a large grand's long bass strings, not a measurement of one.
-    double bassInharmonicityA0 = 1.4e-4;
-    /// How many times smaller the bass bridge's share of B gets for each octave up from A0. Above
-    /// the bass, the treble bridge's share takes over: it's fixed, as treble strings are much the
-    /// same on every piano.
-    double bassInharmonicityFall = 2.9;
+    /// Each key's speaking length, in millimetres, along the keyboard. The built-in strings are
+    /// the concert grand's (see `string_scales.hpp`).
+    engine_core::Curve length = lengthCurve(concertGrandScale);
+    /// Each key's steel core (the whole wire on a plain string): its diameter in millimetres.
+    engine_core::Curve coreDiameter = coreCurve(concertGrandScale);
+    /// How many keys from A0 up have copper-wound strings.
+    std::size_t woundStrings = concertGrandScale.woundStrings;
+    /// The copper winding wire's diameter on the wound strings, in millimetres. Keys above the
+    /// wound ones are plain, whatever this says there.
+    engine_core::Curve windingDiameter = windingCurve(concertGrandScale);
+    /// The core's Young's modulus, in gigapascals: how stiff its steel is.
+    engine_core::Curve youngsModulus{{engine_core::lowestNote, 202.0}};
 };
 
 /// Every `StringConfig` setting, declared once: name, range, unit and description.
@@ -169,31 +174,67 @@ inline constexpr std::tuple stringConfigFields{
         .min = 0.0,
         .max = 4.0,
         .unit = "",
-        .description = "How stiff the strings are: 1 is a concert grand, 0 harmonic partials",
+        .description = "How stiff the strings are: 1 is as designed, 0 harmonic partials",
     },
-    engine_core::Field<StringConfig, double>{
-        .name = "bassInharmonicityA0",
-        .member = &StringConfig::bassInharmonicityA0,
-        .min = 0.0,
-        .max = 0.01,
-        .unit = "",
-        .description = "Inharmonicity coefficient B the wound bass strings give A0",
+    engine_core::CurveField<StringConfig>{
+        .name = "length",
+        .member = &StringConfig::length,
+        .min = 10.0,
+        .max = 10'000.0,
+        .unit = "mm",
+        .description = "Speaking length of each key's string",
+        .replacesLow = {},
+        .replacesHigh = {},
     },
-    engine_core::Field<StringConfig, double>{
-        .name = "bassInharmonicityFall",
-        .member = &StringConfig::bassInharmonicityFall,
+    engine_core::CurveField<StringConfig>{
+        .name = "coreDiameter",
+        .member = &StringConfig::coreDiameter,
+        .min = 0.1,
+        .max = 10.0,
+        .unit = "mm",
+        .description = "Diameter of each string's steel core (the whole wire on a plain string)",
+        .replacesLow = {},
+        .replacesHigh = {},
+    },
+    engine_core::Field<StringConfig, std::size_t>{
+        .name = "woundStrings",
+        .member = &StringConfig::woundStrings,
+        .min = 0,
+        .max = engine_core::keyCount,
+        .unit = "keys",
+        .description = "How many keys from A0 up have copper-wound strings",
+    },
+    engine_core::CurveField<StringConfig>{
+        .name = "windingDiameter",
+        .member = &StringConfig::windingDiameter,
+        .min = 0.05,
+        .max = 10.0,
+        .unit = "mm",
+        .description = "Diameter of the copper winding wire on the wound strings",
+        .replacesLow = {},
+        .replacesHigh = {},
+    },
+    engine_core::CurveField<StringConfig>{
+        .name = "youngsModulus",
+        .member = &StringConfig::youngsModulus,
         .min = 1.0,
-        .max = 100.0,
-        .unit = "",
-        .description = "How many times the bass strings' B falls each octave up from A0",
+        .max = 1000.0,
+        .unit = "GPa",
+        .description = "Young's modulus of each string's core: how stiff its steel is",
+        .replacesLow = {},
+        .replacesHigh = {},
     },
 };
 
-/// The treble bridge's line of log B against the MIDI note m: log B = trebleSlope m +
-/// trebleIntercept. Rigaud et al.'s fit over six pianos, close to Young's from the strings'
-/// design (9.44e-2 and -13.68): B is about 3e-4 at middle C and 0.026 at C8.
-inline constexpr double trebleSlope = 9.26e-2;
-inline constexpr double trebleIntercept = -13.64;
+/// The strings' materials: piano wire (the steel core), as Chabassier and Duruflé give it, and
+/// the copper winding. Densities in kg/m^3.
+inline constexpr double steelDensity = 7850.0;
+inline constexpr double copperDensity = 8920.0;
+
+/// The largest inharmonicity coefficient a string's design gives, before the `inharmonicity`
+/// scale: a string so stiff for its tension that half the force holding its pitch is its own
+/// stiffness. Real strings stay below 0.03; this only keeps odd designs safe.
+inline constexpr double maxStringInharmonicity = 1.0;
 
 /// Validates a string configuration. Always returns a usable one: out-of-range values are
 /// replaced with the built-in defaults, each reported as an `Error` prefixed with `prefix`.
@@ -286,9 +327,20 @@ struct StringKey {
 /// The held-note T60 of MIDI `note`, from the `decayT60` curve.
 [[nodiscard]] double decayT60(const StringConfig& config, int note) noexcept;
 
-/// The inharmonicity coefficient B of MIDI `note`'s string: the bass and treble bridges' shares
-/// added, times `inharmonicity`.
-[[nodiscard]] double inharmonicity(const StringConfig& config, int note) noexcept;
+/// The weight per metre of MIDI `note`'s string, in kg/m: its steel core, and its copper
+/// winding if it's wound. Close-wound round wire weighs pi/4 of a solid tube its size:
+/// rho pi^2 w (d + w) / 4 a metre, for winding wire w on core d.
+[[nodiscard]] double linearDensity(const StringConfig& config, int note) noexcept;
+
+/// The tension, in newtons, that brings MIDI `note`'s string to sound its first partial at
+/// `pitch` hertz: T = 4 mu (L f0)^2, where f0 = pitch / sqrt(1 + B) is its flexible-string
+/// fundamental (B before the `inharmonicity` scale, which voices the sound, not the string).
+[[nodiscard]] double tension(const StringConfig& config, int note, double pitch) noexcept;
+
+/// The inharmonicity coefficient B of MIDI `note`'s string tuned to `pitch` hertz, times
+/// `inharmonicity`: pi^3 E d^4 / (64 T L^2) on its core (Fletcher 1964), at most
+/// `maxStringInharmonicity` before the scale.
+[[nodiscard]] double inharmonicity(const StringConfig& config, int note, double pitch) noexcept;
 
 /// How many times the key's pitch (its first partial) partial `number` sounds at, on a string of
 /// inharmonicity `b`: number sqrt((1 + b number^2) / (1 + b)). Exactly `number` when b is 0.

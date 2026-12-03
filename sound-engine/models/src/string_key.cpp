@@ -37,13 +37,65 @@ double decayT60(const StringConfig& config, int note) noexcept {
     return engine_core::curveAt(config.decayT60, note);
 }
 
-double inharmonicity(const StringConfig& config, int note) noexcept {
-    const double m = note;
-    const double treble = std::exp((trebleSlope * m) + trebleIntercept);
-    const double octavesUp = (m - engine_core::lowestNote) / 12.0;
-    const double bass =
-        config.bassInharmonicityA0 * std::pow(config.bassInharmonicityFall, -octavesUp);
-    return config.inharmonicity * (treble + bass);
+namespace {
+
+constexpr double metresPerMm = 1e-3;
+constexpr double pascalsPerGpa = 1e9;
+
+/// What sets MIDI `note`'s string's pitch and stiffness, in SI units.
+struct StringPhysics {
+    double length = 1.0;       ///< m
+    double mu = 1.0;           ///< kg/m
+    double bendingForce = 0.0; ///< pi^3 E d^4 / (64 L^2): B times the tension, in N
+};
+
+StringPhysics stringPhysics(const StringConfig& config, int note) noexcept {
+    using std::numbers::pi;
+    const double length = engine_core::curveAt(config.length, note) * metresPerMm;
+    const double core = engine_core::curveAt(config.coreDiameter, note) * metresPerMm;
+    const double modulus = engine_core::curveAt(config.youngsModulus, note) * pascalsPerGpa;
+    double mu = steelDensity * pi * core * core / 4.0;
+    if (std::cmp_less(note - engine_core::lowestNote, config.woundStrings)) {
+        const double winding = engine_core::curveAt(config.windingDiameter, note) * metresPerMm;
+        mu += copperDensity * pi * pi * winding * (core + winding) / 4.0;
+    }
+    const double core2 = core * core;
+    return {.length = length,
+            .mu = mu,
+            .bendingForce = pi * pi * pi * modulus * core2 * core2 / (64.0 * length * length)};
+}
+
+/// The string's own B (before the `inharmonicity` scale) and its tension, tuned to `pitch`.
+///
+/// B = F / T, with F the bending force, and T = 4 mu L^2 f0^2 with f0^2 = pitch^2 / (1 + B). So
+/// B = c (1 + B), with c = F / (4 mu L^2 pitch^2): B = c / (1 - c). c is capped where B reaches
+/// `maxStringInharmonicity`, which also keeps the tension positive.
+struct Tuned {
+    double b = 0.0;
+    double tension = 0.0;
+};
+
+Tuned tuned(const StringConfig& config, int note, double pitch) noexcept {
+    const StringPhysics string = stringPhysics(config, note);
+    const double flexible = 4.0 * string.mu * string.length * string.length * pitch * pitch;
+    constexpr double maxC = maxStringInharmonicity / (1.0 + maxStringInharmonicity);
+    const double c = flexible > 0.0 ? std::min(string.bendingForce / flexible, maxC) : maxC;
+    const double b = c / (1.0 - c);
+    return {.b = b, .tension = flexible / (1.0 + b)};
+}
+
+} // namespace
+
+double linearDensity(const StringConfig& config, int note) noexcept {
+    return stringPhysics(config, note).mu;
+}
+
+double tension(const StringConfig& config, int note, double pitch) noexcept {
+    return tuned(config, note, pitch).tension;
+}
+
+double inharmonicity(const StringConfig& config, int note, double pitch) noexcept {
+    return config.inharmonicity * tuned(config, note, pitch).b;
 }
 
 double partialRatio(int number, double b) noexcept {
@@ -109,7 +161,7 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
     const bool damped = std::cmp_less_equal(note, config->highestDamper);
     // Once released, a damped string dies at the damper's pace, or its own if that's faster.
     const double released = damped ? std::min(held, config->releaseT60) : held;
-    const double b = inharmonicity(*config, note);
+    const double b = inharmonicity(*config, note, frequency);
     const std::size_t modeCount = partialCount(config->detail, frequency, b, sampleRate);
     // How many times the key's pitch each partial sounds at.
     std::array<double, maxModes> ratios{};

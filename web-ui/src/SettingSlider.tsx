@@ -112,6 +112,9 @@ export function SettingSlider({ name, label, format, extra, disabledBecause }: P
         log
             ? (Math.log(value / min) / Math.log(max / min)) * 1000
             : ((value - min) / (max - min)) * 1000;
+    // 200 steps across the range, or one a whole number for a count with fewer (e.g. 0 to 88
+    // keys), so the arrow keys always move it.
+    const step = info.integer && !log && max - min < 200 ? 1000 / (max - min) : 5;
     const shown =
         dragging ??
         (released !== undefined && released.from === current ? released.value : current);
@@ -151,9 +154,9 @@ export function SettingSlider({ name, label, format, extra, disabledBecause }: P
                 disabled={disabledBecause !== undefined}
                 min={0}
                 max={1000}
-                // 200 steps across the range; Page Up and Down move a quarter of it.
-                step={5}
-                shiftStep={50}
+                // Page Up and Down move ten steps.
+                step={step}
+                shiftStep={10 * step}
                 value={toPosition(shown)}
                 onChange={(_event, position) => {
                     const value = toValue(position);

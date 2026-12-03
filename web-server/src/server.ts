@@ -47,7 +47,7 @@ import { SettingsRefused, type SettingsStore } from './settings/store.ts';
 export type Audio = Pick<AudioService, 'state' | 'request' | 'notify'>;
 
 /** What the server needs of the settings (`SettingsStore` fits). */
-export type Settings = Pick<SettingsStore, 'schema' | 'values' | 'check' | 'change'>;
+export type Settings = Pick<SettingsStore, 'schema' | 'presets' | 'values' | 'check' | 'change'>;
 
 /** What the server needs of pairing (`Pairing` fits). */
 export type PairingService = Pick<Pairing, 'newCode' | 'pair' | 'deviceFor' | 'devices' | 'unpair'>;
@@ -478,6 +478,7 @@ export async function buildServer(options: ServerOptions): Promise<FastifyInstan
     // restarts; changes are checked there, then applied by the audio service.
     app.get(paths.settings, () => settings.values());
     app.get(paths.settingsSchema, () => settings.schema);
+    app.get(paths.settingsPresets, () => settings.presets);
     app.post(paths.settings, { schema: { body: SettingValues } }, (request, reply) => {
         const notHere = devices.has(request)
             ? thisComputerSetting(Object.keys(request.body))

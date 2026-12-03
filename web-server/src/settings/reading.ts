@@ -424,6 +424,12 @@ export function parseSettings(
                     sectionName,
                     `${name} can't be set here: ${section.notSettableReason}; ignored`,
                 );
+            } else if (section.retired.includes(key)) {
+                report(
+                    entry.line,
+                    sectionName,
+                    `${name} is no longer used: ${section.retiredReason}; ignored`,
+                );
             } else {
                 report(entry.line, sectionName, `unknown setting '${name}'; ignored`);
             }

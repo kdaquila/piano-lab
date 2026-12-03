@@ -9,6 +9,7 @@ import {
     ErrorReply,
     Event,
     SettingInfo,
+    SettingsPreset,
     paths,
     type SettingValues,
 } from '@piano-lab/web-api';
@@ -34,6 +35,7 @@ export interface LiveOptions {
 }
 
 const SettingInfos = Type.Array(SettingInfo);
+const SettingsPresets = Type.Array(SettingsPreset);
 
 /** Why `value` doesn't match `schema`, for the log. */
 function problem(schema: TSchema, value: unknown): string {
@@ -94,15 +96,17 @@ export class Live {
         return this.send({ type: 'settings.set', values });
     }
 
-    /** Reads what the WebSocket doesn't send: the settings' descriptions and the devices. */
+    /** Reads what the WebSocket doesn't send: the settings' descriptions, the presets and the devices. */
     async refresh(): Promise<void> {
         const store = this.#store.getState();
         const devicesEvents = this.#devicesEvents;
-        const [schema, devices] = await Promise.all([
+        const [schema, presets, devices] = await Promise.all([
             this.#get(paths.settingsSchema, SettingInfos),
+            this.#get(paths.settingsPresets, SettingsPresets),
             this.#get(paths.devices, Devices),
         ]);
         if (schema !== undefined) store.setSchema(schema);
+        if (presets !== undefined) store.setPresets(presets);
         // A `devices` event that came in meanwhile is newer than what was read.
         if (devices !== undefined && devicesEvents === this.#devicesEvents) {
             store.setDevices(devices);

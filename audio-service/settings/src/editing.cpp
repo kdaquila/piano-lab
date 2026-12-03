@@ -7,8 +7,11 @@
 #include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/engine_core/keys.hpp>
+#include <pianolab/models/string_key.hpp>
+#include <pianolab/models/string_scales.hpp>
 #include <pianolab/settings/settings.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <expected>
@@ -279,9 +282,39 @@ std::vector<SectionInfo> describeSections() {
                          .about = std::string(section.about),
                          .devices = section.devices,
                          .notSettable = std::string(section.notSettable),
-                         .notSettableReason = std::string(section.notSettableReason)});
+                         .notSettableReason = std::string(section.notSettableReason),
+                         .retired = {section.retired.begin(), section.retired.end()},
+                         .retiredReason = std::string(section.retiredReason)});
     });
     return infos;
+}
+
+std::vector<PresetInfo> describePresets() {
+    // The settings a string scale sets: every one of the strings' design, so a preset never
+    // leaves part of another piano's strings behind.
+    constexpr std::array designSettings{"string.length", "string.coreDiameter",
+                                        "string.woundStrings", "string.windingDiameter",
+                                        "string.youngsModulus"};
+    std::vector<PresetInfo> presets;
+    for (const auto& scale : models::stringScales) {
+        Settings settings;
+        models::StringConfig& string = settings.piano.string;
+        string.length = models::lengthCurve(scale);
+        string.coreDiameter = models::coreCurve(scale);
+        string.woundStrings = scale.woundStrings;
+        string.windingDiameter = models::windingCurve(scale);
+        string.youngsModulus = models::StringConfig{}.youngsModulus;
+        const Values all = valuesOf(settings);
+        Values values;
+        for (const std::string_view name : designSettings) {
+            values.emplace(name, all.at(std::string(name)));
+        }
+        presets.push_back({.name = std::string(scale.name),
+                           .title = std::string(scale.title),
+                           .about = std::string(scale.source),
+                           .values = std::move(values)});
+    }
+    return presets;
 }
 
 Values valuesOf(const Settings& settings) {

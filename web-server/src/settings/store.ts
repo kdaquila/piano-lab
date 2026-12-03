@@ -5,7 +5,7 @@
 // the file.
 
 import { readFile, rm } from 'node:fs/promises';
-import type { SettingInfo, SettingValue, SettingValues } from '@piano-lab/web-api';
+import type { SettingInfo, SettingsPreset, SettingValue, SettingValues } from '@piano-lab/web-api';
 import { withChanges } from './changes.ts';
 import {
     displayPath,
@@ -81,7 +81,7 @@ export class SettingsStore {
         lastKnown: string | undefined,
     ) {
         this.#options = options;
-        this.#schema = options.schema ?? { sections: [], settings: [] };
+        this.#schema = options.schema ?? { sections: [], settings: [], presets: [] };
         this.#values = values;
         this.#lastKnown = lastKnown;
     }
@@ -127,6 +127,11 @@ export class SettingsStore {
     /** Every setting's description, in the file's order (`GET /api/v0/settings/schema`). */
     get schema(): readonly SettingInfo[] {
         return this.#schema.settings;
+    }
+
+    /** The presets, each a few settings set together (`GET /api/v0/settings/presets`). */
+    get presets(): readonly SettingsPreset[] {
+        return this.#schema.presets;
     }
 
     /** Every setting's value, by name (`GET /api/v0/settings`). */

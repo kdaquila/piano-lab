@@ -329,9 +329,34 @@ describe('the requests', () => {
         expect((await call('GET', '/api/v0/settings/schema')).body).toEqual(schema.settings);
     });
 
+    it('answer the presets from the settings layer: the string scales, each with its values', async () => {
+        const presets = (await call('GET', '/api/v0/settings/presets')).body;
+        expect(presets).toEqual(schema.presets);
+        expect(schema.presets.map((preset) => preset.name)).toEqual([
+            'concertGrand',
+            'smallerGrand',
+            'upright',
+        ]);
+        // Each sets every one of the strings' design settings, and piano-lab takes it as a change.
+        for (const preset of schema.presets) {
+            expect(Object.keys(preset.values).toSorted()).toEqual([
+                'string.coreDiameter',
+                'string.length',
+                'string.windingDiameter',
+                'string.woundStrings',
+                'string.youngsModulus',
+            ]);
+            const applied = await call('POST', '/api/v0/settings', {
+                body: JSON.stringify(preset.values),
+            });
+            expect(applied.status, preset.name).toBe(200);
+        }
+    });
+
     it('pass on what the piano refuses, with its message', async () => {
         const refusing: Settings = {
             schema: [],
+            presets: [],
             values: () => ({}),
             check: () => undefined,
             change: () =>

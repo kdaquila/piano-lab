@@ -4,3 +4,4 @@ For people playing piano-lab. Building it and running it are in the [README](../
 
 - [Network mode: playing from a phone or tablet](network-mode.md): turning it on, pairing a device, and what it means for your network's security
 - [Voicing along the keyboard: curves](voicing-curves.md): editing the settings that differ from key to key, such as the hammers' mass
+- [The strings: choosing a piano's, or designing your own](strings.md): the string scales of real pianos, and how each string's length, wire and winding set its tension and its stiffness

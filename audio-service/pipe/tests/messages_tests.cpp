@@ -231,7 +231,8 @@ TEST_CASE("the settings schema leaves out what a setting doesn't have") {
           R"("description":"Peak amplitude","defaultValue":0.25,"integer":false,)"
           R"("restartsDevices":false,"startupOnly":false},)"
           R"({"name":"audio.output","kind":"text","unit":"","description":"Output device",)"
-          R"("defaultValue":"","integer":false,"restartsDevices":true,"startupOnly":false}]})");
+          R"("defaultValue":"","integer":false,"restartsDevices":true,"startupOnly":false}],)"
+          R"("presets":[]})");
 }
 
 TEST_CASE("the schema for the settings layer has the sections and the settings") {
@@ -240,7 +241,9 @@ TEST_CASE("the schema for the settings layer has the sections and the settings")
                       .about = "How the engine renders",
                       .devices = false,
                       .notSettable = "sampleRate",
-                      .notSettableReason = "the device decides it"}},
+                      .notSettableReason = "the device decides it",
+                      .retired = {"oldBlock"},
+                      .retiredReason = "blocks are sized another way"}},
         .settings = {{.name = "render.maxBlock",
                       .kind = "number",
                       .min = 1.0,
@@ -252,13 +255,19 @@ TEST_CASE("the schema for the settings layer has the sections and the settings")
                       .restartsDevices = false,
                       .startupOnly = false,
                       .replaces = std::nullopt}},
+        .presets = {{.name = "short",
+                     .title = "Short blocks",
+                     .about = "For low latency",
+                     .values = {{"render.maxBlock", 64.0}}}},
     };
     CHECK(pipe::schemaText(schema) ==
           R"({"sections":[{"name":"render","about":"How the engine renders","devices":false,)"
-          R"("notSettable":"sampleRate","notSettableReason":"the device decides it"}],)"
+          R"("notSettable":"sampleRate","notSettableReason":"the device decides it",)"
+          R"("retired":["oldBlock"],"retiredReason":"blocks are sized another way"}],)"
           R"("settings":[{"name":"render.maxBlock","kind":"number","min":1,"max":8192,)"
           R"("unit":"samples","description":"Longest block","defaultValue":512,"integer":true,)"
-          R"("restartsDevices":false,"startupOnly":false}]})");
+          R"("restartsDevices":false,"startupOnly":false}],"presets":[{"name":"short",)"
+          R"("title":"Short blocks","about":"For low latency","values":{"render.maxBlock":64}}]})");
 }
 
 TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {

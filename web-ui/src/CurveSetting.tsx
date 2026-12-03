@@ -344,12 +344,21 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
         if (held.moved) settle(points);
     };
 
-    /** A tap on the plot, away from the points: a point there. */
+    /**
+     * A tap on the plot, away from the points: a point there. On a key that has one already (a
+     * curve written key by key has one on every key), that point is chosen instead, so its value
+     * can be typed or nudged.
+     */
     const onPlotDown = (event: PointerEvent) => {
         const { x, y } = plotPoint(event);
         if (x < left || x > plotWidth - right || y < top || y > bottom) return;
         const added = addPoint(points, keyAt(x), valueAt(y), min, max);
-        if (added === undefined) return;
+        if (added === undefined) {
+            const key = Math.round(keyAt(x));
+            const there = points.findIndex(([k]) => k === key);
+            if (there >= 0) setSelected(there);
+            return;
+        }
         change(added.points, true);
         setSelected(added.index);
     };

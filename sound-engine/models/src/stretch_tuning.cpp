@@ -3,6 +3,7 @@
 #include <pianolab/models/stretch_tuning.hpp>
 #include <pianolab/models/string_key.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -24,14 +25,10 @@ std::size_t index(int note) noexcept {
     return static_cast<std::size_t>(note - engine_core::lowestNote);
 }
 
-} // namespace
-
-std::array<double, engine_core::keyCount> stretchTuning(const engine_core::TuningConfig& tuning,
-                                                        const StringConfig& string) noexcept {
-    std::array<double, engine_core::keyCount> b{};
-    for (int note = engine_core::lowestNote; note <= engine_core::highestNote; ++note) {
-        b.at(index(note)) = inharmonicity(string, note);
-    }
+/// Every key's pitch tuned by `tuning` for strings of inharmonicity `b` (see `stretchTuning`).
+std::array<double, engine_core::keyCount>
+tuneFor(const engine_core::TuningConfig& tuning,
+        const std::array<double, engine_core::keyCount>& b) noexcept {
     // How many cents each key's pitch is from equal temperament, once tuned. The model works in
     // cents, so it doesn't depend on the tuning pitch.
     std::array<double, engine_core::keyCount> cents{};
@@ -45,7 +42,8 @@ std::array<double, engine_core::keyCount> stretchTuning(const engine_core::Tunin
         const double fundamentals =
             std::sqrt((1.0 + (low * 4.0 * rho * rho)) / (1.0 + (high * rho * rho)));
         const double pitches = std::sqrt((1.0 + high) / (1.0 + low));
-        return 1200.0 * std::log2(fundamentals * pitches);
+        return std::clamp(1200.0 * std::log2(fundamentals * pitches), -maxOctaveStretch,
+                          maxOctaveStretch);
     };
 
     // The temperament octave: A4 at the tuning pitch, A3 an octave below it, and the keys between
@@ -66,6 +64,39 @@ std::array<double, engine_core::keyCount> stretchTuning(const engine_core::Tunin
     for (int note = engine_core::lowestNote; note <= engine_core::highestNote; ++note) {
         pitches.at(index(note)) = engine_core::equalTemperament(note, tuning.a4Hz) *
                                   std::exp2(tuning.stretch * cents.at(index(note)) / 1200.0);
+    }
+    return pitches;
+}
+
+} // namespace
+
+std::array<double, engine_core::keyCount> stretchTuning(const engine_core::TuningConfig& tuning,
+                                                        const StringConfig& string) noexcept {
+    // A string's B depends on its tension, so on the pitch it's tuned to, which depends on B.
+    // Tuned first for the strings at equal temperament, then again for them at the pitches that
+    // gives, until the pitches settle. Stretching moves a pitch by tens of cents, which moves B by
+    // a few percent, so each tuning moves the pitches far less than the one before: a handful
+    // settle them to a billionth of a cent.
+    std::array<double, engine_core::keyCount> pitches{};
+    for (int note = engine_core::lowestNote; note <= engine_core::highestNote; ++note) {
+        pitches.at(index(note)) = engine_core::equalTemperament(note, tuning.a4Hz);
+    }
+    constexpr int mostTunings = 64;
+    constexpr double settledCents = 1e-9;
+    for (int tuned = 0; tuned < mostTunings; ++tuned) {
+        std::array<double, engine_core::keyCount> b{};
+        for (int note = engine_core::lowestNote; note <= engine_core::highestNote; ++note) {
+            b.at(index(note)) = inharmonicity(string, note, pitches.at(index(note)));
+        }
+        const auto next = tuneFor(tuning, b);
+        double moved = 0.0;
+        for (std::size_t i = 0; i < engine_core::keyCount; ++i) {
+            moved = std::max(moved, std::abs(1200.0 * std::log2(next.at(i) / pitches.at(i))));
+        }
+        pitches = next;
+        if (moved < settledCents) {
+            break;
+        }
     }
     return pitches;
 }

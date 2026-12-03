@@ -1,5 +1,5 @@
 // The settings panel, which slides in from the side: the audio output, the MIDI inputs, the
-// tuning, the voicing along the keyboard, and network mode with pairing. Set once and left
+// tuning, the voicing along the keyboard, the strings' design, and network mode with pairing. Set once and left
 // alone, so they stay out of the way of playing. Changing a device reopens it, with a short
 // dropout.
 
@@ -24,6 +24,7 @@ import { CurveSetting } from './CurveSetting.tsx';
 import { NetworkSettings } from './pairing/NetworkSettings.tsx';
 import { usePiano, useSender } from './piano.tsx';
 import { SettingSlider } from './SettingSlider.tsx';
+import { StringDesign } from './StringScale.tsx';
 
 /** Sample rates offered, in Hz. */
 const sampleRates = [44100, 48000, 88200, 96000];
@@ -62,6 +63,8 @@ export function SettingsPanel({ open, onClose }: Props): ReactNode {
                     <SettingSlider name="tuning.a4Hz" label="Tuning (A4)" />
                     <Divider />
                     <Voicing />
+                    <Divider />
+                    <StringDesign />
                     <Divider />
                     <NetworkSettings />
                 </Stack>

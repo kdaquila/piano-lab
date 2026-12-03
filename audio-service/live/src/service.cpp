@@ -186,13 +186,21 @@ Outcome carryOut(ServiceState& state, const ServiceHooks& hooks, const logging::
 } // namespace
 
 pipe::SettingsSchema settingsSchema() {
-    pipe::SettingsSchema result{.sections = {}, .settings = schema()};
+    pipe::SettingsSchema result{.sections = {}, .settings = schema(), .presets = {}};
     for (auto& section : settings::describeSections()) {
         result.sections.push_back({.name = std::move(section.name),
                                    .about = std::move(section.about),
                                    .devices = section.devices,
                                    .notSettable = std::move(section.notSettable),
-                                   .notSettableReason = std::move(section.notSettableReason)});
+                                   .notSettableReason = std::move(section.notSettableReason),
+                                   .retired = std::move(section.retired),
+                                   .retiredReason = std::move(section.retiredReason)});
+    }
+    for (auto& preset : settings::describePresets()) {
+        result.presets.push_back({.name = std::move(preset.name),
+                                  .title = std::move(preset.title),
+                                  .about = std::move(preset.about),
+                                  .values = std::move(preset.values)});
     }
     return result;
 }

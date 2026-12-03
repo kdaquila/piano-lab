@@ -6,7 +6,13 @@
 import { spawn } from 'node:child_process';
 import { Type } from 'typebox';
 import { Compile } from 'typebox/compile';
-import { SettingInfo, type SettingValue, type SettingValues } from '@piano-lab/web-api';
+import {
+    SettingInfo,
+    SettingsPreset,
+    type SettingValue,
+    type SettingValues,
+} from '@piano-lab/web-api';
+import { withChanges } from './changes.ts';
 
 /** One section of the settings file, e.g. `[string]`. */
 export const SectionInfo = Type.Object({
@@ -23,13 +29,18 @@ export const SectionInfo = Type.Object({
     notSettable: Type.String(),
     /** Why `notSettable` can't be set here, for the message when the file tries. */
     notSettableReason: Type.String(),
+    /** Names the section held in older versions but no longer uses, e.g. `bassInharmonicityA0`. */
+    retired: Type.Array(Type.String({ minLength: 1 })),
+    /** Why `retired` are no longer used, for the message when the file still has them. */
+    retiredReason: Type.String(),
 });
 export type SectionInfo = Type.Static<typeof SectionInfo>;
 
-/** One part's sections and settings, in the order the file lists them. */
+/** One part's sections and settings, in the order the file lists them, and its presets. */
 export const SettingsSchema = Type.Object({
     sections: Type.Array(SectionInfo),
     settings: Type.Array(SettingInfo),
+    presets: Type.Array(SettingsPreset),
 });
 export type SettingsSchema = Type.Static<typeof SettingsSchema>;
 
@@ -77,6 +88,14 @@ export function parseSchema(text: string): SettingsSchema | { problem: string } 
             return { problem: `the settings schema's ${info.name} isn't in one of its sections` };
         }
     }
+    for (const preset of json.presets) {
+        const problems = withChanges(builtInValues(json), preset.values, json);
+        if ('errors' in problems) {
+            return {
+                problem: `the settings schema's preset ${preset.name} isn't valid: ${problems.errors.join('; ')}`,
+            };
+        }
+    }
     return json;
 }
 
@@ -85,6 +104,7 @@ export function combineSchemas(...schemas: readonly SettingsSchema[]): SettingsS
     return {
         sections: schemas.flatMap((schema) => schema.sections),
         settings: schemas.flatMap((schema) => schema.settings),
+        presets: schemas.flatMap((schema) => schema.presets),
     };
 }
 

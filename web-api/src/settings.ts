@@ -16,8 +16,8 @@ export const maxSettingListLength = 64;
 /** The most settings in one message: every setting, or the ones to change. */
 export const maxSettings = 256;
 
-/** The most points in a curve (as the audio service's `engine_core::maxCurvePoints`). */
-export const maxCurvePoints = 32;
+/** The most points in a curve: one on every key (as the audio service's `engine_core::maxCurvePoints`). */
+export const maxCurvePoints = 88;
 
 /** The keys a curve's points are on, as MIDI note numbers: A0 to C8. */
 export const lowestKey = 21;
@@ -107,3 +107,22 @@ export const SettingInfo = Type.Object({
     ),
 });
 export type SettingInfo = Type.Static<typeof SettingInfo>;
+
+/** The most presets piano-lab offers. */
+export const maxPresets = 64;
+
+/**
+ * A preset: several settings chosen together and set at once, e.g. a whole piano's strings. Set it
+ * by sending its `values` as a change.
+ */
+export const SettingsPreset = Type.Object({
+    /** e.g. `concertGrand` */
+    name: Type.String({ minLength: 1, maxLength: maxSettingNameLength }),
+    /** For people, e.g. "Concert grand (Steinway D)". */
+    title: Type.String(),
+    /** Where it comes from, cited. */
+    about: Type.String(),
+    /** The settings it sets. */
+    values: SettingValues,
+});
+export type SettingsPreset = Type.Static<typeof SettingsPreset>;

@@ -18,6 +18,8 @@ export const serverSchema: SettingsSchema = {
             devices: false,
             notSettable: '',
             notSettableReason: '',
+            retired: [],
+            retiredReason: '',
         },
     ],
     settings: [
@@ -46,6 +48,7 @@ export const serverSchema: SettingsSchema = {
             startupOnly: true,
         },
     ],
+    presets: [],
 };
 
 /** The sections the web server owns. */

@@ -17,6 +17,8 @@ export const paths = {
     devices: `${apiBase}/devices`,
     settings: `${apiBase}/settings`,
     settingsSchema: `${apiBase}/settings/schema`,
+    /** The presets: settings chosen together, e.g. a whole piano's strings. */
+    settingsPresets: `${apiBase}/settings/presets`,
     recordingStart: `${apiBase}/recording/start`,
     recordingStop: `${apiBase}/recording/stop`,
     /** Who's asking: this computer, or which paired device. */
