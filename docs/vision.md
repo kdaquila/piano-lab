@@ -49,6 +49,9 @@ Settings cut across every part: the piano's sound, the devices, and (from step 0
 
 One reader means one parser for an untrusted file, in memory-safe code, and one place where the file's rules (what's kept, what's reported, when it's saved) live.
 
+### The piano's settings: describe the piano, derive the rest
+The piano's settings are the parts a piano maker or a tuner chooses (a string's length and wire, a hammer's felt, how a unison is tuned), with real pianos' values as the defaults. Settings may go past what's physical, for A/B/X listening. What follows from those parts (tension, inharmonicity, how a note decays) is derived, not set, and has no overall scale to override it: every knob added makes a good sound harder to find. Where a scale might one day help, the plan records that it was left out, for the modelling review after the MVP.
+
 ## An open web API
 The web UI has no special access: it talks to piano-lab through the same **documented, versioned web API** anyone can use. On the computer itself, the web server simply opens the web UI in the user's browser, which makes this visible: the piano is a local program, and the web UI is one client of it.
 
