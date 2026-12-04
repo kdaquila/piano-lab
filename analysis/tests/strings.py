@@ -20,6 +20,14 @@ _SCHEMA = Path(__file__).parents[2] / "web-server" / "tests" / "fixtures" / "set
 #: The materials, as the engine has them: steel's density and Young's modulus is a setting.
 STEEL_DENSITY = 7850.0
 COPPER_DENSITY = 8920.0
+#: What the strings lose (step 5.1), as the engine has it: the bridge's impedance (kg/s), the
+#: air's viscosity (kg/(m s)) and density (kg/m^3), and the steel's viscoelastic loss angle and
+#: thermoelastic 1/Q.
+BRIDGE_IMPEDANCE = 1e3
+AIR_VISCOSITY = 1.8e-5
+AIR_DENSITY = 1.2
+LOSS_ANGLE = 4.5e-3
+THERMOELASTIC_LOSS = 2.03e-4
 #: The largest B a string's design gives, before the `inharmonicity` scale.
 MAX_STRING_B = 1.0
 #: The most an octave is tuned wider or narrower than 2:1, in cents.
@@ -90,6 +98,34 @@ class Strings:
     def b(self, midi: int, pitch: float) -> float:
         """The inharmonicity coefficient, times the `inharmonicity` scale."""
         return self.scale * self._tuned(midi, pitch)[0]
+
+    def decay_rate(self, midi: int, pitch: float, number: int) -> float:
+        """How fast partial `number` of `midi`'s string, tuned to `pitch`, decays while held, in
+        nepers per second (its T60 is ln(1000) over it): what it loses to the bridge, T / (L Z),
+        plus pi f / Q at its frequency f, with Valette and Cuesta's air drag, viscoelasticity and
+        thermoelasticity (Issanchou et al., JSV 393, 2017, eq. 12, and their values for steel)."""
+        length = self._curve("length", midi) / 1000
+        core = self._curve("coreDiameter", midi) / 1000
+        modulus = self._curve("youngsModulus", midi) * 1e9
+        wound = self.values["string.woundStrings"]
+        assert isinstance(wound, (int, float))
+        outside = core
+        if midi - 21 < wound:
+            outside += 2 * self._curve("windingDiameter", midi) / 1000
+        mu = self.mu(midi)
+        tension = self.tension(midi, pitch)
+        bending = modulus * math.pi * core**4 / 64
+        b = self.b(midi, pitch)
+        f = pitch * number * math.sqrt((1 + b * number * number) / (1 + b))
+        bridge = tension / (length * BRIDGE_IMPEDANCE)
+        drag = 2 * math.pi * AIR_VISCOSITY + 2 * math.pi * outside * math.sqrt(
+            math.pi * AIR_VISCOSITY * AIR_DENSITY * f
+        )
+        air = drag / (2 * math.pi * mu * f)
+        # Bending's share of the mode's stiffness, E I k^2 / (T + E I k^2), k = n pi / L.
+        bent = bending * (number * math.pi / length) ** 2 / tension
+        viscoelastic = LOSS_ANGLE * bent / (1 + bent)
+        return bridge + math.pi * f * (air + viscoelastic + THERMOELASTIC_LOSS)
 
 
 def octave_type(midi: int, bass_octave: float = 4.5) -> float:

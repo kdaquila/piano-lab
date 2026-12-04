@@ -46,7 +46,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 29);
+    REQUIRE(infos.size() == 27);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -141,13 +141,16 @@ TEST_CASE("every section is described, in the file's order") {
     CHECK(sections[6].notSettable == "sampleRate");
     CHECK(sections[6].notSettableReason.contains("audio.sampleRate"));
     CHECK(sections[0].notSettable.empty());
-    // The settings the strings' design (step 4.3) and the strike (step 4.4) replaced, each with
-    // why.
-    REQUIRE(sections[3].retired.size() == 3);
+    // The settings the strings' design (step 4.3), the strike (step 4.4) and the strings' losses
+    // (step 5.1) replaced, each with why.
+    REQUIRE(sections[3].retired.size() == 7);
     CHECK(sections[3].retired[0].name == "bassInharmonicityA0");
     CHECK(sections[3].retired[0].reason.contains("coreDiameter"));
     CHECK(sections[3].retired[2].name == "attackT60");
     CHECK(sections[3].retired[2].reason.contains("strike"));
+    CHECK(sections[3].retired[3].name == "decayT60");
+    CHECK(sections[3].retired[6].name == "partialLossT60");
+    CHECK(sections[3].retired[6].reason.contains("bridge"));
     REQUIRE(sections[4].retired.size() == 3);
     CHECK(sections[4].retired[0].name == "stiffness");
     CHECK(sections[4].retired[0].reason.contains("feltExponent"));

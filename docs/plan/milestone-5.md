@@ -16,7 +16,7 @@
 
 | Step | What | Status |
 |---|---|---|
-| [5.1](#51-the-bridge-and-the-strings-losses) | The bridge and the strings' losses: each mode's decay from what it loses to a measured bridge, inside the string and to the air | Not started |
+| [5.1](#51-the-bridge-and-the-strings-losses) | The bridge and the strings' losses: each mode's decay from what it loses to a measured bridge, inside the string and to the air | In review |
 | [5.2](#52-unisons) | Unisons: each key's one, two or three strings, tuned apart by a curve and coupled through the bridge, so notes decay in two stages | Not started |
 | [5.3](#53-stretching-strings) | Stretching strings: a loud string's pitch glide, phantom partials and longitudinal modes | Not started |
 
@@ -41,6 +41,17 @@
 - Changing a string's design (its length, wire or winding) changes its decay as the physics says it should, e.g. a thicker wire loses less to the air.
 - The engine-correctness tests still pass: exact timing, no allocation, determinism, click-free settings changes.
 - Manual: you play it, and the bass sustains long while the treble dies quickly, as on a piano, with nothing drawn to make it so.
+
+**Decided while building it:**
+- **The bridge is 10^3 kg/s, a pure resistance, the same at every key and frequency.** Ege and Boutillon's review of the measurements ("Synthetic description of the piano soundboard mechanical mobility", ISMA 2010, arXiv:1210.5688) puts bridges near 10^3 kg/s from 100 Hz to 1 kHz (Wogram, an upright's F#4; Giordano, JASA 1998, an upright's C4: 1 to 2 x 10^3 near a rib, 0.6 to 0.7 x 10^3 between ribs), about 100 times a string's own (5 to 10 kg/s). The fall above a few kHz is left out: the measurements disagree on where it starts, and the review puts Wogram's down to the measurement. None of them measured the bass bridge apart. Milestone 6's soundboard replaces it all.
+- **What a mode gives the bridge:** T / (L Z) nepers per second, the same for every mode of a string, which is 2 f0 Z0 / Z with Z0 = sqrt(T mu) the string's own impedance. It comes from the work the mode's force on the bridge, T n pi / L times its size, does on a bridge moving at that force over Z, against the mode's energy.
+- **The string's own losses are Valette and Cuesta's,** as Issanchou, Bilbao, Le Carrou, Touzé and Doaré write them (JSV 393, 2017, eq. 12), with their values: the air's viscosity 1.8 x 10^-5 kg/(m s) and density 1.2 kg/m^3, on the string's outside diameter (its winding included); the steel's viscoelastic loss angle 4.5 x 10^-3 and thermoelastic 1/Q 2.03 x 10^-4, which they fitted to a steel string. Their viscoelastic term, 4 pi^2 mu E I delta f^2 / T^2, holds while the string's bending is a small share of its stiffness; it's written here in its general form, delta times bending's share, B n^2 / (1 + B n^2), which is the same on a real string and stays below delta on a string so stiff it's a bar, where theirs would grow without end.
+- **Wound strings get the steel's losses:** no source at hand gives the copper winding's extra friction. Their thicker outside diameter adds to the air's drag.
+- **What it sounds like:** the concert grand's single strings ring (T60 of the fundamental) about 9.8 s at A0, 9.4 s at C3, 5.1 s at C4, 3.3 s at A4, 1.5 s at C6 and 0.44 s at C8, each key from C3 up shorter than the one below; the 10th partial of C4 about 1.7 s. The old curve gave 30 s at A0 to 1 s at C8, so the bass is much shorter than before. Against Wogram's measured T20 of an upright's whole notes ("Decay of the piano tone", 1990: C3 3.8 s, D3 3.4 s, C4 1.7 s, D4 3.3 s, F#4 3.5 s, G4 0.7 s, A4 2.3 s), the single strings land within a factor of 3, C4 almost exactly. Fuller measurements along the keyboard (Martin, JASA 1947) couldn't be reached. Step 5.2's unisons will hasten each note's first fall and add its aftersound.
+- **The analysis needed nothing new:** it already measures each partial's own decay (steps 1.1 and 2.2). The sound-quality tests changed with the sound:
+  - The partials' levels are checked against the strike's, each faded by its own decay over the second the analysis listens.
+  - The top keys' high partials die within a tenth of a second, so C7 and C8 are measured over their first 0.3 s and 0.1 s. Even so, C8's 4th partial (16.7 kHz) dies before the analysis hears it.
+  - The odd-strings test tries the 10 mm bars only up to A4: from the treble up they're so tight (about 2 kN on 10 mm) that they give the bridge all their energy within tens of milliseconds, a thud with no pitch to measure.
 
 ## 5.2 Unisons
 
