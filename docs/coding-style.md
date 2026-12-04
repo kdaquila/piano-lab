@@ -65,7 +65,7 @@ piano-lab's C++ is written in a **pragmatic functional style**: plain data, free
 From `sound-engine/models/include/pianolab/models/string_key.hpp`:
 ```cpp
 // Plain data: configuration (defaults = built-in settings), derived coefficients, running state.
-struct StringConfig { double gain = 0.25; double decayT60Low = 30.0; double releaseT60 = 0.25; /*...*/ };
+struct StringConfig { double gain = 0.25; double releaseT60 = 0.25; std::size_t highestDamper = 90; /*...*/ };
 struct StringCoeffs { std::array<ModeCoeffs, maxModes> modes; double heldRate; double releasedRate; /*...*/ };
 struct StringState  { std::array<ModeState, maxModes> modes; double level; double envelope; std::size_t sinceTrued; bool released; };
 struct StringKey    { StringCoeffs coeffs; StringState state; };

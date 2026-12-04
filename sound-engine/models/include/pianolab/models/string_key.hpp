@@ -52,13 +52,16 @@
 /// Then B = pi^3 E d^4 / (64 T L^2) (Fletcher 1964). So B jumps where the bass bridge ends and
 /// the strings get longer, and rises toward C8 as they get short, as measured on real pianos.
 ///
+/// **Each mode decays by what it loses** (see `decayRate`): to the bridge, which gives a little
+/// under the string, and inside the string and to the air, from its design. Nothing about it is a
+/// setting. A heavy, short string loses most to the bridge, so the top keys die fastest; the
+/// steel's own losses grow with frequency, so high partials die before low ones.
+///
 /// Sources: the modal approach (a string as a sum of exponentially decaying partials) follows
 /// Bank, Zambon and Fontana, "A modal-based real-time piano synthesizer", IEEE Trans. Audio,
-/// Speech and Language Processing 18(4), 2010. Decay times that shorten up the keyboard, and
-/// undamped top strings, follow Chaigne and Askenfelt, "Numerical simulations of piano strings",
-/// JASA 95(2) and 95(3), 1994, and Fletcher and Rossing, "The Physics of Musical Instruments",
-/// 2nd ed., ch. 12. The default decay times and damper cutoff are voicing starting points, not
-/// measurements of any one piano.
+/// Speech and Language Processing 18(4), 2010. Undamped top strings follow Fletcher and Rossing,
+/// "The Physics of Musical Instruments", 2nd ed., ch. 12. The damper's decay and cutoff are
+/// voicing starting points, not measurements of any one piano.
 namespace pianolab::models {
 
 /// The most modes a string can have: the upper bound of `StringConfig::detail`.
@@ -74,17 +77,9 @@ struct StringConfig {
     /// Peak amplitude of a key struck by the fastest hammer, from the strike to a little after the
     /// hammer leaves. Kept well below 1.0 so several keys can sound together.
     double gain = 0.25;
-    /// How long a held note takes to fall by 60 dB, in seconds, along the keyboard (see
-    /// `engine_core::Curve`).
-    engine_core::Curve decayT60{{engine_core::lowestNote, 30.0}, {engine_core::highestNote, 1.0}};
     /// How long a note takes to fall by 60 dB once the damper is on it (the key is released),
     /// in seconds. A string that dies faster by itself keeps its own pace.
     double releaseT60 = 0.25;
-    /// How fast the high partials die, beyond the string's own decay: the T60 a partial at 10 kHz
-    /// would have from the loss that grows with frequency alone, in seconds. That loss grows with
-    /// the square of the frequency, so a partial at 5 kHz gets a quarter of it; the fundamental
-    /// keeps the string's own decay (`decayT60`).
-    double partialLossT60 = 0.35;
     /// The MIDI note of the highest key with a damper. Keys above it ring out by themselves when
     /// released, as on a grand. 90 is F#6; 108 (C8) damps every key.
     std::size_t highestDamper = 90;
@@ -122,16 +117,6 @@ inline constexpr std::tuple stringConfigFields{
         .unit = "",
         .description = "Peak amplitude of one key at full velocity",
     },
-    engine_core::CurveField<StringConfig>{
-        .name = "decayT60",
-        .member = &StringConfig::decayT60,
-        .min = 0.05,
-        .max = 120.0,
-        .unit = "s",
-        .description = "Time for a held note to fall by 60 dB, along the keyboard",
-        .replacesLow = "decayT60Low",
-        .replacesHigh = "decayT60High",
-    },
     engine_core::Field<StringConfig, double>{
         .name = "releaseT60",
         .member = &StringConfig::releaseT60,
@@ -139,14 +124,6 @@ inline constexpr std::tuple stringConfigFields{
         .max = 30.0,
         .unit = "s",
         .description = "Time for the sound to fall by 60 dB once the damper is on the string",
-    },
-    engine_core::Field<StringConfig, double>{
-        .name = "partialLossT60",
-        .member = &StringConfig::partialLossT60,
-        .min = 0.01,
-        .max = 1000.0,
-        .unit = "s",
-        .description = "How fast high partials die: a 10 kHz partial's T60 from that loss alone",
     },
     engine_core::Field<StringConfig, std::size_t>{
         .name = "highestDamper",
@@ -234,6 +211,28 @@ inline constexpr std::tuple stringConfigFields{
 /// the copper winding. Densities in kg/m^3.
 inline constexpr double steelDensity = 7850.0;
 inline constexpr double copperDensity = 8920.0;
+
+/// The bridge's impedance, in kg/s: the force it takes to move it at 1 m/s. Measured bridges sit
+/// near 10^3 kg/s from 100 Hz to 1 kHz (Wogram, an upright's F#4; Giordano, JASA 1998, an
+/// upright's C4, 0.6 to 2 x 10^3 between and near the soundboard's ribs), as reviewed by Ege and
+/// Boutillon ("Synthetic description of the piano soundboard mechanical mobility", ISMA 2010,
+/// arXiv:1210.5688): about 100 times a string's own (5 to 10 kg/s). It's taken as a pure
+/// resistance, the same at every key and frequency: the measured fall above a few kHz is in doubt
+/// (Ege and Boutillon put Wogram's down to the measurement), and milestone 6's soundboard replaces
+/// this stand-in.
+inline constexpr double bridgeImpedance = 1e3;
+
+/// The air's viscosity (kg/(m s)) and density (kg/m^3), as Issanchou et al. take them for a
+/// string's air drag.
+inline constexpr double airViscosity = 1.8e-5;
+inline constexpr double airDensity = 1.2;
+
+/// The steel's internal losses in Valette and Cuesta's model: its viscoelastic loss angle and its
+/// thermoelastic loss 1/Q, as Issanchou et al. fitted them to a steel string (JSV 393, 2017,
+/// section 4.2). Copper windings rub more, by an amount no source at hand gives, so wound strings
+/// get the steel's.
+inline constexpr double viscoelasticLossAngle = 4.5e-3;
+inline constexpr double thermoelasticLoss = 2.03e-4;
 
 /// The largest inharmonicity coefficient a string's design gives, before the `inharmonicity`
 /// scale: a string so stiff for its tension that half the force holding its pitch is its own
@@ -352,8 +351,27 @@ struct StringKey {
     StringState state;
 };
 
-/// The held-note T60 of MIDI `note`, from the `decayT60` curve.
-[[nodiscard]] double decayT60(const StringConfig& config, int note) noexcept;
+/// How fast partial `number` (1 the fundamental) of MIDI `note`'s string tuned to `pitch` hertz
+/// decays while its key is held, in nepers per second: its amplitude falls as exp(-rate t), so its
+/// T60 is ln(1000) / rate. It's the sum of what the mode loses:
+/// - **to the bridge:** T / (L Z), with T the tension, L the length and Z the `bridgeImpedance`.
+///   The mode pushes on the bridge with T n pi / L times its size, which moves the bridge at that
+///   force over Z and does work on it; over the mode's energy, mu L omega^2 / 4 times its size
+///   squared, that's 2 T / (L Z) for the energy, half that for the amplitude. It's the same for
+///   every mode, and equals 2 f0 Z0 / Z, Z0 = sqrt(T mu) the string's own impedance.
+/// - **inside the string and to the air:** pi f / Q at the partial's frequency f, 1/Q the sum of
+///   Valette and Cuesta's three losses ("Mécanique de la corde vibrante", 1993), as written by
+///   Issanchou, Bilbao, Le Carrou, Touzé and Doaré (JSV 393, 2017, eq. 12):
+///   - the air's drag, R / (2 pi mu f), R = 2 pi eta + 2 pi d sqrt(pi eta rho f), eta and rho the
+///     air's viscosity and density and d the string's outside diameter, winding included;
+///   - the steel's viscoelasticity, its loss angle delta times bending's share of the mode's
+///     stiffness, E I k^2 / (T + E I k^2) with k = n pi / L, E I the core's bending stiffness:
+///     B n^2 / (1 + B n^2) with the string's own B. On a real string B n^2 is small, and this is
+///     Issanchou et al.'s 4 pi^2 mu E I delta f^2 / T^2, which grows with the frequency squared;
+///     on a string so stiff it's a bar, it stays below delta, where theirs would grow without end;
+///   - its thermoelasticity, a constant 1/Q.
+[[nodiscard]] double decayRate(const StringConfig& config, int note, double pitch,
+                               int number) noexcept;
 
 /// The weight per metre of MIDI `note`'s string, in kg/m: its steel core, and its copper
 /// winding if it's wound. Close-wound round wire weighs pi/4 of a solid tube its size:

@@ -101,7 +101,7 @@ const models::StringKey& stringKey(const models::PianoKeyboard& keyboard, int no
 
 /// The level a held A4 struck at full velocity rings at after `s` seconds, with `config`.
 double heldLevel(const models::StringConfig& config, double s) {
-    return config.gain * std::pow(10.0, -3.0 * s / models::decayT60(config, a4));
+    return config.gain * std::exp(-models::decayRate(config, a4, 440.0, 1) * s);
 }
 
 } // namespace
@@ -272,9 +272,9 @@ TEST_CASE("a fading key takes the new release time") {
     };
     // At the change the key has faded to about 0.06. With the built-in 0.25 s it is silent half
     // a second later; with 10 s it fades at the string's own pace instead (A4's held T60, about
-    // 4.6 s), so half a second later it's still about half as loud.
+    // 3.3 s), so half a second later it's still about a quarter as loud.
     CHECK(fadeWith(models::StringConfig{}.releaseT60) < 1e-3F);
-    CHECK(fadeWith(10.0) > 0.02F);
+    CHECK(fadeWith(10.0) > 0.01F);
 }
 
 TEST_CASE("a gain change is heard from the next strike") {
@@ -301,15 +301,75 @@ TEST_CASE("a gain change is heard from the next strike") {
 // --- Decay and dampers
 // --------------------------------------------------------------------------------
 
-TEST_CASE("a held note's decay time follows the keyboard") {
+namespace {
+
+/// The T60 of partial `number` of MIDI `note`'s string tuned to `pitch` hertz, with `config`,
+/// in seconds.
+double t60(const models::StringConfig& config, int note, double pitch, int number) {
+    return std::log(1000.0) / models::decayRate(config, note, pitch, number);
+}
+
+} // namespace
+
+TEST_CASE("a held string decays by what it loses to the bridge, inside it and to the air") {
+    // Worked out apart from the engine (a script, from the concert grand's strings at equal
+    // temperament, with the tension of a flexible string): within a few percent, as the engine's
+    // tension allows for the string's stiffness.
     const models::StringConfig config;
-    CHECK_THAT(models::decayT60(config, ec::lowestNote), WithinRel(30.0, 1e-12));
-    CHECK_THAT(models::decayT60(config, ec::highestNote), WithinRel(1.0, 1e-12));
-    // Evenly spread on a log scale: halfway along, the geometric mean.
-    const double middle = std::sqrt(30.0 * 1.0);
-    const double halfway = (ec::lowestNote + ec::highestNote) / 2.0;
-    CHECK(models::decayT60(config, static_cast<int>(std::floor(halfway))) > middle);
-    CHECK(models::decayT60(config, static_cast<int>(std::ceil(halfway))) < middle);
+    const auto pitch = [](int note) { return ec::equalTemperament(note, 440.0); };
+    CHECK_THAT(t60(config, ec::lowestNote, pitch(ec::lowestNote), 1), WithinRel(9.82, 0.05));
+    CHECK_THAT(t60(config, 60, pitch(60), 1), WithinRel(5.05, 0.05));
+    CHECK_THAT(t60(config, 60, pitch(60), 10), WithinRel(1.65, 0.05));
+    CHECK_THAT(t60(config, ec::highestNote, pitch(ec::highestNote), 1), WithinRel(0.44, 0.05));
+    // An upright's whole notes, as Wogram measured them (the time to fall 20 dB, a third of a
+    // T60 at one pace: C3 3.8 s, D3 3.4 s, C4 1.7 s, D4 3.3 s, F#4 3.5 s, G4 0.7 s, A4 2.3 s;
+    // Wogram, "Decay of the piano tone", Royal Swedish Academy of Music, 1990): a single string
+    // of the concert grand lands within a factor of 3 of each. Its unison partners (step 5.2)
+    // will hasten the first fall.
+    for (const auto& [note, measured] :
+         {std::pair{48, 3.8}, std::pair{50, 3.4}, std::pair{60, 1.7}, std::pair{62, 3.3},
+          std::pair{66, 3.5}, std::pair{67, 0.7}, std::pair{69, 2.3}}) {
+        INFO("note " << note);
+        const double t20 = t60(config, note, pitch(note), 1) / 3.0;
+        CHECK(t20 > measured / 3.0);
+        CHECK(t20 < measured * 3.0);
+    }
+}
+
+TEST_CASE("the top keys and the high partials die fastest") {
+    const models::StringConfig config;
+    // Each key's fundamental, from the tenor up, rings shorter than the one below: the strings
+    // get shorter and lighter, but the bridge takes 2 f0 Z0 / Z, which rises with the pitch.
+    for (int note = 48; note < ec::highestNote; ++note) {
+        INFO("note " << note);
+        CHECK(t60(config, note + 1, ec::equalTemperament(note + 1, 440.0), 1) <
+              t60(config, note, ec::equalTemperament(note, 440.0), 1));
+    }
+    // Each partial of A4 dies faster than the one below it.
+    for (int number = 1; number < 32; ++number) {
+        INFO("partial " << number);
+        CHECK(models::decayRate(config, a4, 440.0, number + 1) >
+              models::decayRate(config, a4, 440.0, number));
+    }
+}
+
+TEST_CASE("a string's decay follows its design") {
+    // The bridge takes T / (L Z) = 4 mu L f0^2 / Z: at the same pitch, a longer string, tighter,
+    // gives it more, and so does a heavier one. A plain string's fundamental, low enough that the
+    // bridge is most of what it loses.
+    const models::StringConfig config;
+    const double pitch = ec::equalTemperament(48, 440.0);
+    models::StringConfig longer = config;
+    longer.length = ec::Curve{{ec::lowestNote, 1.5 * ec::curveAt(config.length, 48)}};
+    models::StringConfig thicker = config;
+    thicker.coreDiameter = ec::Curve{{ec::lowestNote, 1.2 * ec::curveAt(config.coreDiameter, 48)}};
+    const double rate = models::decayRate(config, 48, pitch, 1);
+    CHECK(models::decayRate(longer, 48, pitch, 1) > 1.3 * rate);
+    CHECK(models::decayRate(thicker, 48, pitch, 1) > 1.2 * rate);
+    // Stiffer steel (a higher Young's modulus) loses more of its high partials inside itself.
+    models::StringConfig stiffer = config;
+    stiffer.youngsModulus = ec::Curve{{ec::lowestNote, 404.0}};
+    CHECK(models::decayRate(stiffer, 48, pitch, 30) > models::decayRate(config, 48, pitch, 30));
 }
 
 TEST_CASE("a held note dies away by itself at its decay rate") {
@@ -322,7 +382,7 @@ TEST_CASE("a held note dies away by itself at its decay rate") {
     const models::StringConfig config;
     CHECK_THAT(at(1.0), WithinRel(heldLevel(config, 1.0), 0.01));
     CHECK_THAT(at(1.9) / at(0.9),
-               WithinRel(std::pow(10.0, -3.0 / models::decayT60(config, a4)), 0.01));
+               WithinRel(std::exp(-models::decayRate(config, a4, 440.0, 1)), 0.01));
     CHECK(keyboard.diagnostics.total == 0);
 }
 
@@ -597,22 +657,6 @@ TEST_CASE("the first partial is the key's pitch") {
                WithinRel(ec::equalTemperament(96, 440.0), 1e-6));
 }
 
-namespace {
-
-/// How much faster than the string's level partial `number` of MIDI `note`'s string at
-/// `frequency` decays, per second, with `config`: b3 (omega_n^2 - omega_1^2), at the partial's
-/// real frequency.
-double extraLoss(const models::StringConfig& config, int note, double frequency, int number) {
-    const double tenKilohertz = 2.0 * std::numbers::pi * 10'000.0;
-    const double b3 = std::log(1000.0) / (config.partialLossT60 * tenKilohertz * tenKilohertz);
-    const double omega = 2.0 * std::numbers::pi * frequency;
-    const double partial =
-        omega * models::partialRatio(number, models::inharmonicity(config, note, frequency));
-    return b3 * ((partial * partial) - (omega * omega));
-}
-
-} // namespace
-
 TEST_CASE("harmonic strings (inharmonicity 0) change nothing but the partials' frequencies") {
     models::PianoConfig harmonic = models::testing::testConfig();
     harmonic.string.inharmonicity = 0.0;
@@ -631,7 +675,6 @@ TEST_CASE("harmonic strings (inharmonicity 0) change nothing but the partials' f
         const double pitch = ec::equalTemperament(note, 440.0);
         REQUIRE(a.modeCount == models::partialCount(models::maxModes, pitch, 0.0, sampleRate));
         const models::StringConfig config = harmonic.string;
-        const double own = std::log(1000.0) / models::decayT60(config, note);
         for (std::size_t n = 0; n < a.modeCount; ++n) {
             const int number = static_cast<int>(n) + 1;
             INFO("partial " << number);
@@ -644,7 +687,7 @@ TEST_CASE("harmonic strings (inharmonicity 0) change nothing but the partials' f
                        WithinRel(number % 2 == 1 ? number : -number, 1e-6));
             CHECK_THAT(
                 a.modes.at(n).heldDecay,
-                WithinRel(std::exp(-(own + extraLoss(config, note, pitch, number)) / sampleRate),
+                WithinRel(std::exp(-models::decayRate(config, note, pitch, number) / sampleRate),
                           1e-6));
         }
         // The fundamental and its pace are the same either way.
@@ -719,20 +762,25 @@ TEST_CASE("a struck string peaks at its gain, whatever its detail") {
     // its peak wanders (see the next test). The gain is the true peak, the strike included.
     // Ringing, a string peaks at its gain; at the top, the push the bridge feels while the
     // hammer touches is the peak (C8 keeps a few percent of the hammer's energy, and has too
-    // few modes to smooth that push), and the ringing is below it: quieter, but not lost.
+    // few modes to smooth that push), and the ringing is below it: quieter, but not lost. The
+    // ringing is measured just after the hammer leaves, over the two periods the gain is set on,
+    // before the string's losses take much of it.
+    const auto ringing = [](const std::vector<float>& out, double from, int note) {
+        const double period = 1.0 / ec::equalTemperament(note, 440.0);
+        return static_cast<double>(
+            peak(std::span(out).subspan(seconds(from), seconds(2.0 * period))));
+    };
     for (const int note : {ec::lowestNote, a4}) {
         for (const std::size_t detail : {std::size_t{1}, std::size_t{8}, models::maxModes}) {
             models::PianoConfig config = models::testing::testConfig();
             config.string.detail = detail;
             config.string.inharmonicity = 0.0;
-            // A slow decay, so the level hardly changes over the stretch measured.
-            config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
-            config.string.partialLossT60 = 1000.0;
             auto keyboard = models::testing::makeTestKeyboard(config);
             const std::array events{ec::noteOn(0, note, 1.0F)};
             const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
             INFO("note " << note << ", detail " << detail);
-            CHECK_THAT(peak(std::span(out).last(seconds(0.1))),
+            CHECK_THAT(peak(out), WithinRel(config.string.gain, 0.03));
+            CHECK_THAT(ringing(out, note == a4 ? 0.002 : 0.005, note),
                        WithinRel(config.string.gain, 0.03));
         }
     }
@@ -740,16 +788,14 @@ TEST_CASE("a struck string peaks at its gain, whatever its detail") {
         models::PianoConfig config = models::testing::testConfig();
         config.string.detail = detail;
         config.string.inharmonicity = 0.0;
-        config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
-        config.string.partialLossT60 = 1000.0;
         auto keyboard = models::testing::makeTestKeyboard(config);
         const std::array events{ec::noteOn(0, ec::highestNote, 1.0F)};
         const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
         INFO("detail " << detail);
         CHECK_THAT(peak(out), WithinRel(config.string.gain, 0.03));
-        const double ringing = peak(std::span(out).last(seconds(0.1)));
-        CHECK(ringing < config.string.gain);
-        CHECK(ringing > config.string.gain / 8.0);
+        const double rings = ringing(out, 0.002, ec::highestNote);
+        CHECK(rings < config.string.gain);
+        CHECK(rings > config.string.gain / 8.0);
     }
 }
 
@@ -767,8 +813,6 @@ TEST_CASE("the gain follows the touch's fastest hammer") {
                               Case{.slowest = 8.0, .fastest = 2.0, .velocity = 1.0F / 127.0F}}) {
         models::PianoConfig config = models::testing::testConfig();
         config.string.inharmonicity = 0.0;
-        config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
-        config.string.partialLossT60 = 1000.0;
         config.touch.slowestHammer = touch.slowest;
         config.touch.fastestHammer = touch.fastest;
         auto keyboard = models::testing::makeTestKeyboard(config);
@@ -813,8 +857,6 @@ TEST_CASE("a stiff string's peak wanders near its gain, and it's no quieter than
     const auto render = [](int note, double inharmonicity) {
         models::PianoConfig config = models::testing::testConfig();
         config.string.inharmonicity = inharmonicity;
-        config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
-        config.string.partialLossT60 = 1000.0;
         auto keyboard = models::testing::makeTestKeyboard(config);
         const std::array events{ec::noteOn(0, note, 1.0F)};
         return ec::renderOffline(keyboard, events, seconds(1.0));
@@ -911,19 +953,16 @@ TEST_CASE("the sound doesn't depend on how it's cut into blocks") {
 // --- Partial decay
 // --------------------------------------------------------------------------------
 
-TEST_CASE("each partial decays faster than the string by b3 times its frequency squared") {
+TEST_CASE("each partial decays at the pace its losses give it") {
     const auto keyboard = makeKeyboard();
     const auto& key = stringKey(keyboard, a4);
     const models::StringConfig config;
-    const double own = std::log(1000.0) / models::decayT60(config, a4);
-    // The fundamental keeps the string's own pace.
-    CHECK_THAT(key.coeffs.modes[0].heldDecay, WithinRel(std::exp(-own / sampleRate), 1e-7));
     for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
         const int number = static_cast<int>(n) + 1;
         INFO("partial " << number);
         CHECK_THAT(
             key.coeffs.modes.at(n).heldDecay,
-            WithinRel(std::exp(-(own + extraLoss(config, a4, 440.0, number)) / sampleRate), 1e-6));
+            WithinRel(std::exp(-models::decayRate(config, a4, 440.0, number) / sampleRate), 1e-6));
     }
     // Faster the higher it is.
     CHECK(key.coeffs.modes[30].heldDecay < key.coeffs.modes[10].heldDecay);
@@ -934,10 +973,9 @@ TEST_CASE("released, a damped partial dies at the damper's pace or its own, whic
     const auto& key = stringKey(keyboard, a4); // damped
     const models::StringConfig config;
     const double damper = std::log(1000.0) / config.releaseT60;
-    const double string = std::log(1000.0) / models::decayT60(config, a4);
     for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
         const int number = static_cast<int>(n) + 1;
-        const double own = string + extraLoss(config, a4, 440.0, number);
+        const double own = models::decayRate(config, a4, 440.0, number);
         INFO("partial " << number);
         CHECK_THAT(key.coeffs.modes.at(n).releasedDecay,
                    WithinRel(std::exp(-std::max(own, damper) / sampleRate), 1e-6));
@@ -960,11 +998,10 @@ TEST_CASE("a held partial's size follows its decay") {
     const models::StringConfig config;
     // A2's stretched pitch.
     const double a2 = models::stretchTuning(ec::TuningConfig{}, config).at(45 - ec::lowestNote);
-    const double own = std::log(1000.0) / models::decayT60(config, 45);
     for (const int number : {1, 2, 10, 30}) {
         INFO("partial " << number);
         const auto n = static_cast<std::size_t>(number - 1);
-        const double expected = std::exp(-(own + extraLoss(config, 45, a2, number)) * 0.5);
+        const double expected = std::exp(-models::decayRate(config, 45, a2, number) * 0.5);
         CHECK_THAT(late.at(n).radius / early.at(n).radius, WithinRel(expected, 1e-3));
     }
 }
@@ -992,9 +1029,7 @@ TEST_CASE("a re-strike meets the string as it's moving") {
 }
 
 TEST_CASE("a partial faded beyond hearing stops") {
-    models::PianoConfig config = models::testing::testConfig();
-    config.string.partialLossT60 = 0.01;
-    auto keyboard = models::testing::makeTestKeyboard(config);
+    auto keyboard = makeKeyboard();
     const std::array events{ec::noteOn(0, 45, 1.0F)};
     static_cast<void>(ec::renderOffline(keyboard, events, seconds(1.0)));
     const auto& top = stringKey(keyboard, 45).state.modes.at(63);
@@ -1039,6 +1074,6 @@ TEST_CASE("the pedal going down lifts the damper off a string still dying under 
     };
     const double caught = levelAt(0.3);
     const double later = levelAt(0.8);
-    const double held = std::pow(10.0, -3.0 * 0.5 / models::decayT60(models::StringConfig{}, a4));
+    const double held = std::exp(-models::decayRate(models::StringConfig{}, a4, 440.0, 1) * 0.5);
     CHECK_THAT(later / caught, WithinRel(held, 1e-3));
 }

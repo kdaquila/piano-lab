@@ -42,11 +42,21 @@ inline constexpr std::string_view stiffnessFromDesign =
 inline constexpr std::string_view feltIsNonlinear =
     "the felt now pushes back as K x^p (feltStiffness and feltExponent)";
 
-/// The `[string]` settings replaced by the strings' design (step 4.3) and the strike (step 4.4).
+/// Why the decay settings went (step 5.1).
+inline constexpr std::string_view decayFromLosses =
+    "each partial's decay now comes from what it loses to the bridge, inside the string and to "
+    "the air, from the strings' design";
+
+/// The `[string]` settings replaced by the strings' design (step 4.3), the strike (step 4.4) and
+/// the strings' losses (step 5.1).
 inline constexpr std::array retiredStringSettings{
     Retired{.name = "bassInharmonicityA0", .reason = stiffnessFromDesign},
     Retired{.name = "bassInharmonicityFall", .reason = stiffnessFromDesign},
     Retired{.name = "attackT60", .reason = "the hammer's strike now shapes each note's attack"},
+    Retired{.name = "decayT60", .reason = decayFromLosses},
+    Retired{.name = "decayT60Low", .reason = decayFromLosses},
+    Retired{.name = "decayT60High", .reason = decayFromLosses},
+    Retired{.name = "partialLossT60", .reason = decayFromLosses},
 };
 
 /// The `[hammer]` settings the felt's nonlinear law replaced (step 4.4).

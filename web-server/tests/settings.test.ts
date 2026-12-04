@@ -318,14 +318,11 @@ describe('curves in the file', () => {
     });
 
     it('reads the low and high settings a curve replaces as its ends, saying so', () => {
-        const loaded = parse(
-            '[hammer]\nmassLow = 12\nmassHigh = 4\nstrikePositionHigh = 0.05\n[string]\ndecayT60Low = 20\n',
-        );
+        const loaded = parse('[hammer]\nmassLow = 12\nmassHigh = 4\nstrikePositionHigh = 0.05\n');
         expect(messages(loaded)).toEqual([
             'settings.toml:2: hammer.massLow is now part of the curve hammer.mass: read as its value at A0',
             'settings.toml:3: hammer.massHigh is now part of the curve hammer.mass: read as its value at C8',
             'settings.toml:4: hammer.strikePositionHigh is now part of the curve hammer.strikePosition: read as its value at C8',
-            'settings.toml:6: string.decayT60Low is now part of the curve string.decayT60: read as its value at A0',
         ]);
         expect(loaded.values.get('hammer.mass')).toEqual([
             [21, 12],
@@ -335,10 +332,6 @@ describe('curves in the file', () => {
         expect(loaded.values.get('hammer.strikePosition')).toEqual([
             [21, 0.125],
             [108, 0.05],
-        ]);
-        expect(loaded.values.get('string.decayT60')).toEqual([
-            [21, 20],
-            [108, 1],
         ]);
         // Written back, it's the curve.
         const written = settingsText(loaded.values, schema);

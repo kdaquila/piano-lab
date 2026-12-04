@@ -23,20 +23,18 @@ engine_core::Validated<StringConfig> validate(const StringConfig& config, std::s
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }
 
-double decayT60(const StringConfig& config, int note) noexcept {
-    return engine_core::curveAt(config.decayT60, note);
-}
-
 namespace {
 
 constexpr double metresPerMm = 1e-3;
 constexpr double pascalsPerGpa = 1e9;
 
-/// What sets MIDI `note`'s string's pitch and stiffness, in SI units.
+/// What sets MIDI `note`'s string's pitch, stiffness and losses, in SI units.
 struct StringPhysics {
     double length = 1.0;       ///< m
     double mu = 1.0;           ///< kg/m
-    double bendingForce = 0.0; ///< pi^3 E d^4 / (64 L^2): B times the tension, in N
+    double diameter = 0.0;     ///< outside, the winding included, in m
+    double bending = 0.0;      ///< the core's bending stiffness E I = E pi d^4 / 64, in N m^2
+    double bendingForce = 0.0; ///< pi^2 E I / L^2 = pi^3 E d^4 / (64 L^2): B times the tension, N
 };
 
 StringPhysics stringPhysics(const StringConfig& config, int note) noexcept {
@@ -45,14 +43,19 @@ StringPhysics stringPhysics(const StringConfig& config, int note) noexcept {
     const double core = engine_core::curveAt(config.coreDiameter, note) * metresPerMm;
     const double modulus = engine_core::curveAt(config.youngsModulus, note) * pascalsPerGpa;
     double mu = steelDensity * pi * core * core / 4.0;
+    double diameter = core;
     if (std::cmp_less(note - engine_core::lowestNote, config.woundStrings)) {
         const double winding = engine_core::curveAt(config.windingDiameter, note) * metresPerMm;
         mu += copperDensity * pi * pi * winding * (core + winding) / 4.0;
+        diameter += 2.0 * winding;
     }
     const double core2 = core * core;
+    const double bending = modulus * pi * core2 * core2 / 64.0;
     return {.length = length,
             .mu = mu,
-            .bendingForce = pi * pi * pi * modulus * core2 * core2 / (64.0 * length * length)};
+            .diameter = diameter,
+            .bending = bending,
+            .bendingForce = pi * pi * bending / (length * length)};
 }
 
 /// The string's own B (before the `inharmonicity` scale) and its tension, tuned to `pitch`.
@@ -86,6 +89,34 @@ double tension(const StringConfig& config, int note, double pitch) noexcept {
 
 double inharmonicity(const StringConfig& config, int note, double pitch) noexcept {
     return config.inharmonicity * tuned(config, note, pitch).b;
+}
+
+namespace {
+
+/// The decay rate, in nepers per second, of mode `number`, sounding at `frequency` hertz, on
+/// `string` held at `stringTension` newtons (see `decayRate`).
+double modeDecayRate(const StringPhysics& string, double stringTension, int number,
+                     double frequency) noexcept {
+    using std::numbers::pi;
+    const double bridge = stringTension / (string.length * bridgeImpedance);
+    const double drag =
+        (2.0 * pi * airViscosity) +
+        (2.0 * pi * string.diameter * std::sqrt(pi * airViscosity * airDensity * frequency));
+    const double air = drag / (2.0 * pi * string.mu * frequency);
+    // Bending's share of the mode's stiffness: E I k^2 / (T + E I k^2), k = n pi / L, which is
+    // B n^2 / (1 + B n^2) with the string's own B.
+    const double n = number;
+    const double bent = string.bendingForce * n * n / stringTension;
+    const double viscoelastic = viscoelasticLossAngle * bent / (1.0 + bent);
+    return bridge + (pi * frequency * (air + viscoelastic + thermoelasticLoss));
+}
+
+} // namespace
+
+double decayRate(const StringConfig& config, int note, double pitch, int number) noexcept {
+    const double b = inharmonicity(config, note, pitch);
+    return modeDecayRate(stringPhysics(config, note), tension(config, note, pitch), number,
+                         pitch * partialRatio(number, b));
 }
 
 double partialRatio(int number, double b) noexcept {
@@ -188,7 +219,6 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
                         const engine_core::Valid<HammerConfig>& hammer,
                         const engine_core::Valid<TouchConfig>& touch, double sampleRate) noexcept {
     using std::numbers::pi;
-    const double held = decayT60(*config, note);
     const bool damped = std::cmp_less_equal(note, config->highestDamper);
     const double b = inharmonicity(*config, note, frequency);
     const std::size_t modeCount = partialCount(config->detail, frequency, b, sampleRate);
@@ -207,16 +237,7 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
         .silenceThreshold = config->silenceThreshold,
     };
 
-    // Each partial decays at sigma = b1 + b3 omega^2 (per second, in amplitude): the loss of the
-    // string PDE of Chaigne and Askenfelt (JASA 95, 1994), whose damping terms are -2 b1 dy/dt
-    // and +2 b3 d3y/dt3. The fundamental keeps the string's own decay, so a partial decays faster
-    // than it by b3 (omega_n^2 - omega_1^2); b3 comes from `partialLossT60`, the T60 that loss
-    // alone gives a partial at 10 kHz.
-    const double sixtyDecibels = std::log(1000.0);
-    const double tenKilohertz = 2.0 * pi * 10'000.0;
-    const double b3 = sixtyDecibels / (config->partialLossT60 * tenKilohertz * tenKilohertz);
-    const double stringHeld = sixtyDecibels / held;
-    const double damper = sixtyDecibels / config->releaseT60;
+    const double damper = std::log(1000.0) / config->releaseT60;
     const double fundamental = 2.0 * pi * frequency;
     const auto factor = [&](double rate, double samples) {
         return static_cast<float>(std::exp(-rate * samples / sampleRate));
@@ -242,7 +263,8 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
     for (std::size_t n = 0; n < modeCount; ++n) {
         const double number = static_cast<double>(n) + 1.0;
         const double omega = partialRatio(static_cast<int>(n) + 1, b) * fundamental;
-        const double heldRate = stringHeld + (b3 * ((omega * omega) - (fundamental * fundamental)));
+        const double heldRate =
+            modeDecayRate(string, stringTension, static_cast<int>(n) + 1, omega / (2.0 * pi));
         // Once released, a damped partial dies at the damper's pace, or its own if that's faster.
         const double releasedRate = damped ? std::max(heldRate, damper) : heldRate;
         const double turn = omega / sampleRate;
