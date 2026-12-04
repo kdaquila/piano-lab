@@ -59,6 +59,25 @@ export const KeysEvent = Type.Object({
     keys: Type.Array(Type.Integer()),
 });
 
+/** A note played, with its velocity. */
+export const PlayedNote = Type.Object({
+    /** MIDI note number. */
+    key: Type.Integer(),
+    /** 0 to 1: the MIDI velocity over 127. */
+    velocity: Type.Number(),
+});
+export type PlayedNote = Type.Static<typeof PlayedNote>;
+
+/**
+ * Notes were played (from any source: a MIDI keyboard or a client), oldest first, for showing
+ * which velocities a keyboard sends. Sent a few dozen times a second at most, while notes are
+ * played.
+ */
+export const PlayedEvent = Type.Object({
+    type: Type.Literal('played'),
+    notes: Type.Array(PlayedNote),
+});
+
 /**
  * The sustain pedal went down or came up (from any source: a MIDI pedal or a client), or a client
  * just connected. It's down while any of them holds it down.
@@ -141,6 +160,7 @@ export const ErrorEvent = Type.Object({
 /** Any event piano-lab sends. */
 export const Event = Type.Union([
     KeysEvent,
+    PlayedEvent,
     PedalEvent,
     LevelEvent,
     LoadEvent,

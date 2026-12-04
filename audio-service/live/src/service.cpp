@@ -257,6 +257,15 @@ std::vector<pipe::Event> liveEvents(EventState& state, AudioLinks& links, double
         state.keys = keys;
         events.emplace_back(pipe::ActiveKeys{.keys = heldNotes(keys)});
     }
+    if (auto played = takePlayed(links); !played.empty()) {
+        pipe::NotesPlayed event;
+        event.notes.reserve(played.size());
+        for (const auto& note : played) {
+            event.notes.push_back(
+                {.key = note.note, .velocity = static_cast<double>(note.velocity)});
+        }
+        events.emplace_back(std::move(event));
+    }
     if (const bool sustain = sustainDown(links); sustain != state.sustain) {
         state.sustain = sustain;
         events.emplace_back(pipe::PedalState{.down = sustain});

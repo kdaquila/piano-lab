@@ -40,6 +40,16 @@ inline constexpr std::size_t recordingQueueChunks = 1024;
 /// every block, so a few cover a fast slider drag.
 inline constexpr std::size_t keyboardQueueCapacity = 4;
 
+/// How many played notes can wait for the main thread, which reports them for the touch's graph:
+/// more than a pianist plays between two of its looks. Any more are left out.
+inline constexpr std::size_t playedQueueCapacity = 256;
+
+/// A note the piano played: its key and its velocity (0-1, a MIDI velocity over 127).
+struct PlayedNote {
+    int note = 0;
+    float velocity = 0.0F;
+};
+
 /// The keys held down, one bit per key (bit `i` of word `i / 64` is key `i`, A0 = 0).
 using HeldKeys = std::array<std::uint64_t, 2>;
 static_assert(sizeof(HeldKeys) * 8 >= engine_core::keyCount);
@@ -77,6 +87,9 @@ struct AudioLinks {
     /// the main thread, which empties it before each push to `keyboards`. It holds one more than
     /// `keyboards`, so it always has room for everything the main thread has sent.
     rt::SpscQueue<models::PianoKeyboard> spentKeyboards{keyboardQueueCapacity + 1};
+    /// The notes the piano played, with their velocities. Producer: audio; consumer: the main
+    /// thread (`takePlayed`). Left out when full: they're only shown.
+    rt::SpscQueue<PlayedNote> played{playedQueueCapacity};
     /// The keys held down (see `HeldKeys`), as of the last block. Written by audio when they
     /// change; read by the main thread. The two words are separate atomics, so a reader may
     /// briefly see one word newer than the other; the next read is right.
@@ -118,6 +131,9 @@ struct Load {
 
 /// Whether the sustain pedal is down, as the audio thread last published it.
 [[nodiscard]] bool sustainDown(const AudioLinks& links) noexcept;
+
+/// The notes played since the last call, oldest first. On the main thread.
+[[nodiscard]] std::vector<PlayedNote> takePlayed(AudioLinks& links);
 
 /// The loudest output sample since the last call, resetting it to 0. On the main thread.
 [[nodiscard]] float takePeak(AudioLinks& links) noexcept;

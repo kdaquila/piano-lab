@@ -753,6 +753,55 @@ TEST_CASE("a struck string peaks at its gain, whatever its detail") {
     }
 }
 
+TEST_CASE("the gain follows the touch's fastest hammer") {
+    // Whatever the touch's fastest hammer, the loudest velocity peaks at the gain: a faster one
+    // is brighter, not louder, and nothing clips. A touch turned around (slowest faster than
+    // fastest) peaks at the gain at velocity 1 instead.
+    struct Case {
+        double slowest;
+        double fastest;
+        float velocity;
+    };
+    for (const Case& touch : {Case{.slowest = 0.1, .fastest = 3.0, .velocity = 1.0F},
+                              Case{.slowest = 0.1, .fastest = 12.0, .velocity = 1.0F},
+                              Case{.slowest = 8.0, .fastest = 2.0, .velocity = 1.0F / 127.0F}}) {
+        models::PianoConfig config = models::testing::testConfig();
+        config.string.inharmonicity = 0.0;
+        config.string.decayT60 = ec::Curve{{ec::lowestNote, 120.0}};
+        config.string.partialLossT60 = 1000.0;
+        config.touch.slowestHammer = touch.slowest;
+        config.touch.fastestHammer = touch.fastest;
+        auto keyboard = models::testing::makeTestKeyboard(config);
+        const std::array events{ec::noteOn(0, a4, touch.velocity)};
+        const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
+        INFO("slowest " << touch.slowest << ", fastest " << touch.fastest);
+        CHECK_THAT(peak(out), WithinRel(config.string.gain, 0.03));
+    }
+}
+
+TEST_CASE("a touch change is heard from the next strike") {
+    // A4 rings; the touch changes. Until it's struck again it rings exactly as before; struck
+    // again, its hammer flies at the new touch's speed.
+    const models::PianoConfig before = models::testing::testConfig();
+    models::PianoConfig after = before;
+    after.touch.fastestHammer = 3.0;
+    after.touch.weight = 0.5;
+    const std::array events{ec::noteOn(0, a4, 1.0F)};
+
+    auto kept = models::testing::makeTestKeyboard(before);
+    auto adopting = models::testing::makeTestKeyboard(before);
+    static_cast<void>(ec::renderOffline(kept, events, seconds(0.1)));
+    static_cast<void>(ec::renderOffline(adopting, events, seconds(0.1)));
+    ec::adoptSettings(adopting, models::testing::makeTestKeyboard(after));
+    CHECK(ec::renderOffline(adopting, {}, seconds(0.1)) ==
+          ec::renderOffline(kept, {}, seconds(0.1)));
+
+    const std::array again{ec::noteOn(0, a4, 1.0F)};
+    static_cast<void>(ec::renderOffline(adopting, again, 1));
+    CHECK_THAT(stringKey(adopting, a4).state.hammer.speed, WithinRel(3.0, 0.05));
+    CHECK(adopting.diagnostics.total == 0);
+}
+
 TEST_CASE("a stiff string's peak wanders near its gain, and it's no quieter than a harmonic one") {
     // Stiffness moves the partials, and changes their levels only where their real frequency
     // matters (the felt's force has less to give a partial pushed higher, and some go past the

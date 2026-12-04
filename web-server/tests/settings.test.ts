@@ -486,7 +486,10 @@ describe('settingsText', () => {
             }
             return info?.integer
                 ? fc.integer({ min, max })
-                : fc.double({ min, max, noNaN: true, noDefaultInfinity: true });
+                : fc
+                      .double({ min, max, noNaN: true, noDefaultInfinity: true })
+                      // -0 is 0, and is read back as 0 (e.g. touch.weight, which may be negative).
+                      .map((value) => (Object.is(value, -0) ? 0 : value));
         };
         const arbitrary = fc.record(
             Object.fromEntries(schema.settings.map((info) => [info.name, valueFor(info.name)])),

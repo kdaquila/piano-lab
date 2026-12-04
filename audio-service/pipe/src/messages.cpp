@@ -188,6 +188,7 @@ struct EventName {
     std::string_view operator()(const Ready& /*event*/) const { return "ready"; }
     std::string_view operator()(const LogLine& /*event*/) const { return "log"; }
     std::string_view operator()(const ActiveKeys& /*event*/) const { return "keys"; }
+    std::string_view operator()(const NotesPlayed& /*event*/) const { return "played"; }
     std::string_view operator()(const PedalState& /*event*/) const { return "pedal"; }
     std::string_view operator()(const Level& /*event*/) const { return "level"; }
     std::string_view operator()(const Load& /*event*/) const { return "load"; }

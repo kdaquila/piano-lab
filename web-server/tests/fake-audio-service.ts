@@ -87,6 +87,7 @@ lines.on('line', (line) => {
             reply(settings);
             return event('settings', { values: settings });
         case 'note.on':
+            event('played', { notes: [{ key: params['key'], velocity: params['velocity'] }] });
             return event('keys', { keys: [params['key']] });
         case 'note.off':
             return event('keys', { keys: [] });

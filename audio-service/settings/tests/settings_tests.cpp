@@ -46,7 +46,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 26);
+    REQUIRE(infos.size() == 29);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -133,13 +133,13 @@ TEST_CASE("every section is described, in the file's order") {
     for (const auto& section : sections) {
         names.push_back(section.name);
     }
-    CHECK(names ==
-          std::vector<std::string>{"audio", "midi", "tuning", "string", "hammer", "render"});
+    CHECK(names == std::vector<std::string>{"audio", "midi", "tuning", "string", "hammer", "touch",
+                                            "render"});
     CHECK(sections[0].devices);
     CHECK(sections[1].devices);
     CHECK_FALSE(sections[2].devices);
-    CHECK(sections[5].notSettable == "sampleRate");
-    CHECK(sections[5].notSettableReason.contains("audio.sampleRate"));
+    CHECK(sections[6].notSettable == "sampleRate");
+    CHECK(sections[6].notSettableReason.contains("audio.sampleRate"));
     CHECK(sections[0].notSettable.empty());
     // The settings the strings' design (step 4.3) and the strike (step 4.4) replaced, each with
     // why.

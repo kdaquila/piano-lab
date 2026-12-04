@@ -91,6 +91,14 @@ describe('readMessage', () => {
             kind: 'event',
             event: { event: 'keys', params: { keys: [60, 64] } },
         });
+        expect(
+            readMessage(
+                '{"jsonrpc":"2.0","method":"played","params":{"notes":[{"key":60,"velocity":0.5}]}}',
+            ),
+        ).toEqual({
+            kind: 'event',
+            event: { event: 'played', params: { notes: [{ key: 60, velocity: 0.5 }] } },
+        });
         expect(readMessage('{"jsonrpc":"2.0","method":"level","params":{"peak":0.5}}')).toEqual({
             kind: 'event',
             event: { event: 'level', params: { peak: 0.5 } },

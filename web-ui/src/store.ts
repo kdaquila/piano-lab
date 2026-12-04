@@ -58,6 +58,20 @@ export interface PianoLabLogLine {
 
 /** The most log lines kept; older ones are dropped. */
 export const maxLogEntries = 500;
+/** The most recent notes played kept for the touch's graph. */
+export const maxPlayedNotes = 64;
+
+/** A note played on the piano (from any source), for the touch's graph. */
+export interface PlayedNoteSeen {
+    /** Counts up from 1 with each note played, so each has its own. */
+    id: number;
+    /** MIDI note number. */
+    key: number;
+    /** 0 to 1: the MIDI velocity over 127. */
+    velocity: number;
+    /** When this page heard of it, in milliseconds since 1970. */
+    at: number;
+}
 
 export interface PianoState {
     client: Client;
@@ -74,6 +88,8 @@ export interface PianoState {
     devices: Devices | undefined;
     /** The keys held down on the piano (from any source), by MIDI note number. */
     heldKeys: Record<number, true>;
+    /** The most recent notes played (from any source), oldest first, at most `maxPlayedNotes`. */
+    played: readonly PlayedNoteSeen[];
     /** Whether the sustain pedal is down on the piano (from any source). */
     pedal: boolean;
     /** The output level: the loudest recent sample, 0 to 1 (more when clipping). */
@@ -115,6 +131,8 @@ export interface PianoActions {
     setPresets(presets: readonly SettingsPreset[]): void;
     setDevices(devices: Devices): void;
     setHeldKeys(keys: readonly number[]): void;
+    /** Notes were played, heard of at `at`. */
+    addPlayed(notes: readonly { key: number; velocity: number }[], at?: number): void;
     setPedal(down: boolean): void;
     setLevel(peak: number): void;
     setLoad(load: AudioLoad): void;
@@ -143,6 +161,7 @@ export const initialState: PianoState = {
     presets: [],
     devices: undefined,
     heldKeys: {},
+    played: [],
     pedal: false,
     level: 0,
     load: undefined,
@@ -225,6 +244,18 @@ export function createPianoStore() {
         setDevices: (devices) => set({ devices }),
         setHeldKeys: (keys) =>
             set({ heldKeys: Object.fromEntries(keys.map((key) => [key, true as const])) }),
+        addPlayed: (notes, at = Date.now()) =>
+            set((state) => ({
+                played: [
+                    ...state.played,
+                    ...notes.map((note, i) => ({
+                        id: (state.played.at(-1)?.id ?? 0) + i + 1,
+                        key: note.key,
+                        velocity: note.velocity,
+                        at,
+                    })),
+                ].slice(-maxPlayedNotes),
+            })),
         setPedal: (pedal) => set({ pedal }),
         setLevel: (level) => set({ level }),
         setLoad: (load) => set({ load }),

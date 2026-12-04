@@ -16,6 +16,7 @@
 #include <span>
 #include <utility>
 #include <variant>
+#include <vector>
 
 // The audio thread must never wait on a lock, so everything it shares through atomics must be
 // lock-free.
@@ -131,6 +132,12 @@ void collectEvents(AudioState& state, AudioLinks& links) noexcept {
     for (const auto& event : arrived) {
         if (holdKeys(state, event)) {
             state.blockEvents[played++] = {.at = 0, .event = event.event};
+            // Only the piano's keys: the engine ignores notes off the keyboard.
+            if (const auto* on = std::get_if<engine_core::NoteOn>(&event.event);
+                on && engine_core::keyIndex(on->note)) {
+                static_cast<void>(
+                    links.played.tryPush(PlayedNote{.note = on->note, .velocity = on->velocity}));
+            }
         }
     }
     state.eventCount = played;
@@ -237,6 +244,14 @@ AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config)
 
 bool sustainDown(const AudioLinks& links) noexcept {
     return links.sustain.load(std::memory_order_relaxed);
+}
+
+std::vector<PlayedNote> takePlayed(AudioLinks& links) {
+    std::vector<PlayedNote> notes;
+    while (const auto note = links.played.tryPop()) {
+        notes.push_back(*note);
+    }
+    return notes;
 }
 
 HeldKeys heldKeys(const AudioLinks& links) noexcept {

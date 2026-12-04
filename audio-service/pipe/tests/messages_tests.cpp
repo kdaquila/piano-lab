@@ -281,6 +281,8 @@ TEST_CASE("events are JSON-RPC 2.0 notifications named after the event") {
           R"("params":{"level":"warning","message":"gone","problem":true}})");
     CHECK(pipe::eventLine(pipe::ActiveKeys{.keys = {60, 64, 67}}) ==
           R"({"jsonrpc":"2.0","method":"keys","params":{"keys":[60,64,67]}})");
+    CHECK(pipe::eventLine(pipe::NotesPlayed{.notes = {{.key = 60, .velocity = 0.5}}}) ==
+          R"({"jsonrpc":"2.0","method":"played","params":{"notes":[{"key":60,"velocity":0.5}]}})");
     CHECK(pipe::eventLine(pipe::PedalState{.down = true}) ==
           R"({"jsonrpc":"2.0","method":"pedal","params":{"down":true}})");
     CHECK(pipe::eventLine(pipe::Level{.peak = 0.25}) ==
