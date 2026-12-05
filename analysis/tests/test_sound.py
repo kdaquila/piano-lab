@@ -12,7 +12,7 @@ import pytest
 from scipy.signal.windows import blackmanharris
 
 from pianolab_analysis.audio import Audio
-from pianolab_analysis.measure import Partial, beats, decay, level, partial_ratio
+from pianolab_analysis.measure import Partial, beats, decay, level, partial_ratio, partials
 from pianolab_analysis.report import Report, analyse
 
 from .piano import Note, Pedal, Played, available, play
@@ -33,6 +33,23 @@ pytestmark = pytest.mark.skipif(
 #: piano-lab's built-in strings: the concert grand's.
 BUILT_IN = Strings(presets()["concertGrand"])
 _STRETCH = stretch_cents(BUILT_IN)
+
+
+def plainly(midi: int) -> float:
+    """How loud the tests of the plain string play `midi`, as a share of full velocity. Played hard,
+    a string stretches as it swings (step 5.3): a fortissimo glides up to two cents sharp, and in
+    the bass phantom partials and longitudinal modes ring among its partials. These tests check
+    the string as it was before step 5.3, so they play where the glide is too small to measure:
+    below C7 at 0.4 (MIDI velocity 51), under 0.05 cents on the built-in strings (0.2 on the
+    other presets'), and the bass's phantoms and longitudinal modes some 25 dB under the partials
+    beside them (`own_partials` tells them apart). Played softer, the analysis starts to miss
+    notes. The top strings, short and tight, glide a hundredth of a cent even at 0.7
+    (MIDI velocity 89), C7 to B7, and C8 hardly at all at full velocity; played softer they
+    ring too quietly to measure on every preset (step 4.4: the top keys ring quieter until
+    milestone 6)."""
+    if midi < 96:
+        return 0.4
+    return 0.7 if midi < 108 else 1.0
 
 
 def tuned(midi: int) -> float:
@@ -61,11 +78,38 @@ def partial_number(midi: int, hz: float) -> int:
     return min(range(1, 65), key=lambda n: abs(partial_hz(midi, n) - hz))
 
 
+def own_partials(midi: int, found: list[Partial]) -> dict[int, Partial]:
+    """The string's own partials among the peaks `found` in `midi`'s note, by number: for each,
+    the strongest peak within 0.2% of where the stiff-string law puts it. The rest are phantom
+    partials, at the sums of two (step 5.3): near a string's own in the bass, but far weaker."""
+    own: dict[int, Partial] = {}
+    for p in found:
+        number = partial_number(midi, p.hz)
+        if abs(p.hz / partial_hz(midi, number) - 1.0) > 0.002:
+            continue
+        if number not in own or p.db > own[number].db:
+            own[number] = p
+    return own
+
+
+def is_stretched(midi: int, hz: float, within: float) -> bool:
+    """Whether `hz` is what a loud string's stretch adds to `midi`'s note (step 5.3): a phantom
+    partial, within `within` (a fraction) of the sum of two partials, or a longitudinal mode,
+    which rings within a quarter of the sums' spacing (twice the pitch) of where its design puts
+    it, kept that far from the nearest sum."""
+    own = np.array([partial_hz(midi, n) for n in range(1, 65)])
+    sums = own[:, None] + own[None, :]
+    if np.any(np.abs(hz / sums - 1.0) <= within):
+        return True
+    reach = tuned(midi) / 2.0
+    return any(abs(hz - BUILT_IN.longitudinal_hz(midi, k)) <= reach + 1e-9 for k in range(1, 17))
+
+
 @pytest.mark.parametrize("midi", [21, 33, 60, A4, 96, 108])
 def test_every_key_plays_its_own_stretched_pitch(midi: int, tmp_path: Path) -> None:
     """A0, A1, middle C, A4, C7 and C8: each at its stretch-tuned pitch, to a tenth of a cent,
     and the analysis reports how far it is from equal temperament."""
-    played = play([Note(midi, start=0.0, beats=1.5)], tmp_path)
+    played = play([Note(midi, start=0.0, beats=1.5, loudness=plainly(midi))], tmp_path)
     (note,) = played.report.notes
     (pitch,) = note.pitches
     assert pitch.hz == pytest.approx(tuned(midi), rel=0.1 / 1200 * math.log(2))
@@ -92,11 +136,15 @@ def test_the_stretch_follows_the_railsback_curve() -> None:
 )
 def test_without_stretch_every_key_is_equal_tempered(settings: str, tmp_path: Path) -> None:
     """With the stretch off, or with harmonic strings that need none: A0, A4 and C8 at strict
-    equal temperament."""
-    notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate([21, A4, 108])]
+    equal temperament, to a tenth of a cent, as `plainly` leaves them."""
+    notes = [
+        Note(midi, start=2.0 * i, beats=1.5, loudness=plainly(midi))
+        for i, midi in enumerate([21, A4, 108])
+    ]
     played = play(notes, tmp_path, settings)
     for midi, note in zip([21, A4, 108], played.report.notes, strict=True):
-        assert note.pitches[0].hz == pytest.approx(equal_temperament(midi), rel=1e-5), midi
+        cent = 0.1 / 1200 * math.log(2)
+        assert note.pitches[0].hz == pytest.approx(equal_temperament(midi), rel=cent), midi
 
 
 def _partial_near(found: list[Partial], hz: float) -> float:
@@ -114,7 +162,10 @@ def test_stretched_octaves_line_up_where_equal_temperament_beats(
     equal temperament, and slower than about once a second in the middle."""
 
     def mismatch(settings: str, folder: str) -> float:
-        notes = [Note(lower, start=0.0, beats=1.5), Note(lower + 12, start=2.0, beats=1.5)]
+        notes = [
+            Note(lower, start=0.0, beats=1.5, loudness=plainly(lower)),
+            Note(lower + 12, start=2.0, beats=1.5, loudness=plainly(lower + 12)),
+        ]
         played = play(notes, tmp_path / folder, settings)
         low, high = played.report.notes
         target = upper_partial * tuned(lower + 12)
@@ -129,7 +180,8 @@ def test_stretched_octaves_line_up_where_equal_temperament_beats(
 
 
 def test_the_tuning_reference_moves_every_pitch(tmp_path: Path) -> None:
-    played = play([Note(A4, start=0.0, beats=1.5)], tmp_path, "[tuning]\na4Hz = 432\n")
+    a4 = Note(A4, start=0.0, beats=1.5, loudness=plainly(A4))
+    played = play([a4], tmp_path, "[tuning]\na4Hz = 432\n")
     (note,) = played.report.notes
     assert note.pitches[0].hz == pytest.approx(432.0, abs=0.05)
 
@@ -178,7 +230,7 @@ def test_a_held_note_dies_away_in_its_decay_time(midi: int, tmp_path: Path) -> N
     """A0, A2, A4, C6 and C8, held for 3 s (C8 for 1 s, before it fades into silence): the
     fundamental dies at the string's own pace."""
     beats = 1.0 if midi == 108 else 3.0
-    played = play([Note(midi, start=0.0, beats=beats)], tmp_path)
+    played = play([Note(midi, start=0.0, beats=beats, loudness=plainly(midi))], tmp_path)
     (note,) = played.report.notes
     fundamental = note.partials[0]
     assert fundamental.hz == pytest.approx(tuned(midi), rel=0.001)
@@ -263,12 +315,15 @@ def listened(played: Played, midi: int, start: float = 0.0) -> Report:
 @pytest.mark.parametrize("midi", [21, 33, A4, 96, 108])
 def test_a_note_sounds_its_stiff_strings_partials(midi: int, tmp_path: Path) -> None:
     """A0, A1, A4, C7 and C8: every partial where the stiff-string law puts it, none at or above
-    the Nyquist frequency, and as many as fit below it (up to 40, the most reported)."""
-    played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
+    the Nyquist frequency, and as many as fit below it (up to 40, the most reported). In the bass
+    the analysis also hears the faint sound of the string's stretch: phantom partials and
+    longitudinal modes (step 5.3)."""
+    played = play([Note(midi, start=0.0, beats=1.5, loudness=plainly(midi))], tmp_path, HAMMER)
     report = listened(played, midi)
     (note,) = report.notes
     for p in note.partials:
-        assert p.hz == pytest.approx(partial_hz(midi, partial_number(midi, p.hz)), rel=0.0005)
+        own = partial_hz(midi, partial_number(midi, p.hz))
+        assert abs(p.hz / own - 1.0) <= 0.0005 or is_stretched(midi, p.hz, 0.002), p.hz
     assert all(p.hz < played.audio.rate / 2 for p in note.partials)
     if midi == 108:
         # C8 (4186 Hz) is stiff enough that only 4 partials fit below 24 kHz: its 5th would sound
@@ -310,15 +365,18 @@ def test_the_built_in_strings_are_as_stiff_as_real_pianos(tmp_path: Path) -> Non
 @pytest.mark.parametrize("preset", ["concertGrand", "smallerGrand", "upright"])
 def test_each_string_scale_plays_in_tune(preset: str, tmp_path: Path) -> None:
     """Each preset's strings, chosen whole: A0, F2, A4 and C8 each at the pitch stretch tuning
-    gives those strings, to a tenth of a cent, with each string's own B."""
+    gives those strings, to a quarter of a cent, with each string's own B. Softly as they're
+    played (`plainly`), the smaller pianos' bass strings still glide about 0.2 cents (step 5.3)."""
     strings = Strings(presets()[preset])
     stretch = stretch_cents(strings)
     keys = [21, 41, A4, 108]
-    notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate(keys)]
+    notes = [
+        Note(midi, start=2.0 * i, beats=1.5, loudness=plainly(midi)) for i, midi in enumerate(keys)
+    ]
     played = play(notes, tmp_path, toml_values(presets()[preset]))
     for midi, note in zip(keys, played.report.notes, strict=True):
         pitch = equal_temperament(midi) * 2.0 ** (stretch[midi] / 1200.0)
-        assert note.pitches[0].hz == pytest.approx(pitch, rel=0.1 / 1200 * math.log(2)), midi
+        assert note.pitches[0].hz == pytest.approx(pitch, rel=0.25 / 1200 * math.log(2)), midi
         b = note.pitches[0].inharmonicity
         if b is not None:
             assert b == pytest.approx(strings.b(midi, pitch), rel=0.05), midi
@@ -326,10 +384,12 @@ def test_each_string_scale_plays_in_tune(preset: str, tmp_path: Path) -> None:
 
 def test_odd_strings_play_safely(tmp_path: Path) -> None:
     """Strings no piano has, within the settings' ranges: thick short bars, at the largest B a
-    design gives (1), or long thin threads. Each plays in tune, in equal temperament without the
-    stretch and stretch-tuned with it (no octave more than a semitone wide), doesn't clip, and
-    keeps its partials below the Nyquist frequency. Each note is the one with partials that starts
-    within a tenth of a second of its key: on the threads' 10 m A0, the strike's wave takes
+    design gives (1), or long thin threads. Each doesn't clip and keeps its partials below the
+    Nyquist frequency. The threads play in tune, in equal temperament without the stretch and
+    stretch-tuned with it (no octave more than a semitone wide). The bars only play safely: a
+    piano's hammer swings a 1 cm bar far for its length, stretching it past what steel could take,
+    so by its own design it glides far sharp (step 5.3). Each note is the one with partials that
+    starts within a tenth of a second of its key: on the threads' 10 m A0, the strike's wave takes
     16 ms to reach the bridge, and the analysis can see its arrival as an onset of its own. The
     threads' C8 is measured over its first tenth of a second (`LISTEN_TO`), before its tension,
     near 400 kN, has given its energy to the bridge (T / (L Z), step 5.1). The bars are tried up
@@ -353,7 +413,10 @@ def test_odd_strings_play_safely(tmp_path: Path) -> None:
         stretch = stretch_cents(Strings({**presets()["concertGrand"], **design}))
         for stretched in (False, True):
             tuning = {} if stretched else {"tuning.stretch": 0}
-            notes = [Note(midi, start=2.0 * i, beats=1.5) for i, midi in enumerate(keys)]
+            notes = [
+                Note(midi, start=2.0 * i, beats=1.5, loudness=plainly(midi))
+                for i, midi in enumerate(keys)
+            ]
             played = play(notes, tmp_path / f"{name}-{stretched}", toml_values(tuning | design))
             assert float(np.max(np.abs(played.audio.samples))) < 1.0, name
             for i, midi in enumerate(keys):
@@ -363,14 +426,16 @@ def test_odd_strings_play_safely(tmp_path: Path) -> None:
                 cents = stretch[midi] if stretched else 0.0
                 pitch = equal_temperament(midi) * 2.0 ** (cents / 1200.0)
                 heard = note.pitches[0].hz if note.pitches else note.partials[0].hz
-                assert heard == pytest.approx(pitch, rel=1e-4), (name, midi)
+                if name == "threads":
+                    assert heard == pytest.approx(pitch, rel=1e-4), (name, midi)
                 assert all(p.hz < played.audio.rate / 2 for p in note.partials), name
 
 
 def test_harmonic_strings_sound_as_before(tmp_path: Path) -> None:
     """With an inharmonicity of 0, A1's partials are whole multiples of its pitch, and the
     analysis measures no inharmonicity."""
-    played = play([Note(33, start=0.0, beats=1.5)], tmp_path, "[string]\ninharmonicity = 0\n")
+    a1 = Note(33, start=0.0, beats=1.5, loudness=plainly(33))
+    played = play([a1], tmp_path, "[string]\ninharmonicity = 0\n")
     (note,) = played.report.notes
     f0 = equal_temperament(33)
     numbers = [p.hz / f0 for p in note.partials]
@@ -404,19 +469,19 @@ def test_the_partials_are_as_loud_as_the_strike_leaves_them(midi: int, tmp_path:
     """A1, A4 and C7: each partial within 1 dB of the level an independent model of the hammer's
     strike leaves it at, faded as its losses fade it over the stretch measured, down to 40 dB
     below the fundamental."""
-    played = play([Note(midi, start=0.0, beats=1.5)], tmp_path, HAMMER)
+    played = play([Note(midi, start=0.0, beats=1.5, loudness=plainly(midi))], tmp_path, HAMMER)
     (note,) = listened(played, midi).notes
     length = min(1.0, LISTEN_TO.get(midi, 1.0) - note.onset - 0.02)
-    fundamental = next(p for p in note.partials if partial_number(midi, p.hz) == 1)
+    own = own_partials(midi, note.partials)
+    fundamental = own[1]
     checked = 0
-    for p in note.partials:
-        number = partial_number(midi, p.hz)
+    for number, p in own.items():
         faded = faded_db(midi, number, length) - faded_db(midi, 1, length)
-        expected = partial_db(midi, number) + faded
+        expected = partial_db(midi, number, plainly(midi)) + faded
         if expected > -40.0:
             assert p.db - fundamental.db == pytest.approx(expected, abs=1.0), number
             checked += 1
-    assert checked >= (3 if midi == 96 else 8)
+    assert checked >= (3 if midi == 96 else 6)
 
 
 def test_a_strike_cant_sound_the_partials_with_a_node_where_it_lands(tmp_path: Path) -> None:
@@ -430,18 +495,25 @@ def test_a_strike_cant_sound_the_partials_with_a_node_where_it_lands(tmp_path: P
 
 
 def test_more_detail_adds_partials_and_changes_nothing_else(tmp_path: Path) -> None:
-    """A4 with one mode (a sine) and with every partial: the same pitch, decay and peak. On
-    harmonic strings, whose peak doesn't wander as a stiff string's does."""
+    """A4 with one mode (a sine) and with every partial: the same pitch and decay, played
+    `plainly`, and the same peak at full velocity, where `string.gain` sets it. On harmonic
+    strings, whose peak doesn't wander as a stiff string's does."""
     harmonic = "[string]\ninharmonicity = 0\n"
-    sine = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "sine", harmonic + "detail = 1\n")
-    rich = play([Note(A4, start=0.0, beats=2.0)], tmp_path / "rich", harmonic)
+    note = Note(A4, start=0.0, beats=2.0, loudness=plainly(A4))
+    sine = play([note], tmp_path / "sine", harmonic + "detail = 1\n")
+    rich = play([note], tmp_path / "rich", harmonic)
+    loud = Note(A4, start=0.0, beats=2.0)
+    loud_sine = play([loud], tmp_path / "loud-sine", harmonic + "detail = 1\n")
+    loud_rich = play([loud], tmp_path / "loud-rich", harmonic)
     (one,) = sine.report.notes
     (every,) = rich.report.notes
     assert len(one.partials) == 1
-    assert len(every.partials) > 10
+    assert len(every.partials) > 5
     assert every.pitches[0].hz == pytest.approx(one.pitches[0].hz, abs=0.01)
     assert every.partials[0].t60 == pytest.approx(one.partials[0].t60, rel=0.03)
-    assert rich.report.sample_peak_db == pytest.approx(sine.report.sample_peak_db, abs=0.3)
+    assert loud_rich.report.sample_peak_db == pytest.approx(
+        loud_sine.report.sample_peak_db, abs=0.3
+    )
 
 
 # --- Partial decay -------------------------------------------------------------------------------
@@ -451,14 +523,13 @@ def test_more_detail_adds_partials_and_changes_nothing_else(tmp_path: Path) -> N
 def test_each_partial_dies_at_its_own_pace(midi: int, tmp_path: Path) -> None:
     """A1, A2 and A4 held for 3 s: every partial loud enough to measure (within 40 dB of the
     loudest) falls at the pace its losses give it, and the higher ones fall faster."""
-    played = play([Note(midi, start=0.0, beats=3.0)], tmp_path)
+    played = play([Note(midi, start=0.0, beats=3.0, loudness=plainly(midi))], tmp_path)
     (note,) = played.report.notes
     loudest = max(p.db for p in note.partials)
     checked = []
-    for p in note.partials:
+    for number, p in own_partials(midi, note.partials).items():
         if p.db < loudest - 40.0 or p.t60 is None:
             continue
-        number = partial_number(midi, p.hz)
         expected = partial_t60(midi, number)
         assert p.t60 == pytest.approx(expected, rel=0.05), number
         checked.append((number, p.t60))
@@ -468,11 +539,14 @@ def test_each_partial_dies_at_its_own_pace(midi: int, tmp_path: Path) -> None:
 
 def test_a_re_strike_brightens_a_ringing_note_again(tmp_path: Path) -> None:
     """A2 held 3 s, its high partials faded, then struck again: they are back."""
-    notes = [Note(45, start=0.0, beats=3.0), Note(45, start=3.0, beats=1.0)]
+    notes = [
+        Note(45, start=0.0, beats=3.0, loudness=plainly(45)),
+        Note(45, start=3.0, beats=1.0, loudness=plainly(45)),
+    ]
     played = play(notes, tmp_path)
     first, again = played.report.notes
-    by_number = {partial_number(45, p.hz): p.db for p in first.partials}
-    later = {partial_number(45, p.hz): p.db for p in again.partials}
+    by_number = {n: p.db for n, p in own_partials(45, first.partials).items()}
+    later = {n: p.db for n, p in own_partials(45, again.partials).items()}
     # The fifth partial starts each strike the same, measured from just after each onset.
     assert later[5] - later[1] == pytest.approx(by_number[5] - by_number[1], abs=1.0)
 
@@ -627,3 +701,45 @@ def test_a_detuned_unison_beats_and_a_perfect_one_doesnt(tmp_path: Path) -> None
     assert honky_tonk is not None
     assert min(abs(honky_tonk - neighbours), abs(honky_tonk - 2 * neighbours)) < 0.1
     assert beat(0.01, "perfect") is None
+
+
+# --- Stretching strings (step 5.3) ---------------------------------------------------------------
+
+
+def _fundamental_hz(played: Played, midi: int, start: float, length: float) -> float:
+    found = partials(played.audio, start, length)
+    return min(found, key=lambda p: abs(p.hz - tuned(midi))).hz
+
+
+@pytest.mark.parametrize("midi", [28, 45])
+def test_a_loud_note_glides_down_and_a_soft_one_doesnt(midi: int, tmp_path: Path) -> None:
+    """E1 and A2 held 4 s: played at full velocity, the string stretches as it swings, so its
+    first half second sounds sharp of its last second, by a cent or more but not ten; played
+    `plainly`, by under a tenth of a cent."""
+    for loudness, least, most in [(1.0, 0.5, 10.0), (plainly(midi), 0.0, 0.1)]:
+        played = play([Note(midi, 0.0, 4.0, loudness=loudness)], tmp_path / f"{loudness}")
+        early = _fundamental_hz(played, midi, 0.05, 0.5)
+        late = _fundamental_hz(played, midi, 3.0, 1.0)
+        glide = 1200.0 * math.log2(early / late)
+        assert least < glide < most, (loudness, glide)
+
+
+@pytest.mark.parametrize("midi", [28, 33])
+def test_phantom_partials_sound_at_sums_and_grow_faster_than_the_note(
+    midi: int, tmp_path: Path
+) -> None:
+    """E1 and A1: a phantom partial at the sum of the 6th and 7th, beside the string's own 13th.
+    Played `plainly` it's over 15 dB below the 13th; from there to full velocity it grows more
+    than one and a half times as many dB as the fundamental does (a product of two partials, it
+    grows twice as fast)."""
+    hz = partial_hz(midi, 6) + partial_hz(midi, 7)
+    levels = {}
+    for loudness in (plainly(midi), 1.0):
+        played = play([Note(midi, 0.0, 1.5, loudness=loudness)], tmp_path / f"{loudness}")
+        found = partials(played.audio, 0.02, 1.0)
+        own = own_partials(midi, found)
+        (phantom,) = [p for p in found if abs(p.hz / hz - 1.0) < 0.002 and p not in own.values()]
+        levels[loudness] = (phantom.db, own[1].db, own[13].db)
+    soft, loud = levels[plainly(midi)], levels[1.0]
+    assert soft[0] < soft[2] - 15.0
+    assert loud[0] - soft[0] > 1.5 * (loud[1] - soft[1])

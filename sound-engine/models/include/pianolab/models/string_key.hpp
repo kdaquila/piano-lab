@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <span>
 #include <string_view>
 #include <tuple>
@@ -78,6 +79,27 @@ inline constexpr std::size_t maxKeyModes = maxModes * maxStrings;
 /// modes are rendered in groups this size, the last padded with silent modes.
 inline constexpr std::size_t modeLanes = 4;
 static_assert(maxKeyModes % modeLanes == 0);
+
+/// The most longitudinal modes a key has. A low bass string's first sits near 20 times its pitch,
+/// and the modes the transverse partials' sums reach go no higher than twice the top partial, so
+/// 16 covers a bass string with every partial.
+inline constexpr std::size_t maxLongModes = 16;
+
+/// How much of the longitudinal pull on the bridge is heard, relative to the transverse push: the
+/// soundboard answers a pull along the string less than a push across it. Bank found a constant
+/// 0.2 to 0.5 sounds right against a soundboard measured for transverse pushes ("Physics-based
+/// sound synthesis of string instruments including geometric nonlinearities", PhD thesis,
+/// Budapest University of Technology and Economics, 2006, section 6.3.4); milestone 6's soundboard
+/// takes the two forces itself and replaces this stand-in.
+inline constexpr double longitudinalCoupling = 0.35;
+
+/// Below this share of the string's own loudness, the longitudinal modes' sound isn't heard: 60 dB
+/// down, under the partials beside it (the phantoms sit among them) by more than masking needs.
+/// Once a strike's longitudinal sound has fallen below it, they stop being driven until the next
+/// strike: the stretch only fades, and it fades faster than the string, so it can't come back.
+/// That saves their cost on all but loud playing, and on the treble, whose longitudinal modes sit
+/// high above its partials, soon after the strike even then.
+inline constexpr double audibleStretch = 1e-3;
 
 /// Settings shared by every string. The defaults are the built-in settings.
 struct StringConfig {
@@ -317,6 +339,36 @@ struct ModeCoeffs {
     /// The same factors over `chunkSize` samples.
     float heldChunkDecay = 1.0F;
     float releasedChunkDecay = 1.0F;
+    /// How much further it turns each sample per unit of the string's stretch (see
+    /// `StringState::stretch`): its turn over 2 (1 + B n^2), as a tension raised by a fraction s
+    /// raises the frequency of mode n by s / (2 (1 + B n^2)) of itself, bending's share of its
+    /// stiffness staying put.
+    float glide = 0.0F;
+    /// The most it may turn further, as `glide` times the stretch: for a mode above a quarter of
+    /// the sample rate, what keeps it below the Nyquist frequency, tan(pi - turn) (the glide turns
+    /// by its arctangent); unbounded below. A piano's strings stay far inside it; a short, thick
+    /// bar a hammer stretches by far more than steel could take would otherwise glide past it.
+    float maxGlide = std::numeric_limits<float>::max();
+};
+
+/// One of the string's longitudinal modes, ready to render (see `StringKey`'s notes on the
+/// stretch). It's a resonator driven by the products of the transverse modes' displacements,
+/// turning by `poleRe` + i `poleIm` each sample (its decay included).
+struct LongModeCoeffs {
+    float poleRe = 0.0F;
+    float poleIm = 0.0F;
+    /// Its share of the drive that only follows the drive, the part below its resonance that
+    /// is the stretch's uniform tension, not the mode ringing: Im(1 / (1 - pole)) per unit of
+    /// drive. It's taken out of what's heard, which keeps the bridge's steady pull out of the
+    /// sound.
+    float rest = 0.0F;
+    /// How much it gives the sound per unit of its state: the longitudinal force it puts on the
+    /// bridge, scaled to the key's gain as the transverse modes' weights are.
+    float weight = 0.0F;
+    /// The pairs of transverse partials n and n + k (k this mode's number) that drive it, from n =
+    /// `firstPair` to `lastPair`: none if `lastPair` is below `firstPair` (see `Longitudinal`).
+    std::size_t firstPair = 1;
+    std::size_t lastPair = 0;
 };
 
 /// One partial's fixed values for the strike, in double precision: the felt's force is the
@@ -365,6 +417,16 @@ struct HammerCoeffs {
     TouchConfig touch;
 };
 
+/// The longitudinal modes a strike sets sounding. Their loudness comes from the key's gain, as its
+/// modes' weights do, and their drive from the partials it has, so like the weights they're
+/// taken at each strike: settings that change them are heard from the next strike.
+struct Longitudinal {
+    std::array<LongModeCoeffs, maxLongModes> modes{}; ///< the first `count` are rendered
+    std::size_t count = 0;
+    /// The partials whose motion drives them: the first this many.
+    std::size_t partials = 0;
+};
+
 /// Values derived once from the configuration, the key and the sample rate.
 struct StringCoeffs {
     /// The key's modes: partial n's unison modes at n `strings` up to n `strings` + `strings` - 1.
@@ -382,6 +444,11 @@ struct StringCoeffs {
     /// True when releasing the key changes how fast some mode decays.
     bool releaseChangesDecay = false;
     double silenceThreshold = 0.0;
+    /// The stretch per square metre of motion: E S pi^2 / (8 L^2 T), so the stretch is this times
+    /// the sum of n^2 times partial n's size squared.
+    double stretchPerSquare = 0.0;
+    /// The string's longitudinal modes, as the next strike sets them sounding.
+    Longitudinal longitudinal;
 };
 
 /// A mode's running state: its displacement, in metres, as the imaginary part of a point turning
@@ -393,6 +460,12 @@ struct ModeState {
     /// How loud it sounds: its weight from the last strike. Settings that change it are heard
     /// from the next strike, never mid-note.
     float weight = 0.0F;
+};
+
+/// A longitudinal mode's running state.
+struct LongModeState {
+    float re = 0.0F;
+    float im = 0.0F;
 };
 
 /// The hammer, from the strike until it has left the string.
@@ -429,6 +502,20 @@ struct StringState {
     /// of putting them right.
     bool decayChanged = false;
     bool released = true;
+    /// How far the string's swing stretches it: the extra tension its motion makes, averaged over
+    /// a period, as a fraction of the tension it's tuned at. Worked out every `chunkSize` samples,
+    /// it raises every mode's pitch (the glide).
+    float stretch = 0.0F;
+    /// True while the stretch drives the longitudinal modes audibly (see `audibleStretch`).
+    bool stretching = false;
+    /// The longitudinal modes' loudest sample since the modes were last put right.
+    float longPeak = 0.0F;
+    /// The longitudinal modes sounding, as of the last strike, and their states, each a point
+    /// turning on a circle as a transverse mode's is, its displacement the imaginary part.
+    Longitudinal longitudinal;
+    std::array<LongModeState, maxLongModes> longModes{};
+    /// True while a longitudinal mode still rings.
+    bool longRinging = false;
 };
 
 /// How many samples the string renders between putting its modes back on their circles, and the

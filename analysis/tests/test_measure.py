@@ -194,6 +194,21 @@ class TestPitch:
         assert found.note == "A0"
         assert found.inharmonicity == pytest.approx(b, rel=0.02)
 
+    def test_phantom_partials_dont_move_the_inharmonicity(self) -> None:
+        """A1 played hard: 30 stiff partials, and beside each odd one from the 5th up a phantom
+        at the sum of the two below it, far weaker and a little flat of it. Each partial number
+        is the stronger peak, so B is still measured to 2%."""
+        b = 1e-4
+        f0 = 55.0
+        note = [(f0 * float(partial_ratio(n, b)), 0.3 / n) for n in range(1, 31)]
+        phantoms = [
+            (f0 * float(partial_ratio(m, b) + partial_ratio(m + 1, b)), 0.03 / m)
+            for m in range(2, 15)
+        ]
+        (found,) = pitches(partials(audio(tone(note + phantoms, seconds=1)), 0, 1))
+        assert found.note == "A1"
+        assert found.inharmonicity == pytest.approx(b, rel=0.02)
+
     def test_a_stiff_chord_is_its_notes(self) -> None:
         """C4, E4 and G4, each with six stiff partials."""
         chord = [
