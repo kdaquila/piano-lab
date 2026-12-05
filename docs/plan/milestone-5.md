@@ -80,7 +80,7 @@
 - **The stringing:**
   - **The concert grand: 8 single strings and 5 double.** That's Steinway's own count as piano technicians relay it, and it gives the D's 243 strings. Chabassier and Duruflé model one string a key, and no primary source at hand confirms the count, so it's second-hand.
   - **The smaller grand: 8 single and 12 double. The upright: 14 single and 18 double.** These are counted from the markers of Bogucki, Włodarczyk and Nurowski's Fig. 4a, which gives the B the 236 strings their text says.
-- **The built-in unison curve is a flat 1 cent between neighbours.** Listeners preferred unisons 1 to 2 cents apart (Kirk, JASA 31, 1959), and tuned grands measure about 1.5 cents (Campbell, Physics Today, April 2014). No source at hand measures it along the keyboard, so the curve is flat. A trichord's strings sit at -d, 0 and +d, and a bichord's at -d/2 and +d/2.
+- **The built-in unison curve is a flat 0.5 cent between neighbours** (the owner's choice by ear, after 5.2 was merged). It was first 1 cent: listeners preferred unisons 1 to 2 cents apart (Kirk, JASA 31, 1959), and tuned grands measure about 1.5 cents (Campbell, Physics Today, April 2014). But with every key detuned alike, the beats of a held chord swept like a synthesizer, slowing over about 2 seconds as heard (likely as the fast-beating upper partials die first). At 0.5 cent the sweep is gone, and a trichord's outer strings are still 1 cent apart, at the low end of Kirk's range. No source at hand measures it along the keyboard, so the curve is flat. A trichord's strings sit at -d, 0 and +d, and a bichord's at -d/2 and +d/2.
 - **A key's strings ring as its unison's modes, not string by string.** Each partial's strings, coupled through the bridge, are solved once when settings change:
   - **The modes.** They are the eigenmodes of Weinreich's equations, found as the roots of their secular equation (Golub, 1973) by Durand–Kerner. Each is rendered as one more mode, so a key costs its strings' modes and nothing else.
   - **How the strike divides.** A mode's share of the strings' average motion is what the strike gives it.
@@ -97,7 +97,7 @@
 - **The analysis:**
   - **The decay.** It is measured in up to three stages: the first fall, the aftersound and the release.
   - **Beats.** Each partial's beat rate is measured as `beatHz` in the report.
-  - **What the stages miss.** At a built-in unison, the aftersound beats slowly (a beat every 3 to 4 seconds at 1 cent), too slowly for straight-line stages to tell a bend from a beat. The report often shows a held unison as one stage. So the sound-quality test fits its own lines: 0.05 to 0.5 s for the first fall and 2 to 7.5 s for the aftersound.
+  - **What the stages miss.** At a built-in unison, the aftersound beats slowly (a beat every 3 to 4 seconds at 1 cent, slower at the built-in 0.5), too slowly for straight-line stages to tell a bend from a beat. The report often shows a held unison as one stage. So the sound-quality test fits its own lines: 0.05 to 0.5 s for the first fall and 2 to 7.5 s for the aftersound.
   - **Deep beats.** A sine's deep beats (honky-tonk with `detail = 1`) can look like a second onset to the onset finder. So the beat test measures the whole render.
 - **The cost**, measured by the benchmark:
   - Every string of every key ringing takes 38% of real time, against the target of 50%.
