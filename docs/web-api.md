@@ -143,7 +143,7 @@ Every setting's description, for drawing controls:
 - `choices`, for some texts only: the values it may take.
 
 #### `GET /api/v0/settings/presets`
-The presets: settings chosen together, to be set at once. Today they're the string scales, each a whole piano's strings from a published source, and each sets every one of the strings' design settings (`string.length`, `string.coreDiameter`, `string.woundStrings`, `string.windingDiameter`, `string.youngsModulus`):
+The presets: settings chosen together, to be set at once. Today they're the string scales, each a whole piano's strings from a published source, and each sets every one of the strings' design settings (`string.length`, `string.coreDiameter`, `string.woundStrings`, `string.windingDiameter`, `string.youngsModulus`, `string.singleStrings`, `string.doubleStrings`):
 ```json
 [
   {

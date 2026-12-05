@@ -32,6 +32,10 @@ struct StringScale {
     std::string_view source; ///< where it comes from, cited
     /// How many keys from A0 up have wound strings: the bass, up to its break.
     std::size_t woundStrings = 0;
+    /// How many keys from A0 up have one string each, and how many above them have two. Every key
+    /// above those has three.
+    std::size_t singleStrings = 0;
+    std::size_t doubleStrings = 0;
     std::array<StringDesign, engine_core::keyCount> keys{};
 };
 
@@ -44,6 +48,12 @@ struct StringScale {
 // Smaller grand and upright: read from the published figure's vector drawing. The Steinway's
 // wires land on standard piano-wire sizes and its windings on round sizes. The Nyström's wire at
 // F3 (1.58 mm, between 1.13 mm wires) is as the figure draws it.
+//
+// How many strings each key has (step 5.2): Chabassier and Duruflé model one string a key, so the
+// concert grand's 8 single and 5 double are Steinway's own count as piano technicians relay it,
+// which gives the D's 243 strings; no primary source at hand confirms it. The smaller grand's 8
+// and 12 and the upright's 14 and 18 are counted from the markers of Bogucki, Włodarczyk and
+// Nurowski's Fig. 4a, which give the B the 236 strings their text says.
 
 // The keys are rows of {length, core, winding}: designated initializers on each would bury the
 // numbers, which are data read from the sources.
@@ -55,6 +65,8 @@ inline constexpr StringScale concertGrandScale{
               "2012, appendix A: fitted through six strings measured on a Steinway D; A0 to B0 and "
               "C8 continue its trends",
     .woundStrings = 20,
+    .singleStrings = 8,
+    .doubleStrings = 5,
     .keys = {{
         {2009.0, 1.323, 1.582}, {2013.0, 1.392, 1.523}, {2012.0, 1.445, 1.452},
         {2007.0, 1.48, 1.37},   {1997.0, 1.505, 1.285}, {1981.0, 1.506, 1.19},
@@ -95,6 +107,8 @@ inline constexpr StringScale smallerGrandScale{
     .source = "Bogucki, Włodarczyk and Nurowski, Archives of Acoustics 50(3), 2025, Fig. 4, from "
               "Steinway's service manual (Matthias, 1990)",
     .woundStrings = 20,
+    .singleStrings = 8,
+    .doubleStrings = 12,
     .keys = {{
         {1506.0, 1.6, 2.15},  {1491.0, 1.5, 2.0},    {1473.0, 1.4, 1.95},  {1450.0, 1.4, 1.85},
         {1427.0, 1.3, 1.85},  {1410.0, 1.3, 1.7},    {1387.0, 1.3, 1.6},   {1361.0, 1.225, 1.5},
@@ -127,6 +141,8 @@ inline constexpr StringScale uprightScale{
     .source = "Bogucki, Włodarczyk and Nurowski, Archives of Acoustics 50(3), 2025, Fig. 4: "
               "measured on a Nyström upright; A7 to C8 continue its trend",
     .woundStrings = 32,
+    .singleStrings = 14,
+    .doubleStrings = 18,
     .keys = {{
         {1165.0, 1.43, 2.423},  {1154.0, 1.42, 2.328},  {1141.0, 1.43, 2.196},
         {1128.0, 1.43, 1.915},  {1116.0, 1.217, 1.868}, {1104.0, 1.219, 1.652},

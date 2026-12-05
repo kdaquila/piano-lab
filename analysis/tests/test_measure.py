@@ -10,6 +10,7 @@ from scipy.io import wavfile
 
 from pianolab_analysis.audio import Audio, Samples, read_wav
 from pianolab_analysis.measure import (
+    beats,
     decay,
     level,
     name_pitch,
@@ -229,8 +230,41 @@ class TestDecay:
         assert released.t60 == pytest.approx(0.25, rel=0.05)
         assert released.start == pytest.approx(1.1, abs=0.03)
 
+    def test_a_double_decay_then_its_release_are_three_stages(self) -> None:
+        # A piano's double decay: a loud part that dies fast (T60 1 s) over a quiet one that rings
+        # on (T60 10 s, 40 dB down), then the damper (T60 0.25 s) at 3 s.
+        t = np.arange(4 * RATE) / RATE
+        envelope = 0.25 * np.exp(-math.log(1000) * t) + 0.25 * 10 ** (-40 / 20) * np.exp(
+            -math.log(1000) * t / 10
+        )
+        envelope *= np.exp(-math.log(1000) * np.maximum(t - 3.0, 0) / 0.25)
+        sound = envelope * np.sin(2 * np.pi * 440 * t)
+        first, after, released = decay(level(audio(sound)), 0, 4)
+        # The bend blurs the end of the first line, which comes out a little slower.
+        assert first.t60 == pytest.approx(1.0, rel=0.2)
+        assert after.t60 == pytest.approx(10.0, rel=0.2)
+        assert released.start == pytest.approx(3.0, abs=0.05)
+        assert released.t60 == pytest.approx(0.25, rel=0.1)
+
     def test_silence_has_none(self) -> None:
         assert decay(level(audio(np.zeros(RATE))), 0, 1) == []
+
+
+class TestBeats:
+    def test_two_strings_apart_beat_at_their_difference(self) -> None:
+        for apart in [0.5, 2.0, 5.0]:
+            sound = tone([(440, 0.1), (440 + apart, 0.1)], seconds=6, t60=6.0)
+            curve = partial_level(audio(sound), 440, 0, 6, spacing=440)
+            assert beats(curve, decay(curve, 0, 6)) == pytest.approx(apart, rel=0.05)
+
+    def test_one_string_doesnt_beat(self) -> None:
+        curve = partial_level(audio(tone([(440, 0.2)], seconds=4, t60=3.0)), 440, 0, 4, spacing=440)
+        assert beats(curve, decay(curve, 0, 4)) is None
+
+    def test_beats_too_slow_to_show_arent_measured(self) -> None:
+        sound = tone([(440, 0.1), (440.1, 0.1)], seconds=3)
+        curve = partial_level(audio(sound), 440, 0, 3, spacing=440)
+        assert beats(curve, decay(curve, 0, 3)) is None
 
 
 class TestPartialDecay:

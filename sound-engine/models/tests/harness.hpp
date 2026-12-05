@@ -18,11 +18,21 @@ inline constexpr double sampleRate = 48'000.0;
 /// The block size the tests render in, in samples.
 inline constexpr std::size_t blockSize = 256;
 
-/// The built-in configuration with the test sample rate and block size.
+/// The built-in configuration with the test sample rate and block size, and one string a key:
+/// most tests check a string's own physics, which a key's other strings would blur. The unison
+/// tests set the stringing themselves (see `unisonConfig`).
 inline PianoConfig testConfig() {
     PianoConfig config;
     config.render.sampleRate = sampleRate;
     config.render.maxBlock = blockSize;
+    config.string.singleStrings = engine_core::keyCount;
+    return config;
+}
+
+/// The test configuration strung as the built-in piano is: one, two or three strings a key.
+inline PianoConfig unisonConfig() {
+    PianoConfig config = testConfig();
+    config.string.singleStrings = StringConfig{}.singleStrings;
     return config;
 }
 

@@ -142,11 +142,13 @@ def onsets(audio: Audio, min_gap: float = 0.03, threshold: float = 1.0) -> list[
 @dataclass(frozen=True)
 class Partial:
     """A sinusoidal component: its frequency in hertz and its amplitude in dB, and, when measured
-    (see `partial_level`), the time it takes to fall 60 dB."""
+    (see `partial_level`), the time it takes to fall 60 dB and how often it beats."""
 
     hz: float
     db: float
     t60: float | None = None
+    #: How often it beats, in hertz (see `beats`), when measured and it does.
+    beat_hz: float | None = None
 
 
 def partials(audio: Audio, start: float, length: float, range_db: float = 60.0) -> list[Partial]:
@@ -377,11 +379,18 @@ def _stage(times: Samples, db: Samples) -> DecayStage:
 
 
 def decay(
-    curve: Level, start: float, end: float, range_db: float = 70.0, min_stage: float = 0.05
+    curve: Level,
+    start: float,
+    end: float,
+    range_db: float = 70.0,
+    min_stage: float = 0.05,
+    *,
+    max_stages: int = 3,
 ) -> list[DecayStage]:
-    """How the sound between `start` and `end` seconds dies away: one straight-line stage, or two
-    when the level bends (a held note, then its release after the damper; later, a piano's double
-    decay). Measured from the loudest point down to `range_db` below it or the floor.
+    """How the sound between `start` and `end` seconds dies away: in straight-line stages, up to
+    `max_stages`, one more each time the level clearly bends (a piano's double decay, its first
+    fall and its aftersound, then its release after the damper). Measured from the loudest point
+    down to `range_db` below it or the floor.
     """
     inside = (curve.times >= start) & (curve.times <= end)
     times, db = curve.times[inside], curve.db[inside]
@@ -396,17 +405,81 @@ def decay(
     if len(times) < shortest:
         return []
 
-    _, _, one_line = _line(times, db)
+    pieces = [(0, len(times))]
+    # Split the stretch whose split helps most, while one clearly does: a held note's double
+    # decay (its first fall and its aftersound), then its release.
+    while len(pieces) < max_stages:
+        best: tuple[float, int, int] | None = None
+        for which, (lo, hi) in enumerate(pieces):
+            split = _best_split(times[lo:hi], db[lo:hi], shortest)
+            if split is not None and (best is None or split[0] > best[0]):
+                best = (split[0], which, lo + split[1])
+        if best is None:
+            break
+        _, which, at = best
+        lo, hi = pieces[which]
+        pieces[which : which + 1] = [(lo, at), (at, hi)]
+    return [_stage(times[lo:hi], db[lo:hi]) for lo, hi in pieces]
+
+
+def _best_split(times: Samples, db: Samples, shortest: int) -> tuple[float, int] | None:
+    """Where two straight lines fit the stretch far better than one, and by how much (the squared
+    error saved), or None. Two only when one line clearly doesn't fit (over 0.5 dB rms) and two do
+    far better."""
     splits = np.arange(shortest, len(times) - shortest + 1)
-    if len(splits) > 0:
-        two_lines = _split_errors(times, db, splits)
-        best = int(np.argmin(two_lines))
-        # Two stages only when one line clearly doesn't fit (over 0.5 dB rms) and two do far
-        # better.
-        if two_lines[best] < 0.25 * one_line and one_line > len(times) * 0.5**2:
-            split = int(splits[best])
-            return [_stage(times[:split], db[:split]), _stage(times[split:], db[split:])]
-    return [_stage(times, db)]
+    if len(splits) == 0:
+        return None
+    _, _, one_line = _line(times, db)
+    two_lines = _split_errors(times, db, splits)
+    best = int(np.argmin(two_lines))
+    if two_lines[best] < 0.25 * one_line and one_line > len(times) * 0.5**2:
+        return float(one_line - two_lines[best]), int(splits[best])
+    return None
+
+
+def stage_line(stages: list[DecayStage], times: Samples) -> Samples:
+    """The level `stages`' lines give at each of `times`: the line of the stage it falls in, or
+    the nearest stage's before the first and after the last."""
+    starts = np.array([stage.start for stage in stages])
+    which = np.clip(np.searchsorted(starts, times, side="right") - 1, 0, len(stages) - 1)
+    start = starts[which]
+    start_db = np.array([stage.start_db for stage in stages])[which]
+    slope = np.array([stage.db_per_s for stage in stages])[which]
+    result: Samples = start_db + slope * (times - start)
+    return result
+
+
+#: The slowest and fastest beats measured, in hertz: the level curves can't follow one much
+#: faster, and a slower one is lost in the decay.
+SLOWEST_BEAT = 0.2
+FASTEST_BEAT = 12.0
+#: How far the level must rise and fall about its decay to count as beating, in dB rms.
+BEAT_DEPTH_DB = 1.0
+
+
+def beats(curve: Level, stages: list[DecayStage]) -> float | None:
+    """How often a level that decays as `stages` say rises and falls about that decay, in hertz:
+    the beats of a partial whose strings are tuned a little apart, its strongest fluctuation in
+    the spectrum of what the stages' lines leave. None when it doesn't beat, or too slowly to
+    measure: it must swing by `BEAT_DEPTH_DB` rms and fit a cycle and a half in."""
+    if not stages:
+        return None
+    inside = (curve.times >= stages[0].start) & (curve.times <= stages[-1].end)
+    times, db = curve.times[inside], curve.db[inside]
+    if len(times) < 16:
+        return None
+    left = db - stage_line(stages, times)
+    if float(np.sqrt(np.mean(left**2))) < BEAT_DEPTH_DB:
+        return None
+    step = float(np.median(np.diff(times)))
+    span = float(times[-1] - times[0])
+    size = 8 << max(0, math.ceil(math.log2(len(left))))
+    spectrum = np.abs(np.fft.rfft((left - left.mean()) * hann(len(left), sym=False), size))
+    hz = np.fft.rfftfreq(size, step)
+    usable = (hz >= max(SLOWEST_BEAT, 1.5 / span)) & (hz <= FASTEST_BEAT)
+    if not usable.any():
+        return None
+    return float(hz[usable][int(np.argmax(spectrum[usable]))])
 
 
 def _split_errors(times: Samples, db: Samples, splits: NDArray[np.int64]) -> Samples:

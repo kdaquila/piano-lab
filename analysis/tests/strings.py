@@ -23,7 +23,7 @@ COPPER_DENSITY = 8920.0
 #: What the strings lose (step 5.1), as the engine has it: the bridge's impedance (kg/s), the
 #: air's viscosity (kg/(m s)) and density (kg/m^3), and the steel's viscoelastic loss angle and
 #: thermoelastic 1/Q.
-BRIDGE_IMPEDANCE = 1e3
+BRIDGE_IMPEDANCE = 2e3
 AIR_VISCOSITY = 1.8e-5
 AIR_DENSITY = 1.2
 LOSS_ANGLE = 4.5e-3

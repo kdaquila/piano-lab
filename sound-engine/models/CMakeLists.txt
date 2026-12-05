@@ -13,7 +13,8 @@ target_link_libraries(pianolab_models PUBLIC pianolab::engine_core)
 pianolab_set_warnings(pianolab_models)
 
 pianolab_add_tests(pianolab_models_tests
-    SOURCES tests/string_tests.cpp tests/hammer_tests.cpp tests/stretch_tuning_tests.cpp
+    SOURCES tests/string_tests.cpp tests/unison_tests.cpp tests/hammer_tests.cpp
+            tests/stretch_tuning_tests.cpp
     LINK pianolab::models
 )
 

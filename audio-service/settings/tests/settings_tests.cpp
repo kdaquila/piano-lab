@@ -46,7 +46,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 27);
+    REQUIRE(infos.size() == 30);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -105,7 +105,8 @@ TEST_CASE("each string scale is a preset of every string-design setting, and app
         for (const auto& [name, value] : preset.values) {
             names.push_back(name);
         }
-        CHECK(names == std::vector<std::string>{"string.coreDiameter", "string.length",
+        CHECK(names == std::vector<std::string>{"string.coreDiameter", "string.doubleStrings",
+                                                "string.length", "string.singleStrings",
                                                 "string.windingDiameter", "string.woundStrings",
                                                 "string.youngsModulus"});
         // Every value is valid: the preset applies as a change.

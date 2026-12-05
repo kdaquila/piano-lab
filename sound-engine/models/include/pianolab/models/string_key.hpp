@@ -67,10 +67,17 @@ namespace pianolab::models {
 /// The most modes a string can have: the upper bound of `StringConfig::detail`.
 inline constexpr std::size_t maxModes = 64;
 
-/// How many modes are rendered side by side: independent work the CPU can overlap. A string's
+/// The most strings a key has.
+inline constexpr std::size_t maxStrings = 3;
+
+/// The most modes a key renders: each partial of each of its strings, as the unison's own modes
+/// (see `UnisonModeCoeffs`).
+inline constexpr std::size_t maxKeyModes = maxModes * maxStrings;
+
+/// How many modes are rendered side by side: independent work the CPU can overlap. A key's
 /// modes are rendered in groups this size, the last padded with silent modes.
 inline constexpr std::size_t modeLanes = 4;
-static_assert(maxModes % modeLanes == 0);
+static_assert(maxKeyModes % modeLanes == 0);
 
 /// Settings shared by every string. The defaults are the built-in settings.
 struct StringConfig {
@@ -105,6 +112,18 @@ struct StringConfig {
     engine_core::Curve windingDiameter = windingCurve(concertGrandScale);
     /// The core's Young's modulus, in gigapascals: how stiff its steel is.
     engine_core::Curve youngsModulus{{engine_core::lowestNote, 202.0}};
+    /// How many keys from A0 up have one string each, and how many above them have two. Every key
+    /// above those has three.
+    std::size_t singleStrings = concertGrandScale.singleStrings;
+    std::size_t doubleStrings = concertGrandScale.doubleStrings;
+    /// How far apart each key's strings are tuned, in cents, along the keyboard: d between
+    /// neighbours, so a trichord's sit at -d, 0 and +d and a bichord's at -d/2 and +d/2 from the
+    /// key's pitch. The built-in 1 cent, at every key, is what listeners preferred of a concert
+    /// grand's trichords tuned 0 to 3 cents apart, close to how artist tuners tune them (Kirk,
+    /// "Tuning preferences for piano unison groups", JASA 31(12), 1959); expertly tuned grands
+    /// measure about 1.5 cents between strings (Campbell, Physics Today, April 2014). No source at
+    /// hand measures it along the keyboard. Honky-tonk is about 5 to 10.
+    engine_core::Curve unisonDetune{{engine_core::lowestNote, 1.0}};
 };
 
 /// Every `StringConfig` setting, declared once: name, range, unit and description.
@@ -205,6 +224,33 @@ inline constexpr std::tuple stringConfigFields{
         .replacesLow = {},
         .replacesHigh = {},
     },
+    engine_core::Field<StringConfig, std::size_t>{
+        .name = "singleStrings",
+        .member = &StringConfig::singleStrings,
+        .min = 0,
+        .max = engine_core::keyCount,
+        .unit = "keys",
+        .description = "How many keys from A0 up have one string each",
+    },
+    engine_core::Field<StringConfig, std::size_t>{
+        .name = "doubleStrings",
+        .member = &StringConfig::doubleStrings,
+        .min = 0,
+        .max = engine_core::keyCount,
+        .unit = "keys",
+        .description =
+            "How many keys above the single-string ones have two strings (the rest three)",
+    },
+    engine_core::CurveField<StringConfig>{
+        .name = "unisonDetune",
+        .member = &StringConfig::unisonDetune,
+        .min = 0.01,
+        .max = 50.0,
+        .unit = "cents",
+        .description = "How far apart each key's strings are tuned, between neighbours",
+        .replacesLow = {},
+        .replacesHigh = {},
+    },
 };
 
 /// The strings' materials: piano wire (the steel core), as Chabassier and Duruflé give it, and
@@ -220,7 +266,17 @@ inline constexpr double copperDensity = 8920.0;
 /// resistance, the same at every key and frequency: the measured fall above a few kHz is in doubt
 /// (Ege and Boutillon put Wogram's down to the measurement), and milestone 6's soundboard replaces
 /// this stand-in.
-inline constexpr double bridgeImpedance = 1e3;
+///
+/// Within that measured range, 2 x 10^3 (step 5.2): what a string loses is the bridge's
+/// resistance, which a bridge moving partly out of step with the force (as one between its
+/// resonances does) puts above the size of its impedance. That's set by decays measured with the
+/// strings as they sound: one Eb4 string alone, its partners muted, falls at about 8 dB/s
+/// (Weinreich, "The coupled motions of piano strings", Scientific American 240(1), 1979), which
+/// this gives; and a struck unison's first fall, which loses the bridge's share once for each
+/// string, whose fundamental comes within a quarter of Martin's measured at F2 and F3 ("Decay rates
+/// of piano tones", JASA 19(4), 1947). From F4 up it falls faster than Martin's (by about 40% at
+/// F4): a real bridge stiffens toward the treble, which a single value can't follow.
+inline constexpr double bridgeImpedance = 2e3;
 
 /// The air's viscosity (kg/(m s)) and density (kg/m^3), as Issanchou et al. take them for a
 /// string's air drag.
@@ -264,14 +320,35 @@ struct ModeCoeffs {
     float releasedChunkDecay = 1.0F;
 };
 
-/// One mode's fixed values for the strike, in double precision: the felt's force is the
-/// difference of two nearly equal positions.
+/// One partial's fixed values for the strike, in double precision: the felt's force is the
+/// difference of two nearly equal positions. While the hammer touches them, a key's strings move
+/// together, so this is the partial of their shared motion, the strings' average.
 struct StrikeModeCoeffs {
     double shape = 0.0; ///< its shape at the strike point, sin(n pi b)
-    /// How far one newton-second of the hammer's push moves it, in metres: 2 shape / (mu L omega).
+    /// How far one newton-second of the hammer's push moves it, in metres: 2 shape / (k mu L
+    /// omega) on k strings, as each gets 1/k of the push.
     double push = 0.0;
-    double cosStep = 1.0; ///< its turn over one substep, decay included
+    /// Its turn over one substep, decay included: at the strings' average frequency, losing what
+    /// each loses itself and k times the bridge's share, as k strings moving together push on it.
+    double cosStep = 1.0;
     double sinStep = 0.0;
+};
+
+/// One of a partial's unison modes: how much of the strings' shared motion it carries.
+///
+/// A key's strings all push on one bridge, and the bridge's motion pushes back on each, so each
+/// partial's strings (at most `maxStrings`) are coupled, and move together as a few modes of
+/// their own, each with its own frequency and decay (Weinreich, "Coupled piano strings", JASA
+/// 62(6), 1977). Moving together, the strings push hard on the bridge and lose their energy fast;
+/// moving against each other, they hardly push on it and ring on. Each mode is a point turning on
+/// its own circle, like a single string's, and its displacement is its share of the strings'
+/// average displacement, so the strings' average (what the hammer meets) and the bridge force
+/// (what's heard) are the sums of the partial's modes. A hammer's push of the strings' average by
+/// x moves each mode by `share` times x, a complex number: the shares of a partial's modes add
+/// up to 1.
+struct UnisonModeCoeffs {
+    double shareRe = 0.0; ///< its share's real part
+    double shareIm = 0.0; ///< and its imaginary part
 };
 
 /// The key's hammer, ready to strike.
@@ -291,11 +368,17 @@ struct HammerCoeffs {
 
 /// Values derived once from the configuration, the key and the sample rate.
 struct StringCoeffs {
-    std::array<ModeCoeffs, maxModes> modes{};
+    /// The key's modes: partial n's unison modes at n `strings` up to n `strings` + `strings` - 1.
+    std::array<ModeCoeffs, maxKeyModes> modes{};
+    /// Each mode's share of its partial's shared motion, laid out as `modes`.
+    std::array<UnisonModeCoeffs, maxKeyModes> unisonModes{};
+    /// Each partial's strike, against the strings' shared motion.
     std::array<StrikeModeCoeffs, maxModes> strikeModes{};
     HammerCoeffs hammer;
-    std::size_t modeCount = 0; ///< the modes that sound; 0 if even the fundamental can't
-    /// The modes rendered: `modeCount` rounded up to a whole number of `modeLanes` groups.
+    std::size_t strings = 1;   ///< how many strings the key has, so modes each partial has
+    std::size_t modeCount = 0; ///< the partials that sound; 0 if even the fundamental can't
+    /// The modes rendered: `modeCount` times `strings`, rounded up to a whole number of
+    /// `modeLanes` groups.
     std::size_t renderedModes = 0;
     /// True when releasing the key changes how fast some mode decays.
     bool releaseChangesDecay = false;
@@ -325,9 +408,17 @@ struct HammerState {
 /// The running state. The modes are single precision (see `ModeCoeffs`), except while the
 /// hammer touches the string.
 struct StringState {
-    std::array<ModeState, maxModes> modes{};
+    std::array<ModeState, maxKeyModes> modes{};
     /// The modes rendered: those the last strike set sounding, rounded up to whole groups.
     std::size_t soundingModes = 0;
+    /// While the hammer touches the strings: each partial's shared motion, which the hammer
+    /// pushes. The modes then hold only what's left of how the strings moved before the strike
+    /// (the part in which they don't move together); the hammer's leaving shares the shared
+    /// motion out among them again.
+    std::array<ModeState, maxModes> shared{};
+    std::size_t sharedCount = 0; ///< the partials in `shared`
+    /// True when the modes held anything at the strike, so they ring on under the hammer.
+    bool ringingUnderHammer = false;
     HammerState hammer;
     /// The most the string can sound at: the sum of its modes' sizes times their weights, as of
     /// the last time the modes were put right or the hammer left.
@@ -372,6 +463,55 @@ struct StringKey {
 ///   - its thermoelasticity, a constant 1/Q.
 [[nodiscard]] double decayRate(const StringConfig& config, int note, double pitch,
                                int number) noexcept;
+
+/// How many strings MIDI `note`'s key has: 1, 2 or 3, from `singleStrings` and `doubleStrings`.
+[[nodiscard]] std::size_t stringCount(const StringConfig& config, int note) noexcept;
+
+/// Where string `index` of a key's `strings` strings is tuned, in cents from the key's pitch, with
+/// its strings `detune` cents apart: spread evenly around the pitch, so a trichord's at -detune,
+/// 0 and +detune and a bichord's at -detune/2 and +detune/2.
+[[nodiscard]] double stringOffset(std::size_t strings, std::size_t index, double detune) noexcept;
+
+/// One unison mode of a partial (see `UnisonModeCoeffs`).
+struct UnisonMode {
+    double frequency = 0.0; ///< Hz
+    double decayRate = 0.0; ///< nepers per second, as `decayRate`'s
+    double shareRe = 1.0;   ///< its share of a push on the strings' average, as a complex number
+    double shareIm = 0.0;   ///< its imaginary part
+};
+
+/// The unison modes of a partial: one a string, or fewer where strings are tuned alike (the
+/// strings tuned alike then only ever move together).
+struct Unison {
+    std::array<UnisonMode, maxStrings> modes{}; ///< the first `count` are the partial's modes
+    std::size_t count = 0;                      ///< how many modes the partial has
+    /// The strings moving together, as the hammer meets them: their average frequency (Hz), and
+    /// their decay (nepers per second) losing what each loses itself and the bridge's share once
+    /// for each string.
+    double sharedFrequency = 0.0;
+    double sharedDecayRate = 0.0;
+};
+
+/// The unison modes of partial `number` (1 the fundamental) of MIDI `note`'s strings, its key
+/// tuned to `pitch` hertz.
+///
+/// Each string's partial alone would turn at its own frequency and lose what it loses inside the
+/// string and to the air at its own rate, and the bridge's share (see `decayRate`). Together, each
+/// string's displacement x_i obeys x_i' = (-a_i + i w_i) x_i - b (x_1 + ... + x_k), in each mode's
+/// complex amplitude, with b the bridge's share: the bridge, which is pure resistance, moves with
+/// the sum of the strings' forces and takes energy from each string in proportion to its own
+/// motion (Weinreich 1977, whose bridge also has a reactance; this one has none, as
+/// `bridgeImpedance` says). The modes are that system's eigenvectors: a diagonal matrix less b
+/// times a matrix of ones, whose eigenvalues solve 1 = b sum 1 / (d_i - lambda), d_i = -a_i + i w_i
+/// (Golub, "Some modified matrix eigenvalue problems", SIAM Review 15(2), 1973).
+///
+/// Where two of a partial's modes nearly coincide (an exceptional point, where the strings' detune
+/// matches what the bridge takes), they nearly cancel each other, which single precision can't
+/// render faithfully. There the strings' detune for that partial alone is moved by the least that
+/// keeps every share's size below 8 times what it'd be alone, a percent or so of the detune:
+/// hundredths of a cent.
+[[nodiscard]] Unison unison(const StringConfig& config, int note, double pitch,
+                            int number) noexcept;
 
 /// The weight per metre of MIDI `note`'s string, in kg/m: its steel core, and its copper
 /// winding if it's wound. Close-wound round wire weighs pi/4 of a solid tube its size:

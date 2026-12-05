@@ -296,9 +296,10 @@ std::vector<SectionInfo> describeSections() {
 std::vector<PresetInfo> describePresets() {
     // The settings a string scale sets: every one of the strings' design, so a preset never
     // leaves part of another piano's strings behind.
-    constexpr std::array designSettings{"string.length", "string.coreDiameter",
-                                        "string.woundStrings", "string.windingDiameter",
-                                        "string.youngsModulus"};
+    constexpr std::array designSettings{"string.length",        "string.coreDiameter",
+                                        "string.woundStrings",  "string.windingDiameter",
+                                        "string.youngsModulus", "string.singleStrings",
+                                        "string.doubleStrings"};
     std::vector<PresetInfo> presets;
     for (const auto& scale : models::stringScales) {
         Settings settings;
@@ -308,6 +309,8 @@ std::vector<PresetInfo> describePresets() {
         string.woundStrings = scale.woundStrings;
         string.windingDiameter = models::windingCurve(scale);
         string.youngsModulus = models::StringConfig{}.youngsModulus;
+        string.singleStrings = scale.singleStrings;
+        string.doubleStrings = scale.doubleStrings;
         const Values all = valuesOf(settings);
         Values values;
         for (const std::string_view name : designSettings) {
