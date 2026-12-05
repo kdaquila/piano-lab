@@ -99,6 +99,16 @@ class Strings:
         """The inharmonicity coefficient, times the `inharmonicity` scale."""
         return self.scale * self._tuned(midi, pitch)[0]
 
+    def longitudinal_hz(self, midi: int, number: int) -> float:
+        """Where longitudinal mode `number` of `midi`'s string rings, before it's kept clear of
+        the partials' sums (step 5.3): k / (2 L) sqrt(E S / mu), the steel core stretching and
+        the whole string's weight moving (Bank and Sujbert, JASA 117(4), 2005)."""
+        length = self._curve("length", midi) / 1000
+        core = self._curve("coreDiameter", midi) / 1000
+        modulus = self._curve("youngsModulus", midi) * 1e9
+        stiffness = modulus * math.pi * core * core / 4
+        return number / (2 * length) * math.sqrt(stiffness / self.mu(midi))
+
     def decay_rate(self, midi: int, pitch: float, number: int) -> float:
         """How fast partial `number` of `midi`'s string, tuned to `pitch`, decays while held, in
         nepers per second (its T60 is ln(1000) over it): what it loses to the bridge, T / (L Z),
