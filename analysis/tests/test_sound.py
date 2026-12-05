@@ -12,7 +12,7 @@ import pytest
 from scipy.signal.windows import blackmanharris
 
 from pianolab_analysis.audio import Audio
-from pianolab_analysis.measure import Partial, level, partial_ratio
+from pianolab_analysis.measure import Partial, beats, decay, level, partial_ratio
 from pianolab_analysis.report import Report, analyse
 
 from .piano import Note, Pedal, Played, available, play
@@ -493,7 +493,9 @@ def test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up(
     )
     (note,) = played.report.notes
     held, released = note.decay
-    assert held.t60 == pytest.approx(decay_t60(A4), rel=0.05)
+    # At about its fundamental's pace, a little faster as its higher partials die sooner.
+    assert held.t60 is not None
+    assert decay_t60(A4) * 0.85 < held.t60 < decay_t60(A4)
     assert released.start == pytest.approx(2.0, abs=0.06)
     assert released.t60 == pytest.approx(0.4, rel=0.05)
 
@@ -564,3 +566,64 @@ def test_a_faster_hammer_is_louder_and_brighter(midi: int, tmp_path: Path) -> No
     assert loud_values[0] - 1.0 > 1.5 * (soft_values[0] - 1.0)
     # High partials die faster than the fundamental (step 2.2), so the tone darkens as it rings.
     assert loud_values[-1] <= loud_values[0]
+
+
+# --- Unisons (step 5.2): a key's strings, coupled through the bridge -----------------------------
+
+
+#: A grand's notes as Martin measured them: how fast each falls at first and once it has bent,
+#: in dB/s (Martin, "Decay rates of piano tones", JASA 19(4), 1947, charted as T60s in Burred,
+#: "The acoustics of the piano", 2004, fig. 5.12, and read off the chart): about F2 and F3. Higher
+#: up, the strings alone fall faster than his piano did, until the soundboard (milestone 6).
+MARTIN = {41: (8.3, 2.7), 53: (13.0, 3.8)}
+
+
+def _slope(played: Played, start: float, end: float) -> float:
+    """How fast the render's level falls from `start` to `end` seconds, in dB/s: a straight line
+    through it, which averages out the slow beats of a key's strings drifting apart."""
+    curve = played.report.level
+    inside = (curve.times >= start) & (curve.times <= end)
+    return -float(np.polyfit(curve.times[inside], curve.db[inside], 1)[0])
+
+
+@pytest.mark.parametrize("midi", list(MARTIN))
+def test_a_struck_unison_falls_fast_then_rings_on(midi: int, tmp_path: Path) -> None:
+    """Held, a three-string note falls fast while its strings move together, then rings on once
+    they've drifted apart, as Martin measured: each within a factor of two of his (his piano isn't
+    ours, and the chart is read by eye). The bend comes about 20 dB down, as Weinreich found ("The
+    coupled motions of piano strings", Scientific American 240(1), 1979). One string alone has no
+    bend: it falls at about one pace throughout."""
+    unison = play([Note(midi, start=0.0, beats=8.0)], tmp_path / "unison", unisons=True)
+    first, after = _slope(unison, 0.05, 0.5), _slope(unison, 2.0, 7.5)
+    measured_first, measured_after = MARTIN[midi]
+    assert measured_first / 2.0 < first < measured_first * 2.0
+    assert measured_after / 2.0 < after < measured_after * 2.0
+    assert first > 3.0 * after
+    curve = unison.report.level
+    bent = float(curve.db[int(np.argmin(np.abs(curve.times - 1.5)))])
+    assert -30.0 < bent - unison.report.notes[0].peak_db < -12.0
+    alone = play([Note(midi, start=0.0, beats=8.0)], tmp_path / "alone")
+    assert _slope(alone, 0.05, 0.5) < 1.5 * _slope(alone, 2.0, 7.5)
+
+
+def test_a_detuned_unison_beats_and_a_perfect_one_doesnt(tmp_path: Path) -> None:
+    """A4's three strings tuned 8 cents apart (honky-tonk) beat at the difference between
+    neighbours, 2.0 Hz, or between the outer two, 4.1 Hz; tuned alike, they don't beat at all.
+    With one partial a string, the render's level is the fundamental's, measured whole: beats this
+    deep can look like a new note to the onset finder."""
+    neighbours = 440.0 * (2.0 ** (8.0 / 1200.0) - 1.0)
+
+    def beat(detune: float, folder: str) -> float | None:
+        played = play(
+            [Note(A4, start=0.0, beats=6.0)],
+            tmp_path / folder,
+            f"[string]\nunisonDetune = [[21, {detune}]]\ndetail = 1\n",
+            unisons=True,
+        )
+        curve = played.report.level
+        return beats(curve, decay(curve, 0.0, 6.0, max_stages=1))
+
+    honky_tonk = beat(8.0, "honky")
+    assert honky_tonk is not None
+    assert min(abs(honky_tonk - neighbours), abs(honky_tonk - 2 * neighbours)) < 0.1
+    assert beat(0.01, "perfect") is None

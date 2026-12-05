@@ -317,23 +317,17 @@ TEST_CASE("a held string decays by what it loses to the bridge, inside it and to
     // tension allows for the string's stiffness.
     const models::StringConfig config;
     const auto pitch = [](int note) { return ec::equalTemperament(note, 440.0); };
-    CHECK_THAT(t60(config, ec::lowestNote, pitch(ec::lowestNote), 1), WithinRel(9.82, 0.05));
-    CHECK_THAT(t60(config, 60, pitch(60), 1), WithinRel(5.05, 0.05));
-    CHECK_THAT(t60(config, 60, pitch(60), 10), WithinRel(1.65, 0.05));
-    CHECK_THAT(t60(config, ec::highestNote, pitch(ec::highestNote), 1), WithinRel(0.44, 0.05));
-    // An upright's whole notes, as Wogram measured them (the time to fall 20 dB, a third of a
-    // T60 at one pace: C3 3.8 s, D3 3.4 s, C4 1.7 s, D4 3.3 s, F#4 3.5 s, G4 0.7 s, A4 2.3 s;
-    // Wogram, "Decay of the piano tone", Royal Swedish Academy of Music, 1990): a single string
-    // of the concert grand lands within a factor of 3 of each. Its unison partners (step 5.2)
-    // will hasten the first fall.
-    for (const auto& [note, measured] :
-         {std::pair{48, 3.8}, std::pair{50, 3.4}, std::pair{60, 1.7}, std::pair{62, 3.3},
-          std::pair{66, 3.5}, std::pair{67, 0.7}, std::pair{69, 2.3}}) {
-        INFO("note " << note);
-        const double t20 = t60(config, note, pitch(note), 1) / 3.0;
-        CHECK(t20 > measured / 3.0);
-        CHECK(t20 < measured * 3.0);
-    }
+    CHECK_THAT(t60(config, ec::lowestNote, pitch(ec::lowestNote), 1), WithinRel(19.0, 0.05));
+    CHECK_THAT(t60(config, 60, pitch(60), 1), WithinRel(8.58, 0.05));
+    CHECK_THAT(t60(config, 60, pitch(60), 10), WithinRel(1.91, 0.05));
+    CHECK_THAT(t60(config, ec::highestNote, pitch(ec::highestNote), 1), WithinRel(0.70, 0.05));
+    // One string alone, its partners muted: Weinreich measured an Eb4 string falling at about
+    // 8 dB/s ("The coupled motions of piano strings", Scientific American 240(1), 1979; and in
+    // "Five lectures on the acoustics of the piano", Royal Swedish Academy of Music, 1990), which
+    // the bridge's impedance is chosen to give (see `bridgeImpedance`).
+    const double eb4 =
+        20.0 * std::log10(std::numbers::e) * models::decayRate(config, 63, pitch(63), 1);
+    CHECK_THAT(eb4, WithinRel(8.0, 0.1));
 }
 
 TEST_CASE("the top keys and the high partials die fastest") {
@@ -574,8 +568,8 @@ TEST_CASE("the built-in strings are the Steinway D's, at its published tensions"
         CHECK_THAT(models::tension(config, note, pitch), WithinRel(newtons, 0.01));
     }
 
-    // Every string within the range real scales use, summing to about 20 tonnes as strung: one
-    // string a key at the bottom, two on the rest of the wound ones, three above.
+    // Every string within the range real scales use, summing to about 20 tonnes as strung (Steinway
+    // gives the D's as 20.4 tonnes).
     const auto pitches = models::stretchTuning(ec::TuningConfig{}, config);
     double total = 0.0;
     for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
@@ -583,9 +577,7 @@ TEST_CASE("the built-in strings are the Steinway D's, at its published tensions"
         INFO("note " << note);
         CHECK(newtons > 500.0);
         CHECK(newtons < 1800.0);
-        const std::size_t key = index(note);
-        const double strings = key < 8 ? 1.0 : key < config.woundStrings ? 2.0 : 3.0;
-        total += strings * newtons;
+        total += static_cast<double>(models::stringCount(config, note)) * newtons;
     }
     const double tonnes = total / 9.81 / 1000.0;
     CHECK(tonnes > 18.0);
@@ -935,7 +927,8 @@ TEST_CASE("a partial that starts sounding at a strike starts from rest") {
         CHECK(key.state.modes.at(n).sin == 0.0F);
         CHECK(key.state.modes.at(n).cos == 0.0F);
     }
-    CHECK(key.state.modes[0].sin != 0.0F); // the fundamental rings on
+    // The fundamental rings on, in the strings' shared motion while the hammer pushes it.
+    CHECK(key.state.shared[0].sin != 0.0F);
 }
 
 TEST_CASE("the sound doesn't depend on how it's cut into blocks") {

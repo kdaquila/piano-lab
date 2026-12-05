@@ -48,6 +48,9 @@ template <typename C> struct CurveField {
     /// curve that replaces nothing.
     std::string_view replacesLow;
     std::string_view replacesHigh;
+    /// True when its points must be whole numbers, such as a count of strings. Between points the
+    /// curve still runs smoothly; whoever reads it rounds.
+    bool integer = false;
 };
 
 template <typename T> class Valid;
@@ -156,7 +159,7 @@ template <typename C>
 void checkField(C& config, const C& defaults, std::string_view prefix, const CurveField<C>& field,
                 std::vector<Error>& errors) {
     Curve& curve = config.*field.member;
-    const auto problem = curveProblem(curve, field.min, field.max, field.unit);
+    const auto problem = curveProblem(curve, field.min, field.max, field.unit, field.integer);
     if (!problem) {
         return;
     }

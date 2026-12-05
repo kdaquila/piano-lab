@@ -9,6 +9,8 @@ Each key's string is described the way a piano maker designs it: how long it is,
 - **Smaller grand (Steinway B)**, from Steinway's own scale for its 211 cm model B, as Bogucki, Włodarczyk and Nurowski give it (Archives of Acoustics, 2025).
 - **Upright (Nyström)**, measured on a Nyström upright by the same authors. Its top three keys continue its trend.
 
+Each also strings its keys as that piano does: the Steinway D has 8 single-string keys and 5 two-string keys (as piano technicians relay Steinway's count), the Steinway B 8 and 12, and the Nyström 14 and 18 (both from the same paper's figure); every key above those has three strings. The unison detune is the tuner's choice, so choosing a piano leaves it alone.
+
 Switching is heard from the next note: the bass changes most, as that's where the pianos differ most. Once you change any of the string settings yourself, the choice shows **Your own design**.
 
 ## What each string is made of
@@ -19,16 +21,19 @@ Under **Settings → Strings**, each of these is a [curve](voicing-curves.md) al
 - **Wound strings:** how many keys from A0 up have copper wound round their core. Above them, the strings are plain steel.
 - **Copper winding:** the diameter of the copper wire wound on the wound strings. It makes the string heavier without making it stiffer, so a bass string can sound low without being impossibly long.
 - **Wire stiffness:** the steel's Young's modulus, in gigapascals (piano wire is about 202).
+- **Strings per key:** how many strings each key has, 1, 2 or 3 (a curve of whole numbers). The editor snaps each point to a whole number, and the arrow keys step by one string. Put two points on neighbouring keys for a clean step, as the presets do (the concert grand: 1 from A0, 2 from F1, 3 from A#1). Between points farther apart, each key takes the nearest whole number of the curve there, so a straight line from 3 in the bass to 1 in the treble steps down by itself. A key's strings are tuned together as a unison.
+- **Unison detune:** how far apart each key's strings are tuned, in cents (a curve): on a three-string key, the outer strings sit this far below and above the middle one; on a two-string key, half this below and above the pitch.
 
 ## What they decide
 - **Tension:** a tuner tightens each string until it sounds its note, so its tension follows from its length, its weight and its pitch: T = 4 μ (L f)², where μ is its weight per metre. The concert grand's strings pull with 560 to 1800 newtons each, about 20 tonnes in all.
 - **Stiffness:** a steel wire bends like a spring, so a string's overtones sit a little sharp of whole multiples of its pitch. How much (its inharmonicity) comes from the core: B = π³ E d⁴ / (64 T L²). Short, thick strings are the stiffest, which is why the top notes sound bright and glassy, and why the strings jump in stiffness at the bass break, where the bass bridge ends and the strings get longer.
 - **Tuning:** piano-lab stretch-tunes the piano to its strings' stiffness, as a tuner does, so a stiffer design stretches the octaves further.
 - **How long a note rings:** each overtone dies away by what it loses, and nothing else sets it:
-  - **To the bridge.** The string ends on a bridge that gives a little under it, and each swing moves the bridge and gives it some energy. A tight, heavy string pushes hardest, so it loses fastest: the loss is T / (L Z), where Z is how hard the bridge is to move (about 1000 kg/s, as measured on real pianos). That's why the short, tight treble strings die in under a second while the bass rings for about ten.
+  - **To the bridge.** The string ends on a bridge that gives a little under it, and each swing moves the bridge and gives it some energy. A tight, heavy string pushes hardest, so it loses fastest: the loss is T / (L Z), where Z is how hard the bridge is to move (2000 kg/s here, set so that one string alone dies away as fast as Weinreich measured on a real grand). That's why a short, tight treble string dies in under a second while a bass string alone rings for about twenty. A key's strings together fall faster at first: see below.
   - **Inside the wire and to the air.** The steel rubs inside itself as it bends, more the higher the overtone, so the high overtones die first and a held note mellows. The air drags on the wire a little, which matters most low down.
 
-  So the decay follows the design: a longer or heavier string at the same pitch dies sooner, and stiffer steel loses its high overtones faster. A held note decays in one straight line for now; the two or three strings of a real note, coupled through the bridge, will make it fall fast and then ring on quietly (milestone 5).
+  So the decay follows the design: a longer or heavier string at the same pitch dies sooner, and stiffer steel loses its high overtones faster.
+- **How the strings of a key sing together:** a key's two or three strings all push on the same bridge, and the bridge's motion pushes back on each of them. The hammer strikes them together, so they start in step and push hard on the bridge: the note falls fast at first. Tuned a hair apart, they drift out of step, push on the bridge less, and what's left rings on quietly: the aftersound. That is the double decay of a real piano note (Weinreich, 1977). The detune also makes the strings beat, slowly at the built-in cent, fast when it's set to honky-tonk (5 to 10 cents). Tuned perfectly, they never drift apart, and the note dies sooner. A single-string key in the low bass decays in one straight line.
 
 **String stiffness** on the main screen still scales every string's stiffness at once, from 0 (overtones exactly in tune) up, for comparing by ear.
 
@@ -43,5 +48,7 @@ coreDiameter = [[21, 1.323], ...]
 woundStrings = 20
 windingDiameter = [[21, 1.582], ...]
 youngsModulus = [[21, 202]]
+strings = [[21, 1], [28, 1], [29, 2], [33, 2], [34, 3]]
+unisonDetune = [[21, 1]]
 ```
 Files from before piano-lab described the strings may have `bassInharmonicityA0` and `bassInharmonicityFall`, and files from before the strings' losses decided their decay may have `decayT60` (or `decayT60Low` and `decayT60High`) and `partialLossT60`. piano-lab says in the log that they're no longer used, and leaves them out the next time it saves.

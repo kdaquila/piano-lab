@@ -31,7 +31,6 @@ import {
 import { highestKey, lowestKey, type CurveValue, type SettingInfo } from '@piano-lab/web-api';
 import {
     addPoint,
-    curveAt,
     gridValues,
     isBlackKey,
     keyName,
@@ -39,6 +38,7 @@ import {
     plotRange,
     removePoint,
     roundValue,
+    shownAt,
     type Points,
 } from './curves.ts';
 import { usePiano, useSender } from './piano.tsx';
@@ -96,7 +96,7 @@ export function CurveSetting({ name, label }: Props): ReactNode {
                         {summary}
                     </Typography>
                 </Box>
-                <Thumbnail points={current} />
+                <Thumbnail points={current} integer={info.integer} />
             </ButtonBase>
             {open && (
                 <CurveEditor
@@ -112,7 +112,7 @@ export function CurveSetting({ name, label }: Props): ReactNode {
 }
 
 /** The curve, small: its shape on its own scale. */
-function Thumbnail({ points }: { points: Points }): ReactNode {
+function Thumbnail({ points, integer }: { points: Points; integer: boolean }): ReactNode {
     const width = 96;
     const height = 36;
     const logs = points.map(([, value]) => Math.log(value));
@@ -125,7 +125,7 @@ function Thumbnail({ points }: { points: Points }): ReactNode {
             const y =
                 high === low
                     ? height / 2
-                    : height - ((Math.log(curveAt(points, key)) - low) / span) * height;
+                    : height - ((Math.log(shownAt(points, key, integer)) - low) / span) * height;
             return `${x.toFixed(1)},${y.toFixed(1)}`;
         })
         .join(' ');
@@ -252,7 +252,10 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
     const [low, high] = range;
     const yOf = (value: number) =>
         top + (1 - Math.log(value / low) / Math.log(high / low)) * plotHeight;
-    const valueAt = (y: number) => roundValue(low * (high / low) ** (1 - (y - top) / plotHeight));
+    const valueAt = (y: number) => {
+        const value = low * (high / low) ** (1 - (y - top) / plotHeight);
+        return info.integer ? Math.round(value) : roundValue(value);
+    };
 
     /** Shows `next` and sends it: now, or (while dragging) at most every `sendEveryMs`. */
     const change = (next: Points, now: boolean) => {
@@ -372,8 +375,9 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
         const moves: Record<string, [number, number]> = {
             ArrowLeft: [key - 1, value],
             ArrowRight: [key + 1, value],
-            ArrowUp: [key, roundValue(value * factor)],
-            ArrowDown: [key, roundValue(value / factor)],
+            // A count steps by one; other values by a share of themselves.
+            ArrowUp: [key, info.integer ? value + 1 : roundValue(value * factor)],
+            ArrowDown: [key, info.integer ? value - 1 : roundValue(value / factor)],
         };
         const move = moves[event.key];
         if (move !== undefined) {
@@ -392,7 +396,9 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
     const unit = info.unit;
     const describe = (value: number) => formatValue(value, unit);
     const path = keys()
-        .map((key) => `${xOf(key).toFixed(1)},${yOf(curveAt(points, key)).toFixed(1)}`)
+        .map(
+            (key) => `${xOf(key).toFixed(1)},${yOf(shownAt(points, key, info.integer)).toFixed(1)}`,
+        )
         .join(' ');
     const builtIn = isPoints(info.defaultValue) ? info.defaultValue : undefined;
 
@@ -504,6 +510,7 @@ function CurveEditor({ name, label, info, current, onClose }: EditorProps): Reac
                         unit={unit}
                         min={min}
                         max={max}
+                        integer={info.integer}
                         canRemove={points.length > 1}
                         onMove={(key, value) =>
                             settle(movePoint(points, chosen, key, value, min, max))
@@ -577,6 +584,8 @@ interface PointFieldsProps {
     unit: string;
     min: number;
     max: number;
+    /** Values must be whole numbers. */
+    integer: boolean;
     canRemove: boolean;
     onMove: (key: number, value: number) => void;
     onRemove: () => void;
@@ -589,6 +598,7 @@ function PointFields({
     unit,
     min,
     max,
+    integer,
     canRemove,
     onMove,
     onRemove,
@@ -606,8 +616,10 @@ function PointFields({
             ? `A key from ${String(lowestKey)} (A0) to ${String(highestKey)} (C8)`
             : undefined;
     const valueProblem =
-        valueText.trim() === '' || !(typedValue >= min && typedValue <= max)
-            ? `From ${formatValue(min, unit)} to ${formatValue(max, unit)}`
+        valueText.trim() === '' ||
+        !(typedValue >= min && typedValue <= max) ||
+        (integer && !Number.isInteger(typedValue))
+            ? `${integer ? 'A whole number from' : 'From'} ${formatValue(min, unit)} to ${formatValue(max, unit)}`
             : undefined;
     // Only what was typed is set: leaving a field untouched changes nothing.
     const commit = () => {

@@ -7,6 +7,7 @@ and say where it is, in `PIANO_LAB_NODE` (the Node program) and `PIANO_LAB_COMMA
 """
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -141,6 +142,21 @@ def midi_file(notes: list[Note], pedal: list[Pedal] | None = None) -> bytes:
     return header + b"MTrk" + len(track).to_bytes(4, "big") + track
 
 
+def one_string(settings: str) -> str:
+    """`settings` (TOML) with one string a key, in place of any stringing they set."""
+    line = f"strings = [[{LOWEST_KEY}, 1]]\n"
+    settings = re.sub(r"^strings = .*\n", "", settings, flags=re.MULTILINE)
+    if settings and not settings.endswith("\n"):
+        settings += "\n"
+    if "[string]\n" in settings:
+        return settings.replace("[string]\n", "[string]\n" + line, 1)
+    return settings + "[string]\n" + line
+
+
+#: A0, the lowest key, as a MIDI note.
+LOWEST_KEY = 21
+
+
 def available() -> bool:
     """Whether the npm task said where piano-lab is."""
     return "PIANO_LAB_NODE" in os.environ and "PIANO_LAB_COMMAND" in os.environ
@@ -159,10 +175,17 @@ def play(
     *,
     pedal: list[Pedal] | None = None,
     as_midi: bool = False,
+    unisons: bool = False,
 ) -> Played:
     """Renders `notes` and the sustain `pedal` moves, written as a MusicXML score (or a MIDI file,
     `as_midi`), with piano-lab's built-in settings plus `settings` (TOML), and measures the
-    result. The user's own settings.toml never applies."""
+    result. The user's own settings.toml never applies.
+
+    Each key has one string unless `unisons`: most tests measure a string's own physics, which the
+    beats of a key's other strings would blur. With `unisons`, the keys are strung as the built-in
+    piano is."""
+    if not unisons:
+        settings = one_string(settings)
     folder.mkdir(parents=True, exist_ok=True)
     if as_midi:
         piece = folder / "piece.mid"

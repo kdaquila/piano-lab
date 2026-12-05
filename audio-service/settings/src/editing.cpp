@@ -76,7 +76,7 @@ SettingInfo describe(const detail::Section& section, const engine_core::CurveFie
             .unit = std::string(field.unit),
             .description = std::string(field.description),
             .defaultValue = pointsOf(defaults.*field.member),
-            .integer = false,
+            .integer = field.integer,
             .restartsDevices = section.devices,
             .replaces = std::move(replaces)};
 }
@@ -228,7 +228,8 @@ std::optional<Error> setValue(const detail::Section& section,
         read.emplace_back(static_cast<int>(key), at);
     }
     const engine_core::Curve curve(read);
-    if (auto problem = engine_core::curveProblem(curve, field.min, field.max, field.unit)) {
+    if (auto problem =
+            engine_core::curveProblem(curve, field.min, field.max, field.unit, field.integer)) {
         return Error{std::format("{}: {}", name, *problem)};
     }
     config.*field.member = curve;
@@ -296,9 +297,9 @@ std::vector<SectionInfo> describeSections() {
 std::vector<PresetInfo> describePresets() {
     // The settings a string scale sets: every one of the strings' design, so a preset never
     // leaves part of another piano's strings behind.
-    constexpr std::array designSettings{"string.length", "string.coreDiameter",
-                                        "string.woundStrings", "string.windingDiameter",
-                                        "string.youngsModulus"};
+    constexpr std::array designSettings{"string.length",        "string.coreDiameter",
+                                        "string.woundStrings",  "string.windingDiameter",
+                                        "string.youngsModulus", "string.strings"};
     std::vector<PresetInfo> presets;
     for (const auto& scale : models::stringScales) {
         Settings settings;
@@ -308,6 +309,7 @@ std::vector<PresetInfo> describePresets() {
         string.woundStrings = scale.woundStrings;
         string.windingDiameter = models::windingCurve(scale);
         string.youngsModulus = models::StringConfig{}.youngsModulus;
+        string.strings = models::stringsCurve(scale);
         const Values all = valuesOf(settings);
         Values values;
         for (const std::string_view name : designSettings) {

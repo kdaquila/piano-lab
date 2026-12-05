@@ -342,6 +342,7 @@ describe('the requests', () => {
             expect(Object.keys(preset.values).toSorted()).toEqual([
                 'string.coreDiameter',
                 'string.length',
+                'string.strings',
                 'string.windingDiameter',
                 'string.woundStrings',
                 'string.youngsModulus',

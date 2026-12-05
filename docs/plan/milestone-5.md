@@ -16,8 +16,8 @@
 
 | Step | What | Status |
 |---|---|---|
-| [5.1](#51-the-bridge-and-the-strings-losses) | The bridge and the strings' losses: each mode's decay from what it loses to a measured bridge, inside the string and to the air | In review |
-| [5.2](#52-unisons) | Unisons: each key's one, two or three strings, tuned apart by a curve and coupled through the bridge, so notes decay in two stages | Not started |
+| [5.1](#51-the-bridge-and-the-strings-losses) | The bridge and the strings' losses: each mode's decay from what it loses to a measured bridge, inside the string and to the air | Done |
+| [5.2](#52-unisons) | Unisons: each key's one, two or three strings, tuned apart by a curve and coupled through the bridge, so notes decay in two stages | In review |
 | [5.3](#53-stretching-strings) | Stretching strings: a loud string's pitch glide, phantom partials and longitudinal modes | Not started |
 
 **Decided before building it** (for the whole milestone):
@@ -43,11 +43,11 @@
 - Manual: you play it, and the bass sustains long while the treble dies quickly, as on a piano, with nothing drawn to make it so.
 
 **Decided while building it:**
-- **The bridge is 10^3 kg/s, a pure resistance, the same at every key and frequency.** Ege and Boutillon's review of the measurements ("Synthetic description of the piano soundboard mechanical mobility", ISMA 2010, arXiv:1210.5688) puts bridges near 10^3 kg/s from 100 Hz to 1 kHz (Wogram, an upright's F#4; Giordano, JASA 1998, an upright's C4: 1 to 2 x 10^3 near a rib, 0.6 to 0.7 x 10^3 between ribs), about 100 times a string's own (5 to 10 kg/s). The fall above a few kHz is left out: the measurements disagree on where it starts, and the review puts Wogram's down to the measurement. None of them measured the bass bridge apart. Milestone 6's soundboard replaces it all.
+- **The bridge is 10^3 kg/s, a pure resistance, the same at every key and frequency.** Ege and Boutillon's review of the measurements ("Synthetic description of the piano soundboard mechanical mobility", ISMA 2010, arXiv:1210.5688) puts bridges near 10^3 kg/s from 100 Hz to 1 kHz (Wogram, an upright's F#4; Giordano, JASA 1998, an upright's C4: 1 to 2 x 10^3 near a rib, 0.6 to 0.7 x 10^3 between ribs), about 100 times a string's own (5 to 10 kg/s). The fall above a few kHz is left out: the measurements disagree on where it starts, and the review puts Wogram's down to the measurement. None of them measured the bass bridge apart. Milestone 6's soundboard replaces it all. *Step 5.2 raised it to 2 x 10^3, still within the measured range: see there.*
 - **What a mode gives the bridge:** T / (L Z) nepers per second, the same for every mode of a string, which is 2 f0 Z0 / Z with Z0 = sqrt(T mu) the string's own impedance. It comes from the work the mode's force on the bridge, T n pi / L times its size, does on a bridge moving at that force over Z, against the mode's energy.
 - **The string's own losses are Valette and Cuesta's,** as Issanchou, Bilbao, Le Carrou, Touzé and Doaré write them (JSV 393, 2017, eq. 12), with their values: the air's viscosity 1.8 x 10^-5 kg/(m s) and density 1.2 kg/m^3, on the string's outside diameter (its winding included); the steel's viscoelastic loss angle 4.5 x 10^-3 and thermoelastic 1/Q 2.03 x 10^-4, which they fitted to a steel string. Their viscoelastic term, 4 pi^2 mu E I delta f^2 / T^2, holds while the string's bending is a small share of its stiffness; it's written here in its general form, delta times bending's share, B n^2 / (1 + B n^2), which is the same on a real string and stays below delta on a string so stiff it's a bar, where theirs would grow without end.
 - **Wound strings get the steel's losses:** no source at hand gives the copper winding's extra friction. Their thicker outside diameter adds to the air's drag.
-- **What it sounds like:** the concert grand's single strings ring (T60 of the fundamental) about 9.8 s at A0, 9.4 s at C3, 5.1 s at C4, 3.3 s at A4, 1.5 s at C6 and 0.44 s at C8, each key from C3 up shorter than the one below; the 10th partial of C4 about 1.7 s. The old curve gave 30 s at A0 to 1 s at C8, so the bass is much shorter than before. Against Wogram's measured T20 of an upright's whole notes ("Decay of the piano tone", 1990: C3 3.8 s, D3 3.4 s, C4 1.7 s, D4 3.3 s, F#4 3.5 s, G4 0.7 s, A4 2.3 s), the single strings land within a factor of 3, C4 almost exactly. Fuller measurements along the keyboard (Martin, JASA 1947) couldn't be reached. Step 5.2's unisons will hasten each note's first fall and add its aftersound.
+- **What it sounds like:** the concert grand's single strings ring (T60 of the fundamental) about 9.8 s at A0, 9.4 s at C3, 5.1 s at C4, 3.3 s at A4, 1.5 s at C6 and 0.44 s at C8, each key from C3 up shorter than the one below; the 10th partial of C4 about 1.7 s. The old curve gave 30 s at A0 to 1 s at C8, so the bass is much shorter than before. Against Wogram's measured T20 of an upright's whole notes ("Decay of the piano tone", 1990: C3 3.8 s, D3 3.4 s, C4 1.7 s, D4 3.3 s, F#4 3.5 s, G4 0.7 s, A4 2.3 s), the single strings land within a factor of 3, C4 almost exactly. Fuller measurements along the keyboard (Martin, JASA 1947) couldn't be reached. Step 5.2's unisons will hasten each note's first fall and add its aftersound. *Step 5.2's stiffer bridge makes single strings ring about twice as long: 19.0 s at A0, 8.6 s at C4 (its 10th partial 1.9 s) and 0.70 s at C8.*
 - **The analysis needed nothing new:** it already measures each partial's own decay (steps 1.1 and 2.2). The sound-quality tests changed with the sound:
   - The partials' levels are checked against the strike's, each faded by its own decay over the second the analysis listens.
   - The top keys' high partials die within a tenth of a second, so C7 and C8 are measured over their first 0.3 s and 0.1 s. Even so, C8's 4th partial (16.7 kHz) dies before the analysis hears it.
@@ -58,12 +58,14 @@
 **What:** each key has the strings its piano gives it, and they sing together through the bridge.
 
 **Includes:**
-- **One, two or three strings a key, from the string scale:** how many strings each key has is the piano maker's choice, so it's part of each scale (4.3), read from the same sources as the rest of the scale, or from the makers' stringing where those leave it out. Each preset sets it with the rest of its scale.
+- **One, two or three strings a key, from the string scale:** how many strings each key has is the piano maker's choice, so it's part of each scale (4.3), read from the same sources as the rest of the scale, or from the makers' stringing where those leave it out. Each preset sets it with the rest of its scale. It's a curve under **Settings → Strings**, `string.strings`, in the curve editor (4.2) like the other settings along the keyboard, its points whole numbers from 1 to 3 (the owner's choice, on trying the first build). Each key takes the nearest whole number of the curve there, and each preset draws its stringing as steps between neighbouring keys. Any pattern can be drawn, even one no piano has, as with the strings' other settings. *The first build had two counts instead, the keys from A0 up with one string and then with two, as makers describe their stringing; in the UI, three strings was only implied, so it read clumsily.*
 - **A unison curve** (the owner's choice): `string.unisonDetune`, how far apart a key's strings are tuned, in cents, along the keyboard, in the curve editor (4.2). A key's strings are spread evenly around its pitch (on a trichord -d, 0 and +d), with no randomness, so renders stay deterministic and each key's sound is plain to reason about. The built-in curve is a measured one, read from a source while building: concert tuners aim for unisons that don't beat, and strings coupled at the bridge pull into step when they're within a fraction of a hertz (Weinreich, 1977). Past what tuners leave, it goes to honky-tonk, for A/B/X listening.
 - **Coupled through the bridge** (Weinreich, JASA 62(6), 1977): every string of a key pushes on its bridge (5.1), and the bridge's motion pushes back on each of them. The strings start in step, as the hammer strikes them together; they push hard on the bridge and lose energy fast, then drift out of step, and what's left pushes on it little and rings on. That is the two-stage decay and the aftersound, with the beats the detuning gives.
 - **One hammer strikes them all,** as 4.4's strike, against all the strings it touches.
 - **The cost:** a keyboard goes from 88 strings to about 230. All of them ringing must stay under half the time budget (milestone 2's target; about 37% expected, from 4.4's 14% for 88). The worst case of all 88 keys struck at once would take about 150% of its block if the strike were solved against each string apart, so it's solved more cheaply, e.g. against the unison's shared motion (decided while building, by measurement).
 - **The analysis** measures a note's two-stage decay (its first fall and its aftersound) and its beats, extending 1.1's two-line decay fit.
+
+**Left out, for the modelling review after the MVP** (the owner's choice): the soft pedal (una corda). Once keys have several strings it becomes possible: the action shifts so each hammer strikes only some of a key's strings, and the others ring along through the bridge. Until then, MIDI controller 67 and MusicXML's soft pedal stay reported and skipped.
 
 **Acceptance checks:**
 - Two- and three-string keys decay in two stages, with the first fall and the aftersound's level within what's measured on real pianos (source checked while building); single strings decay in one.
@@ -72,6 +74,35 @@
 - Every string of every key ringing, pedal down, stays under half the time budget; the worst case of all keys struck at once stays within its block.
 - The engine-correctness tests still pass.
 - Manual: you play it, and held notes sing on with a soft aftersound, without the beating sounding out of tune.
+
+**Decided while building it:**
+- **Curves can hold whole numbers only:** a curve setting can now say its points must be whole numbers, as the strings' count needs. Validation refuses a point between them. The editor snaps dragged points to whole numbers, steps them by one with the arrow keys, and draws the curve as piano-lab reads it, rounded.
+- **The stringing:**
+  - **The concert grand: 8 single strings and 5 double.** That's Steinway's own count as piano technicians relay it, and it gives the D's 243 strings. Chabassier and Duruflé model one string a key, and no primary source at hand confirms the count, so it's second-hand.
+  - **The smaller grand: 8 single and 12 double. The upright: 14 single and 18 double.** These are counted from the markers of Bogucki, Włodarczyk and Nurowski's Fig. 4a, which gives the B the 236 strings their text says.
+- **The built-in unison curve is a flat 1 cent between neighbours.** Listeners preferred unisons 1 to 2 cents apart (Kirk, JASA 31, 1959), and tuned grands measure about 1.5 cents (Campbell, Physics Today, April 2014). No source at hand measures it along the keyboard, so the curve is flat. A trichord's strings sit at -d, 0 and +d, and a bichord's at -d/2 and +d/2.
+- **A key's strings ring as its unison's modes, not string by string.** Each partial's strings, coupled through the bridge, are solved once when settings change:
+  - **The modes.** They are the eigenmodes of Weinreich's equations, found as the roots of their secular equation (Golub, 1973) by Durand–Kerner. Each is rendered as one more mode, so a key costs its strings' modes and nothing else.
+  - **How the strike divides.** A mode's share of the strings' average motion is what the strike gives it.
+  - **Near an exceptional point.** Where the detune and the bridge's coupling nearly cancel, two modes merge and their shares grow without bound. So that a partial stays exact to render, its detune moves a fraction of a percent, as little as it takes to step off that point.
+- **The hammer strikes the strings' shared motion.** While the hammer is on, each partial's average over the strings moves as one mode, struck against the hammer. The rest of the strings' motion rings on, unchanged by the hammer. When the hammer leaves, the shared motion is shared back out into the unison's modes. So 88 keys struck at once cost what 88 strings did, not 230.
+- **Releasing a key damps each of its modes** as 5.1 damped each string's, whichever is faster: the string's own loss or the damper's.
+- **Changing a key's number of strings while it rings** keeps each partial's average motion, so it doesn't click.
+- **The bridge is now 2 x 10^3 kg/s, up from 5.1's 10^3, still within Giordano's measured 1 to 2 x 10^3.** With the strings coupled, the measured decays could be checked as measured, with the strings as they sound:
+  - **One string alone.** One Eb4 string, its partners muted, falls at about 8 dB/s (Weinreich, Scientific American 240(1), 1979). 10^3 gave twice that.
+  - **The first fall.** A struck unison's fundamental first falls at 6.6 dB/s at F2 and 12.6 dB/s at F3, against Martin's 8.3 and 13 ("Decay rates of piano tones", JASA 19(4), 1947, read from Burred's chart). Its aftersound falls at 0.8 and 1.6 dB/s.
+  - **The whole note's level.** The level falls faster at first, because its upper partials die sooner: 13.6 and 22.3 dB/s, then 2.2 and 4.5 dB/s, against Martin's 2.7 and 3.8 for the aftersound.
+  - **From F4 up.** The strings fall faster than Martin's piano: the fundamental at F4 by about 40%. A real bridge stiffens toward the treble, which one value can't follow; milestone 6's soundboard takes over.
+  - **Single strings ring about twice as long as in 5.1,** as noted there.
+- **The analysis:**
+  - **The decay.** It is measured in up to three stages: the first fall, the aftersound and the release.
+  - **Beats.** Each partial's beat rate is measured as `beatHz` in the report.
+  - **What the stages miss.** At a built-in unison, the aftersound beats slowly (a beat every 3 to 4 seconds at 1 cent), too slowly for straight-line stages to tell a bend from a beat. The report often shows a held unison as one stage. So the sound-quality test fits its own lines: 0.05 to 0.5 s for the first fall and 2 to 7.5 s for the aftersound.
+  - **Deep beats.** A sine's deep beats (honky-tonk with `detail = 1`) can look like a second onset to the onset finder. So the beat test measures the whole render.
+- **The cost**, measured by the benchmark:
+  - Every string of every key ringing takes 38% of real time, against the target of 50%.
+  - All 88 keys struck at once take 57%.
+  - The baseline is stored anew: one string costs 2.7 times as much as before, because it now rings as three.
 
 ## 5.3 Stretching strings
 

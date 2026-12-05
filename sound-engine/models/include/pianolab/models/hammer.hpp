@@ -58,6 +58,7 @@ inline constexpr std::tuple hammerConfigFields{
         .description = "Where each hammer strikes, as a fraction of the string's length",
         .replacesLow = "strikePositionLow",
         .replacesHigh = "strikePositionHigh",
+        .integer = false,
     },
     engine_core::CurveField<HammerConfig>{
         .name = "mass",
@@ -68,6 +69,7 @@ inline constexpr std::tuple hammerConfigFields{
         .description = "Mass of each hammer: heavier stays on the string longer, darker",
         .replacesLow = "massLow",
         .replacesHigh = "massHigh",
+        .integer = false,
     },
     engine_core::CurveField<HammerConfig>{
         .name = "feltStiffness",
@@ -78,6 +80,7 @@ inline constexpr std::tuple hammerConfigFields{
         .description = "Stiffness K of each hammer's felt (force K x^p): harder is brighter",
         .replacesLow = {},
         .replacesHigh = {},
+        .integer = false,
     },
     engine_core::CurveField<HammerConfig>{
         .name = "feltExponent",
@@ -88,6 +91,7 @@ inline constexpr std::tuple hammerConfigFields{
         .description = "Exponent p of each hammer's felt: higher brightens loud notes more",
         .replacesLow = {},
         .replacesHigh = {},
+        .integer = false,
     },
 };
 

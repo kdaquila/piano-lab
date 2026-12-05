@@ -14,7 +14,7 @@
 namespace pianolab::engine_core {
 
 std::optional<std::string> curveProblem(const Curve& curve, double min, double max,
-                                        std::string_view unit) {
+                                        std::string_view unit, bool integer) {
     const auto points = curve.points();
     if (points.empty()) {
         return "a curve needs at least one point";
@@ -35,6 +35,10 @@ std::optional<std::string> curveProblem(const Curve& curve, double min, double m
             return std::format("point {}'s value {}{} is outside {}-{}{}", i + 1,
                                formatValue(point.value), suffix, formatValue(min), formatValue(max),
                                suffix);
+        }
+        if (integer && point.value != std::round(point.value)) {
+            return std::format("point {}'s value {}{} isn't a whole number", i + 1,
+                               formatValue(point.value), suffix);
         }
     }
     return std::nullopt;

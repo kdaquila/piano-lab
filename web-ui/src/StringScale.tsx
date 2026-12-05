@@ -97,6 +97,8 @@ export function StringDesign(): ReactNode {
             <SettingSlider name="string.woundStrings" label="Wound strings (keys from A0)" />
             <CurveSetting name="string.windingDiameter" label="Copper winding" />
             <CurveSetting name="string.youngsModulus" label="Wire stiffness (Young's modulus)" />
+            <CurveSetting name="string.strings" label="Strings per key" />
+            <CurveSetting name="string.unisonDetune" label="Unison detune (cents)" />
         </Stack>
     );
 }

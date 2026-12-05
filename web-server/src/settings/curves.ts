@@ -26,7 +26,7 @@ export function curveText(points: CurveValue): string {
  * What's wrong with `points` as the curve `info`, for people, without the setting's name; or
  * nothing. `points` has the curve's shape (a list of [key, value] pairs); this checks the rest:
  * at least one point and no more than `maxCurvePoints`, whole keys on the keyboard in order, and
- * values in the setting's range.
+ * values in the setting's range, whole numbers where the setting is `integer`.
  */
 export function curveProblem(
     info: SettingInfo,
@@ -59,6 +59,9 @@ export function curveProblem(
         }
         if (!(value >= min && value <= max)) {
             return `point ${number}'s value ${formatNumber(value)}${unit} is outside ${formatNumber(min)}-${formatNumber(max)}${unit}`;
+        }
+        if (info.integer && !Number.isInteger(value)) {
+            return `point ${number}'s value ${formatNumber(value)}${unit} isn't a whole number`;
         }
     }
     return undefined;

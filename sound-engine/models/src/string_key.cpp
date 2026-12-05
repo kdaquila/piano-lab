@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstddef>
+#include <limits>
 #include <numbers>
 #include <span>
 #include <string_view>
@@ -119,6 +121,183 @@ double decayRate(const StringConfig& config, int note, double pitch, int number)
                          pitch * partialRatio(number, b));
 }
 
+std::size_t stringCount(const StringConfig& config, int note) noexcept {
+    const double strings = std::round(engine_core::curveAt(config.strings, note));
+    return std::clamp(static_cast<std::size_t>(strings), std::size_t{1}, maxStrings);
+}
+
+double stringOffset(std::size_t strings, std::size_t index, double detune) noexcept {
+    return (static_cast<double>(index) - (static_cast<double>(strings - 1) / 2.0)) * detune;
+}
+
+namespace {
+
+using Complex = std::complex<double>;
+
+/// The most a unison mode's share may be, in size: past it, two modes nearly cancel (see
+/// `unison`).
+constexpr double maxShare = 8.0;
+
+/// A unison's modes in the units the solver uses: each string's free partial d_i, less their
+/// average, over the bridge's share b, so the eigenvalues lambda = average + b mu solve
+/// 1 = sum m_g / (x_g - mu) over the distinct x_g, m_g strings tuned to each.
+struct Scaled {
+    std::array<Complex, maxStrings> x{};
+    std::array<double, maxStrings> m{};
+    std::size_t groups = 0;
+};
+
+/// The roots mu of 1 = sum m_g / (x_g - mu), as the eigenvalues of the monic polynomial
+/// prod (mu - x_g) + sum m_g prod_{h != g} (mu - x_h), by Durand and Kerner's iteration (all
+/// roots at once; it settles even where two coincide, if more slowly).
+std::array<Complex, maxStrings> secularRoots(const Scaled& s) noexcept {
+    const auto p = [&](Complex mu) {
+        Complex all{1.0, 0.0};
+        Complex sum{0.0, 0.0};
+        for (std::size_t g = 0; g < s.groups; ++g) {
+            Complex others{1.0, 0.0};
+            for (std::size_t h = 0; h < s.groups; ++h) {
+                if (h != g) {
+                    others *= mu - s.x.at(h);
+                }
+            }
+            all *= mu - s.x.at(g);
+            sum += s.m.at(g) * others;
+        }
+        return all + sum;
+    };
+    std::array<Complex, maxStrings> mu{};
+    double reach = 1.0;
+    for (std::size_t g = 0; g < s.groups; ++g) {
+        reach += std::abs(s.x.at(g)) + s.m.at(g);
+    }
+    const Complex seed{0.4, 0.9};
+    Complex start = reach * seed;
+    for (std::size_t g = 0; g < s.groups; ++g) {
+        mu.at(g) = start;
+        start *= seed;
+    }
+    constexpr int maxRounds = 2000;
+    for (int round = 0; round < maxRounds; ++round) {
+        double moved = 0.0;
+        for (std::size_t i = 0; i < s.groups; ++i) {
+            Complex apart{1.0, 0.0};
+            for (std::size_t j = 0; j < s.groups; ++j) {
+                if (j != i) {
+                    apart *= mu.at(i) - mu.at(j);
+                }
+            }
+            if (apart == Complex{}) {
+                apart = Complex{1e-12, 0.0};
+            }
+            const Complex step = p(mu.at(i)) / apart;
+            mu.at(i) -= step;
+            moved = std::max(moved, std::abs(step));
+        }
+        if (moved < 1e-15 * reach) {
+            break;
+        }
+    }
+    return mu;
+}
+
+/// The unison of strings whose free partials are `free` (each -decay + i omega), coupled by the
+/// bridge's share `bridge` (see `unison`). Sets `amplification` to the sum of the shares' sizes:
+/// 1 at best, large where two modes nearly cancel.
+Unison solveUnison(std::span<const Complex> free, double bridge, double& amplification) noexcept {
+    using std::numbers::pi;
+    const auto strings = static_cast<double>(free.size());
+    Complex centre{};
+    for (const Complex d : free) {
+        centre += d;
+    }
+    centre /= strings;
+    Scaled s;
+    for (const Complex d : free) {
+        const Complex x = (d - centre) / bridge;
+        std::size_t g = 0;
+        while (g < s.groups && s.x.at(g) != x) {
+            ++g;
+        }
+        if (g == s.groups) {
+            s.x.at(g) = x;
+            ++s.groups;
+        }
+        s.m.at(g) += 1.0;
+    }
+    Unison result;
+    // Moving together, the strings lose the bridge's share once for each string.
+    const Complex together = centre - (strings * bridge);
+    result.sharedFrequency = together.imag() / (2.0 * pi);
+    result.sharedDecayRate = -together.real();
+    const auto roots = secularRoots(s);
+    amplification = 0.0;
+    for (std::size_t e = 0; e < s.groups; ++e) {
+        Complex squares{};
+        for (std::size_t g = 0; g < s.groups; ++g) {
+            const Complex apart = s.x.at(g) - roots.at(e);
+            squares += s.m.at(g) / (apart * apart);
+        }
+        // A push of the strings' average by 1 moves every string by 1, which the left
+        // eigenvector m_g / (x_g - mu) takes into this mode as (1 / b) / sum m_g / (x_g - mu)^2;
+        // the mode's own share of the average is 1 / (k b) of that, which in these units is:
+        const Complex share = 1.0 / (strings * squares);
+        if (!std::isfinite(share.real()) || !std::isfinite(share.imag())) {
+            amplification = std::numeric_limits<double>::infinity();
+            return result;
+        }
+        amplification += std::abs(share);
+        const Complex lambda = centre + (bridge * roots.at(e));
+        result.modes.at(e) = {.frequency = lambda.imag() / (2.0 * pi),
+                              .decayRate = -lambda.real(),
+                              .shareRe = share.real(),
+                              .shareIm = share.imag()};
+    }
+    result.count = s.groups;
+    return result;
+}
+
+} // namespace
+
+Unison unison(const StringConfig& config, int note, double pitch, int number) noexcept {
+    using std::numbers::pi;
+    const StringPhysics string = stringPhysics(config, note);
+    const double stringTension = tension(config, note, pitch);
+    const double b = inharmonicity(config, note, pitch);
+    const double bridge = stringTension / (string.length * bridgeImpedance);
+    const std::size_t strings = stringCount(config, note);
+    const double detune = engine_core::curveAt(config.unisonDetune, note);
+    const auto solve = [&](double cents, double& amplification) {
+        std::array<Complex, maxStrings> free{};
+        for (std::size_t i = 0; i < strings; ++i) {
+            const double frequency = pitch * std::exp2(stringOffset(strings, i, cents) / 1200.0) *
+                                     partialRatio(number, b);
+            const double own = modeDecayRate(string, stringTension, number, frequency) - bridge;
+            free.at(i) = {-own, 2.0 * pi * frequency};
+        }
+        return solveUnison(std::span(free).first(strings), bridge, amplification);
+    };
+    double amplification = 0.0;
+    Unison found = solve(detune, amplification);
+    // Near an exceptional point, the least move of the detune that keeps the shares in hand.
+    constexpr int maxTries = 400;
+    for (int t = 1; t <= maxTries && amplification > maxShare; ++t) {
+        // Up 0.5%, down 0.5%, up 1%, down 1%, ...
+        const int steps = (t + 1) / 2;
+        const double move = 0.005 * static_cast<double>(steps) * (t % 2 == 1 ? 1.0 : -1.0);
+        found = solve(detune * (1.0 + move), amplification);
+    }
+    if (amplification > maxShare) {
+        // Never expected: the strings move as one.
+        found.count = 1;
+        found.modes.at(0) = {.frequency = found.sharedFrequency,
+                             .decayRate = found.sharedDecayRate,
+                             .shareRe = 1.0,
+                             .shareIm = 0.0};
+    }
+    return found;
+}
+
 double partialRatio(int number, double b) noexcept {
     const double n = number;
     return n * std::sqrt((1.0 + (b * n * n)) / (1.0 + b));
@@ -169,26 +348,57 @@ std::size_t strikeSubsteps(const Hammer& hammer, double speed, double stringGive
 }
 
 /// `key` struck by a hammer flying at `speed` metres per second (see `strike`).
+///
+/// The hammer meets the strings' shared motion: each partial's average, the sum of its unison
+/// modes, which is taken out of them to be worked on its own while the hammer touches. What's left
+/// in the modes is how the strings moved apart before the strike, which rings on meanwhile.
 StringKey strikeAt(StringKey key, double speed) noexcept {
     StringState& state = key.state;
-    const std::size_t modes = std::max(key.coeffs.renderedModes, state.soundingModes);
-    double where = 0.0;
-    for (std::size_t n = 0; n < modes; ++n) {
-        ModeState& mode = state.modes.at(n);
-        mode.weight = key.coeffs.modes.at(n).weight;
-        if (n >= state.soundingModes || mode.weight == 0.0F) {
+    const StringCoeffs& coeffs = key.coeffs;
+    const std::size_t modes = std::max(coeffs.renderedModes, state.soundingModes);
+    for (std::size_t i = 0; i < modes; ++i) {
+        ModeState& mode = state.modes.at(i);
+        mode.weight = coeffs.modes.at(i).weight;
+        if (i >= state.soundingModes || mode.weight == 0.0F) {
             // Not sounding until now, or no longer in the settings: it starts from rest.
             mode = {.cos = 0.0F, .sin = 0.0F, .radius = 0.0F, .weight = mode.weight};
         }
-        where += key.coeffs.strikeModes.at(n).shape * static_cast<double>(mode.sin);
     }
-    state.soundingModes = key.coeffs.renderedModes;
-    // The hammer starts just touching the string, wherever it is.
+    state.soundingModes = coeffs.renderedModes;
+    const std::size_t strings = coeffs.strings;
+    double where = 0.0;
+    bool ringing = false;
+    for (std::size_t n = 0; n < coeffs.modeCount; ++n) {
+        double re = 0.0;
+        double im = 0.0;
+        for (std::size_t e = 0; e < strings; ++e) {
+            re += static_cast<double>(state.modes.at((n * strings) + e).cos);
+            im += static_cast<double>(state.modes.at((n * strings) + e).sin);
+        }
+        for (std::size_t e = 0; e < strings; ++e) {
+            ModeState& mode = state.modes.at((n * strings) + e);
+            const UnisonModeCoeffs& share = coeffs.unisonModes.at((n * strings) + e);
+            mode.cos = static_cast<float>(static_cast<double>(mode.cos) -
+                                          ((share.shareRe * re) - (share.shareIm * im)));
+            mode.sin = static_cast<float>(static_cast<double>(mode.sin) -
+                                          ((share.shareRe * im) + (share.shareIm * re)));
+            ringing = ringing || mode.cos != 0.0F || mode.sin != 0.0F;
+        }
+        state.shared.at(n) = {.cos = static_cast<float>(re),
+                              .sin = static_cast<float>(im),
+                              .radius = 0.0F,
+                              .weight = coeffs.modes.at(n * strings).weight};
+        where += coeffs.strikeModes.at(n).shape * im;
+    }
+    state.sharedCount = coeffs.modeCount;
+    state.ringingUnderHammer = ringing;
+    state.decayChanged = true;
+    // The hammer starts just touching the strings, wherever they are.
     state.hammer = {.position = where,
                     .speed = speed,
                     .force = 0.0,
                     .samples = 0,
-                    .flying = key.coeffs.modeCount > 0};
+                    .flying = coeffs.modeCount > 0};
     state.released = false;
     return key;
 }
@@ -221,34 +431,42 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
     using std::numbers::pi;
     const bool damped = std::cmp_less_equal(note, config->highestDamper);
     const double b = inharmonicity(*config, note, frequency);
-    const std::size_t modeCount = partialCount(config->detail, frequency, b, sampleRate);
+    const std::size_t strings = stringCount(*config, note);
+    // The partials up to the highest string's Nyquist frequency.
+    const double detune = engine_core::curveAt(config->unisonDetune, note);
+    const double highest =
+        frequency * std::exp2(stringOffset(strings, strings - 1, detune) / 1200.0);
+    const std::size_t modeCount = partialCount(config->detail, highest, b, sampleRate);
     const StringPhysics string = stringPhysics(*config, note);
     const double stringTension = tension(*config, note, frequency);
     const double position = strikePosition(*hammer, note);
     const Hammer struck = hammerFor(*hammer, note);
+    const auto k = static_cast<double>(strings);
 
     StringCoeffs coeffs{
         .modes = {},
+        .unisonModes = {},
         .strikeModes = {},
         .hammer = {},
+        .strings = strings,
         .modeCount = modeCount,
-        .renderedModes = (modeCount + modeLanes - 1) / modeLanes * modeLanes,
+        .renderedModes = ((modeCount * strings) + modeLanes - 1) / modeLanes * modeLanes,
         .releaseChangesDecay = false,
         .silenceThreshold = config->silenceThreshold,
     };
 
     const double damper = std::log(1000.0) / config->releaseT60;
-    const double fundamental = 2.0 * pi * frequency;
     const auto factor = [&](double rate, double samples) {
         return static_cast<float>(std::exp(-rate * samples / sampleRate));
     };
 
-    // The string's give at the strike point, for the substeps.
+    // The strings' give at the strike point, for the substeps: the hammer's push is shared among
+    // them, so they give as one string k times as heavy.
     const double modalMass = string.mu * string.length / 2.0;
     double stringGive = 0.0;
     for (std::size_t n = 0; n < modeCount; ++n) {
         const double shape = std::sin(static_cast<double>(n + 1) * pi * position);
-        stringGive += shape * shape / modalMass;
+        stringGive += shape * shape / (k * modalMass);
     }
     const std::size_t substeps = strikeSubsteps(struck, topSpeed(*touch), stringGive, sampleRate);
     const double step = 1.0 / (sampleRate * static_cast<double>(substeps));
@@ -262,47 +480,54 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
 
     for (std::size_t n = 0; n < modeCount; ++n) {
         const double number = static_cast<double>(n) + 1.0;
-        const double omega = partialRatio(static_cast<int>(n) + 1, b) * fundamental;
-        const double heldRate =
-            modeDecayRate(string, stringTension, static_cast<int>(n) + 1, omega / (2.0 * pi));
-        // Once released, a damped partial dies at the damper's pace, or its own if that's faster.
-        const double releasedRate = damped ? std::max(heldRate, damper) : heldRate;
-        const double turn = omega / sampleRate;
-        // The bridge force per metre of the mode: the tension times its slope at the bridge, the
-        // far end from the hammer (whose strike position is measured from the near end), which
-        // is n pi / L, alternating in sign as sin(n pi x / L) ends rising or falling. Scaled to
-        // the key's gain below.
+        const Unison modes = unison(*config, note, frequency, static_cast<int>(n) + 1);
+        // The bridge force per metre of each string's mode: the tension times its slope at the
+        // bridge, the far end from the hammer (whose strike position is measured from the near
+        // end), which is n pi / L, alternating in sign as sin(n pi x / L) ends rising or falling.
+        // The unison modes' displacements are shares of the strings' average, so k times it.
+        // Scaled to the key's gain below.
         const double bridgeSide = n % 2 == 0 ? 1.0 : -1.0;
-        coeffs.modes.at(n) = {
-            .cosStep = static_cast<float>(std::cos(turn)),
-            .sinStep = static_cast<float>(std::sin(turn)),
-            .weight = static_cast<float>(bridgeSide * stringTension * number * pi / string.length),
-            .heldDecay = factor(heldRate, 1.0),
-            .releasedDecay = factor(releasedRate, 1.0),
-            .heldChunkDecay = factor(heldRate, static_cast<double>(chunkSize)),
-            .releasedChunkDecay = factor(releasedRate, static_cast<double>(chunkSize))};
-        if (releasedRate != heldRate) {
-            coeffs.releaseChangesDecay = true;
+        const double weight = bridgeSide * k * stringTension * number * pi / string.length;
+        for (std::size_t e = 0; e < modes.count; ++e) {
+            const UnisonMode& mode = modes.modes.at(e);
+            const double heldRate = mode.decayRate;
+            // Once released, a damped mode dies at the damper's pace, or its own if that's faster.
+            const double releasedRate = damped ? std::max(heldRate, damper) : heldRate;
+            const double turn = 2.0 * pi * mode.frequency / sampleRate;
+            const std::size_t i = (n * strings) + e;
+            coeffs.modes.at(i) = {
+                .cosStep = static_cast<float>(std::cos(turn)),
+                .sinStep = static_cast<float>(std::sin(turn)),
+                .weight = static_cast<float>(weight),
+                .heldDecay = factor(heldRate, 1.0),
+                .releasedDecay = factor(releasedRate, 1.0),
+                .heldChunkDecay = factor(heldRate, static_cast<double>(chunkSize)),
+                .releasedChunkDecay = factor(releasedRate, static_cast<double>(chunkSize))};
+            coeffs.unisonModes.at(i) = {.shareRe = mode.shareRe, .shareIm = mode.shareIm};
+            if (releasedRate != heldRate) {
+                coeffs.releaseChangesDecay = true;
+            }
         }
         // A pinned stiff string's modes are still sines, so the hammer pushes mode n as its shape
         // at the strike point allows: a push of F dt starts it ringing as 2 shape F dt / (mu L
-        // omega) sin(omega t).
+        // omega) sin(omega t), each of the k strings taking 1/k of the push.
         const double shape = std::sin(number * pi * position);
-        const double decay = std::exp(-heldRate * step);
+        const double omega = 2.0 * pi * modes.sharedFrequency;
+        const double decay = std::exp(-modes.sharedDecayRate * step);
         coeffs.strikeModes.at(n) = {.shape = shape,
-                                    .push = shape / (modalMass * omega),
+                                    .push = shape / (k * modalMass * omega),
                                     .cosStep = decay * std::cos(omega * step),
                                     .sinStep = decay * std::sin(omega * step)};
     }
 
     // Scaled so the touch's fastest hammer makes the key peak at its gain: while it touches the
-    // string, and ringing over the two periods of the fundamental after it leaves.
+    // strings, and ringing over the two periods of the fundamental after it leaves.
     StringKey key{.coeffs = coeffs, .state = {}};
     const auto window = static_cast<std::size_t>(2.0 * sampleRate / frequency);
     const double peak = modeCount > 0 ? strikePeak(key, window) : 0.0;
     const double scale = peak > 0.0 ? config->gain / peak : 0.0;
-    for (std::size_t n = 0; n < modeCount; ++n) {
-        key.coeffs.modes.at(n).weight = static_cast<float>(key.coeffs.modes.at(n).weight * scale);
+    for (std::size_t i = 0; i < modeCount * strings; ++i) {
+        key.coeffs.modes.at(i).weight = static_cast<float>(key.coeffs.modes.at(i).weight * scale);
     }
     return key;
 }
@@ -444,10 +669,30 @@ std::size_t renderStrike(StringState& state, const StringCoeffs& coeffs, std::sp
         }
     }
     state.decayChanged = true;
-    if (!hammer.flying) {
-        state.loudness = loudnessOf(modes);
-    }
     return rendered;
+}
+
+/// The hammer has left: shares each partial's shared motion out among its unison modes again.
+void shareOut(StringState& state, const StringCoeffs& coeffs) noexcept {
+    const std::size_t strings = coeffs.strings;
+    const std::size_t partials = std::min(state.sharedCount, coeffs.modeCount);
+    for (std::size_t n = 0; n < partials; ++n) {
+        const auto re = static_cast<double>(state.shared.at(n).cos);
+        const auto im = static_cast<double>(state.shared.at(n).sin);
+        for (std::size_t e = 0; e < strings; ++e) {
+            ModeState& mode = state.modes.at((n * strings) + e);
+            const UnisonModeCoeffs& share = coeffs.unisonModes.at((n * strings) + e);
+            mode.cos = static_cast<float>(static_cast<double>(mode.cos) +
+                                          ((share.shareRe * re) - (share.shareIm * im)));
+            mode.sin = static_cast<float>(static_cast<double>(mode.sin) +
+                                          ((share.shareRe * im) + (share.shareIm * re)));
+        }
+    }
+    state.shared = {};
+    state.sharedCount = 0;
+    state.ringingUnderHammer = false;
+    state.decayChanged = true;
+    state.loudness = loudnessOf(std::span(state.modes).first(state.soundingModes));
 }
 
 /// Renders `chunk`, all within one `chunkSize` stretch, while the hammer is off the string.
@@ -518,7 +763,17 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
         start += length;
         state.sinceTrued += length;
         if (state.hammer.flying) {
-            chunk = chunk.subspan(renderStrike(state, coeffs, modes, chunk));
+            // The hammer works on the strings' shared motion; what's left in the modes rings on
+            // alongside, and takes the shared motion back once the hammer has left.
+            const auto shared = std::span(state.shared).first(state.sharedCount);
+            const std::size_t struck = renderStrike(state, coeffs, shared, chunk);
+            if (state.ringingUnderHammer) {
+                renderFree(state, coeffs, modes, chunk.first(struck));
+            }
+            if (!state.hammer.flying) {
+                shareOut(state, coeffs);
+            }
+            chunk = chunk.subspan(struck);
         }
         renderFree(state, coeffs, modes, chunk);
         if (state.sinceTrued == chunkSize) {
@@ -528,17 +783,57 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
     return key;
 }
 
+namespace {
+
+/// `state`'s modes laid out for `strings` strings a partial instead of `was`: each partial's
+/// strings carry on moving together, as their average did. The sound is their average, so it
+/// carries on unbroken.
+void restring(StringState& state, std::size_t was, const StringCoeffs& coeffs) noexcept {
+    std::array<ModeState, maxKeyModes> moved{};
+    const std::size_t strings = coeffs.strings;
+    for (std::size_t n = 0; n < coeffs.modeCount && n * was < state.soundingModes; ++n) {
+        double re = 0.0;
+        double im = 0.0;
+        for (std::size_t e = 0; e < was; ++e) {
+            re += static_cast<double>(state.modes.at((n * was) + e).cos);
+            im += static_cast<double>(state.modes.at((n * was) + e).sin);
+        }
+        const float weight = state.modes.at(n * was).weight;
+        for (std::size_t e = 0; e < strings; ++e) {
+            const UnisonModeCoeffs& share = coeffs.unisonModes.at((n * strings) + e);
+            const auto cos = static_cast<float>((share.shareRe * re) - (share.shareIm * im));
+            const auto sin = static_cast<float>((share.shareRe * im) + (share.shareIm * re));
+            moved.at((n * strings) + e) = {
+                .cos = cos, .sin = sin, .radius = std::hypot(cos, sin), .weight = weight};
+        }
+    }
+    state.modes = moved;
+    state.soundingModes = coeffs.renderedModes;
+    state.decayChanged = true;
+}
+
+} // namespace
+
 StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
     const StringCoeffs before = live.coeffs;
     live.coeffs = fresh.coeffs;
-    // A partial still sounding that the new settings don't have (a new tuning put it at or above
-    // the Nyquist frequency) keeps turning as it did until the next strike stops it, rather than
-    // freezing where it is.
-    for (std::size_t n = fresh.coeffs.modeCount; n < live.state.soundingModes; ++n) {
-        live.coeffs.modes.at(n) = before.modes.at(n);
-        live.coeffs.modes.at(n).weight = 0.0F; // stops at the next strike
-        // Its turn over a substep, rescaled to the new settings' substep, so a hammer still on
-        // the string turns it at its own rate.
+    StringState& state = live.state;
+    if (fresh.coeffs.strings != before.strings) {
+        restring(state, before.strings, live.coeffs);
+    } else {
+        // A partial still sounding that the new settings don't have (a new tuning put it at or
+        // above the Nyquist frequency) keeps turning as it did until the next strike stops it,
+        // rather than freezing where it is.
+        for (std::size_t i = fresh.coeffs.modeCount * fresh.coeffs.strings; i < state.soundingModes;
+             ++i) {
+            live.coeffs.modes.at(i) = before.modes.at(i);
+            live.coeffs.modes.at(i).weight = 0.0F; // stops at the next strike
+            live.coeffs.unisonModes.at(i) = before.unisonModes.at(i);
+        }
+    }
+    // A partial the hammer is still pushing that the new settings don't have keeps its turn over a
+    // substep, rescaled to the new settings' substep, so the hammer turns it at its own rate.
+    for (std::size_t n = fresh.coeffs.modeCount; n < state.sharedCount; ++n) {
         StrikeModeCoeffs kept = before.strikeModes.at(n);
         const double steps = fresh.coeffs.hammer.step / before.hammer.step;
         const double angle = std::atan2(kept.sinStep, kept.cosStep) * steps;
@@ -548,11 +843,11 @@ StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
         live.coeffs.strikeModes.at(n) = kept;
     }
     // If the modes' decay changed, it did so partway to the next boundary.
-    for (std::size_t n = 0; n < live.state.soundingModes; ++n) {
-        const ModeCoeffs& was = before.modes.at(n);
-        const ModeCoeffs& now = live.coeffs.modes.at(n);
+    for (std::size_t i = 0; i < state.soundingModes; ++i) {
+        const ModeCoeffs& was = before.modes.at(i);
+        const ModeCoeffs& now = live.coeffs.modes.at(i);
         if (was.heldDecay != now.heldDecay || was.releasedDecay != now.releasedDecay) {
-            live.state.decayChanged = true;
+            state.decayChanged = true;
         }
     }
     return live;

@@ -253,3 +253,74 @@ describe('a curve setting', () => {
         expect(screen.queryByRole('button', { name: /^Point 2:/ })).toBeNull();
     });
 });
+
+describe('a curve of whole numbers', () => {
+    const strings: SettingInfo = {
+        name: 'string.strings',
+        kind: 'curve',
+        min: 1,
+        max: 3,
+        unit: 'strings',
+        description: 'How many strings each key has',
+        defaultValue: [
+            [21, 1],
+            [29, 2],
+            [34, 3],
+        ],
+        integer: true,
+        restartsDevices: false,
+        startupOnly: false,
+    };
+
+    function setUpStrings() {
+        const store = createPianoStore();
+        const sender = standInSender();
+        act(() => {
+            store.getState().setSchema([strings]);
+            store.getState().setSettings({
+                'string.strings': [
+                    [21, 1],
+                    [29, 2],
+                    [34, 3],
+                ],
+            });
+        });
+        render(
+            <PianoProvider store={store} sender={sender} api={standInApi()}>
+                <CurveSetting name="string.strings" label="Strings per key" />
+            </PianoProvider>,
+        );
+        fireEvent.click(screen.getByRole('button', { name: /^Edit Strings per key/ }));
+        const curves = () =>
+            vi.mocked(sender.setSettings).mock.calls.map(([values]) => values['string.strings']);
+        return { curves };
+    }
+
+    it('steps a point by whole numbers with the arrows', () => {
+        const { curves } = setUpStrings();
+        fireEvent.keyDown(point(2), { key: 'ArrowUp' });
+        fireEvent.keyDown(point(3), { key: 'ArrowDown' });
+        expect(curves()).toEqual([
+            [
+                [21, 1],
+                [29, 3],
+                [34, 3],
+            ],
+            [
+                [21, 1],
+                [29, 3],
+                [34, 2],
+            ],
+        ]);
+    });
+
+    it('refuses a typed value between whole numbers', () => {
+        const { curves } = setUpStrings();
+        fireEvent.focus(point(2));
+        const value = screen.getByRole('textbox', { name: 'Value (strings)' });
+        fireEvent.change(value, { target: { value: '2.5' } });
+        expect(screen.getByText('A whole number from 1 strings to 3 strings')).toBeTruthy();
+        fireEvent.keyDown(value, { key: 'Enter' });
+        expect(curves()).toEqual([]);
+    });
+});
