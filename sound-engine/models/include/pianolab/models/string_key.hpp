@@ -112,10 +112,10 @@ struct StringConfig {
     engine_core::Curve windingDiameter = windingCurve(concertGrandScale);
     /// The core's Young's modulus, in gigapascals: how stiff its steel is.
     engine_core::Curve youngsModulus{{engine_core::lowestNote, 202.0}};
-    /// How many keys from A0 up have one string each, and how many above them have two. Every key
-    /// above those has three.
-    std::size_t singleStrings = concertGrandScale.singleStrings;
-    std::size_t doubleStrings = concertGrandScale.doubleStrings;
+    /// How many strings each key has, along the keyboard: 1, 2 or 3, its points whole numbers.
+    /// Between points far apart the curve passes through fractions, which round to the nearest
+    /// count; points on neighbouring keys make a clean step, as a scale's stringing does.
+    engine_core::Curve strings = stringsCurve(concertGrandScale);
     /// How far apart each key's strings are tuned, in cents, along the keyboard: d between
     /// neighbours, so a trichord's sit at -d, 0 and +d and a bichord's at -d/2 and +d/2 from the
     /// key's pitch. The built-in 1 cent, at every key, is what listeners preferred of a concert
@@ -185,6 +185,7 @@ inline constexpr std::tuple stringConfigFields{
         .description = "Speaking length of each key's string",
         .replacesLow = {},
         .replacesHigh = {},
+        .integer = false,
     },
     engine_core::CurveField<StringConfig>{
         .name = "coreDiameter",
@@ -195,6 +196,7 @@ inline constexpr std::tuple stringConfigFields{
         .description = "Diameter of each string's steel core (the whole wire on a plain string)",
         .replacesLow = {},
         .replacesHigh = {},
+        .integer = false,
     },
     engine_core::Field<StringConfig, std::size_t>{
         .name = "woundStrings",
@@ -213,6 +215,7 @@ inline constexpr std::tuple stringConfigFields{
         .description = "Diameter of the copper winding wire on the wound strings",
         .replacesLow = {},
         .replacesHigh = {},
+        .integer = false,
     },
     engine_core::CurveField<StringConfig>{
         .name = "youngsModulus",
@@ -223,23 +226,18 @@ inline constexpr std::tuple stringConfigFields{
         .description = "Young's modulus of each string's core: how stiff its steel is",
         .replacesLow = {},
         .replacesHigh = {},
+        .integer = false,
     },
-    engine_core::Field<StringConfig, std::size_t>{
-        .name = "singleStrings",
-        .member = &StringConfig::singleStrings,
-        .min = 0,
-        .max = engine_core::keyCount,
-        .unit = "keys",
-        .description = "How many keys from A0 up have one string each",
-    },
-    engine_core::Field<StringConfig, std::size_t>{
-        .name = "doubleStrings",
-        .member = &StringConfig::doubleStrings,
-        .min = 0,
-        .max = engine_core::keyCount,
-        .unit = "keys",
-        .description =
-            "How many keys above the single-string ones have two strings (the rest three)",
+    engine_core::CurveField<StringConfig>{
+        .name = "strings",
+        .member = &StringConfig::strings,
+        .min = 1.0,
+        .max = static_cast<double>(maxStrings),
+        .unit = "strings",
+        .description = "How many strings each key has: 1, 2 or 3",
+        .replacesLow = {},
+        .replacesHigh = {},
+        .integer = true,
     },
     engine_core::CurveField<StringConfig>{
         .name = "unisonDetune",
@@ -250,6 +248,7 @@ inline constexpr std::tuple stringConfigFields{
         .description = "How far apart each key's strings are tuned, between neighbours",
         .replacesLow = {},
         .replacesHigh = {},
+        .integer = false,
     },
 };
 
@@ -464,7 +463,7 @@ struct StringKey {
 [[nodiscard]] double decayRate(const StringConfig& config, int note, double pitch,
                                int number) noexcept;
 
-/// How many strings MIDI `note`'s key has: 1, 2 or 3, from `singleStrings` and `doubleStrings`.
+/// How many strings MIDI `note`'s key has: 1, 2 or 3, its `strings` curve there, rounded.
 [[nodiscard]] std::size_t stringCount(const StringConfig& config, int note) noexcept;
 
 /// Where string `index` of a key's `strings` strings is tuned, in cents from the key's pitch, with

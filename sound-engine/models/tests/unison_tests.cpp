@@ -278,8 +278,7 @@ TEST_CASE("each key has the strings its piano's scale gives it") {
     for (const auto& scale : models::stringScales) {
         INFO(scale.name);
         models::PianoConfig config = models::testing::unisonConfig();
-        config.string.singleStrings = scale.singleStrings;
-        config.string.doubleStrings = scale.doubleStrings;
+        config.string.strings = models::stringsCurve(scale);
         const auto keyboard = models::testing::makeTestKeyboard(config);
         std::size_t total = 0;
         for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
@@ -306,6 +305,30 @@ TEST_CASE("each key has the strings its piano's scale gives it") {
     CHECK(models::stringOffset(2, 0, 1.5) == -0.75);
     CHECK(models::stringOffset(2, 1, 1.5) == 0.75);
     CHECK(models::stringOffset(1, 0, 1.5) == 0.0);
+}
+
+TEST_CASE("any stringing can be drawn, in whole strings") {
+    models::StringConfig config;
+    // Three strings in the bass falling to one in the treble: the curve passes through fractions
+    // between its points, which round to whole strings, from 3 down to 1 and never back up.
+    config.strings = {{ec::lowestNote, 3.0}, {ec::highestNote, 1.0}};
+    std::size_t previous = 3;
+    for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
+        const std::size_t strings = models::stringCount(config, note);
+        INFO("note " << note);
+        CHECK(strings <= previous);
+        previous = strings;
+    }
+    CHECK(models::stringCount(config, ec::lowestNote) == 3);
+    CHECK(models::stringCount(config, ec::highestNote) == 1);
+    CHECK(models::stringCount(config, 64) == 2);
+    // A point between whole strings isn't valid: it's put back to the built-in stringing.
+    models::PianoConfig drawn;
+    drawn.string.strings = {{ec::lowestNote, 1.0}, {60, 2.5}};
+    const auto fixed = models::validate(drawn);
+    REQUIRE(fixed.errors.size() == 1);
+    CHECK(fixed.errors.front().message.contains("isn't a whole number"));
+    CHECK(fixed.config->string.strings == models::StringConfig{}.strings);
 }
 
 // --- How a unison sounds
@@ -373,7 +396,7 @@ TEST_CASE("a ringing unison takes a new number of strings without a click") {
     auto out = ec::renderOffline(keyboard, events, seconds(0.3));
     const float before = out.back();
     models::PianoConfig one = sineUnisons(1.0);
-    one.string.singleStrings = ec::keyCount;
+    one.string.strings = {{ec::lowestNote, 1.0}};
     ec::adoptSettings(keyboard, models::testing::makeTestKeyboard(one));
     CHECK(stringKey(keyboard, a4).coeffs.strings == 1);
     const auto after = ec::renderOffline(keyboard, {}, seconds(0.2));

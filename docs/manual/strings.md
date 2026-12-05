@@ -21,7 +21,7 @@ Under **Settings → Strings**, each of these is a [curve](voicing-curves.md) al
 - **Wound strings:** how many keys from A0 up have copper wound round their core. Above them, the strings are plain steel.
 - **Copper winding:** the diameter of the copper wire wound on the wound strings. It makes the string heavier without making it stiffer, so a bass string can sound low without being impossibly long.
 - **Wire stiffness:** the steel's Young's modulus, in gigapascals (piano wire is about 202).
-- **Single-string keys** and **Two-string keys:** how many keys from A0 up have one string, and how many above them have two. Every key above those has three, tuned together as a unison. These are numbers, not curves.
+- **Strings per key:** how many strings each key has, 1, 2 or 3 (a curve of whole numbers). The editor snaps each point to a whole number, and the arrow keys step by one string. Put two points on neighbouring keys for a clean step, as the presets do (the concert grand: 1 from A0, 2 from F1, 3 from A#1). Between points farther apart, each key takes the nearest whole number of the curve there, so a straight line from 3 in the bass to 1 in the treble steps down by itself. A key's strings are tuned together as a unison.
 - **Unison detune:** how far apart each key's strings are tuned, in cents (a curve): on a three-string key, the outer strings sit this far below and above the middle one; on a two-string key, half this below and above the pitch.
 
 ## What they decide
@@ -48,8 +48,7 @@ coreDiameter = [[21, 1.323], ...]
 woundStrings = 20
 windingDiameter = [[21, 1.582], ...]
 youngsModulus = [[21, 202]]
-singleStrings = 8
-doubleStrings = 5
+strings = [[21, 1], [28, 1], [29, 2], [33, 2], [34, 3]]
 unisonDetune = [[21, 1]]
 ```
 Files from before piano-lab described the strings may have `bassInharmonicityA0` and `bassInharmonicityFall`, and files from before the strings' losses decided their decay may have `decayT60` (or `decayT60Low` and `decayT60High`) and `partialLossT60`. piano-lab says in the log that they're no longer used, and leaves them out the next time it saves.

@@ -46,7 +46,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 30);
+    REQUIRE(infos.size() == 29);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -105,10 +105,9 @@ TEST_CASE("each string scale is a preset of every string-design setting, and app
         for (const auto& [name, value] : preset.values) {
             names.push_back(name);
         }
-        CHECK(names == std::vector<std::string>{"string.coreDiameter", "string.doubleStrings",
-                                                "string.length", "string.singleStrings",
-                                                "string.windingDiameter", "string.woundStrings",
-                                                "string.youngsModulus"});
+        CHECK(names == std::vector<std::string>{"string.coreDiameter", "string.length",
+                                                "string.strings", "string.windingDiameter",
+                                                "string.woundStrings", "string.youngsModulus"});
         // Every value is valid: the preset applies as a change.
         const auto applied = settings::withChanges(defaults, preset.values);
         REQUIRE(applied.has_value());
@@ -258,6 +257,18 @@ TEST_CASE("a curve that isn't valid is rejected, saying why") {
     CHECK(settings::withChanges({}, {{"midi.inputs", settings::CurvePoints{{21.0, 3.0}}}})
               .error()[0]
               .message == "midi.inputs: expected a list of names, found a curve");
+}
+
+TEST_CASE("a count along the keyboard takes whole numbers only") {
+    const auto infos = settings::describeSettings();
+    const auto strings = std::ranges::find(infos, "string.strings", &settings::SettingInfo::name);
+    REQUIRE(strings != infos.end());
+    CHECK(strings->integer);
+    const auto changed =
+        settings::withChanges({}, {{"string.strings", settings::CurvePoints{{21.0, 2.5}}}});
+    REQUIRE_FALSE(changed);
+    CHECK(changed.error()[0].message ==
+          "string.strings: point 1's value 2.5 strings isn't a whole number");
 }
 
 TEST_CASE("numbers that can't be valid are rejected, not converted") {

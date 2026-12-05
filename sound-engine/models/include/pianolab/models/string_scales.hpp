@@ -216,4 +216,28 @@ template <typename Member>
     return scaleCurve(scale, &StringDesign::windingMm, scale.woundStrings);
 }
 
+/// How many strings each of `scale`'s keys has, as a curve along the keyboard: 1 from A0 for its
+/// `singleStrings`, then 2 for its `doubleStrings`, then 3, each step between neighbouring keys.
+[[nodiscard]] constexpr engine_core::Curve stringsCurve(const StringScale& scale) {
+    const std::array<std::size_t, 3> bands{scale.singleStrings, scale.doubleStrings,
+                                           engine_core::keyCount};
+    std::array<engine_core::CurvePoint, 2 * bands.size()> points{};
+    std::size_t count = 0;
+    std::size_t key = 0;
+    for (std::size_t band = 0; band < bands.size() && key < engine_core::keyCount; ++band) {
+        const std::size_t end = std::min(key + bands.at(band), engine_core::keyCount);
+        if (end == key) {
+            continue;
+        }
+        const auto strings = static_cast<double>(band + 1);
+        points.at(count++) = {engine_core::lowestNote + static_cast<int>(key), strings};
+        // A band reaching C8 needs no end point: the curve stays level past its last.
+        if (end - 1 > key && end < engine_core::keyCount) {
+            points.at(count++) = {engine_core::lowestNote + static_cast<int>(end - 1), strings};
+        }
+        key = end;
+    }
+    return engine_core::Curve(std::span(points).first(count));
+}
+
 } // namespace pianolab::models

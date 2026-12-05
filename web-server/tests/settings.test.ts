@@ -317,6 +317,20 @@ describe('curves in the file', () => {
         }
     });
 
+    it('keeps the built-in curve for a count with a point between whole numbers', () => {
+        const loaded = parse('[string]\nstrings = [[21, 1], [60, 2.5]]\n');
+        expect(messages(loaded)).toEqual([
+            "settings.toml:2: string.strings: point 2's value 2.5 strings isn't a whole number; using the built-in value [[21, 1], [28, 1], [29, 2], [33, 2], [34, 3]]",
+        ]);
+        expect(loaded.values.get('string.strings')).toEqual(builtIn.get('string.strings'));
+        expect(
+            parse('[string]\nstrings = [[21, 3], [108, 1]]\n').values.get('string.strings'),
+        ).toEqual([
+            [21, 3],
+            [108, 1],
+        ]);
+    });
+
     it('reads the low and high settings a curve replaces as its ends, saying so', () => {
         const loaded = parse('[hammer]\nmassLow = 12\nmassHigh = 4\nstrikePositionHigh = 0.05\n');
         expect(messages(loaded)).toEqual([
@@ -471,7 +485,9 @@ describe('settingsText', () => {
                                 .map((key) =>
                                     fc.tuple(
                                         fc.constant(key),
-                                        fc.double({ min, max, noNaN: true }),
+                                        info.integer
+                                            ? fc.integer({ min, max })
+                                            : fc.double({ min, max, noNaN: true }),
                                     ),
                                 ),
                         ),

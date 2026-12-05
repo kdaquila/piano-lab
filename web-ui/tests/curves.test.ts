@@ -11,6 +11,7 @@ import {
     plotRange,
     removePoint,
     roundValue,
+    shownAt,
 } from '../src/curves.ts';
 
 describe('curveAt', () => {
@@ -155,5 +156,18 @@ describe('the plot', () => {
 
     it('draws grid lines at 1, 2 and 5', () => {
         expect(gridValues(0.3, 30)).toEqual([0.5, 1, 2, 5, 10, 20]);
+    });
+});
+
+describe('shownAt', () => {
+    it('rounds a count to the whole number piano-lab reads, and leaves other values be', () => {
+        const curve = [
+            [21, 3],
+            [108, 1],
+        ] as const;
+        expect(shownAt(curve, 21, true)).toBe(3);
+        expect(shownAt(curve, 64, true)).toBe(2);
+        expect(shownAt(curve, 64, false)).toBeCloseTo(curveAt(curve, 64));
+        expect(shownAt(curve, 64, false)).not.toBe(2);
     });
 });

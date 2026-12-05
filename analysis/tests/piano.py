@@ -144,8 +144,8 @@ def midi_file(notes: list[Note], pedal: list[Pedal] | None = None) -> bytes:
 
 def one_string(settings: str) -> str:
     """`settings` (TOML) with one string a key, in place of any stringing they set."""
-    line = f"singleStrings = {KEY_COUNT}\n"
-    settings = re.sub(r"^singleStrings = .*\n", "", settings, flags=re.MULTILINE)
+    line = f"strings = [[{LOWEST_KEY}, 1]]\n"
+    settings = re.sub(r"^strings = .*\n", "", settings, flags=re.MULTILINE)
     if settings and not settings.endswith("\n"):
         settings += "\n"
     if "[string]\n" in settings:
@@ -153,8 +153,8 @@ def one_string(settings: str) -> str:
     return settings + "[string]\n" + line
 
 
-#: The keys from A0 to C8.
-KEY_COUNT = 88
+#: A0, the lowest key, as a MIDI note.
+LOWEST_KEY = 21
 
 
 def available() -> bool:

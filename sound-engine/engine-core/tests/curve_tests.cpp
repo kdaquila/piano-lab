@@ -135,6 +135,7 @@ inline constexpr std::tuple shapedFields{ec::CurveField<Shaped>{
     .description = "A shape",
     .replacesLow = "",
     .replacesHigh = "",
+    .integer = false,
 }};
 
 } // namespace

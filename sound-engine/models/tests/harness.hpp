@@ -25,14 +25,14 @@ inline PianoConfig testConfig() {
     PianoConfig config;
     config.render.sampleRate = sampleRate;
     config.render.maxBlock = blockSize;
-    config.string.singleStrings = engine_core::keyCount;
+    config.string.strings = {{engine_core::lowestNote, 1.0}};
     return config;
 }
 
 /// The test configuration strung as the built-in piano is: one, two or three strings a key.
 inline PianoConfig unisonConfig() {
     PianoConfig config = testConfig();
-    config.string.singleStrings = StringConfig{}.singleStrings;
+    config.string.strings = StringConfig{}.strings;
     return config;
 }
 

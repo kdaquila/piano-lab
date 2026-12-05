@@ -71,10 +71,11 @@ private:
 };
 
 /// What's wrong with `curve` as a setting whose values lie in `min`-`max` (with `unit`), for
-/// people, or nothing: no points, a key off the keyboard, keys out of order or repeated, or a
-/// value out of range (or NaN). `min` must be positive, as values are interpolated as logarithms.
+/// people, or nothing: no points, a key off the keyboard, keys out of order or repeated, a value
+/// out of range (or NaN), or, when `integer`, a value that isn't a whole number. `min` must be
+/// positive, as values are interpolated as logarithms.
 [[nodiscard]] std::optional<std::string> curveProblem(const Curve& curve, double min, double max,
-                                                      std::string_view unit);
+                                                      std::string_view unit, bool integer = false);
 
 /// `curve`'s value at key `note`. The curve must be valid (see `curveProblem`).
 [[nodiscard]] double curveAt(const Curve& curve, int note) noexcept;

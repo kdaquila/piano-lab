@@ -136,14 +136,14 @@ Every setting's description, for drawing controls:
 ]
 ```
 - `kind` is `number`, `text`, `textList` (a list of texts) or `curve`.
-- `min` and `max` are given for numbers and curves (a curve's values); `integer` says whole numbers only.
+- `min` and `max` are given for numbers and curves (a curve's values); `integer` says whole numbers only (for a curve, each point's value, such as `string.strings`).
 - `replaces`, for some curves only: the two settings, a value at A0 and one at C8, that the curve took the place of. A `settings.toml` written before curves may still hold them; it's read into the curve, as a straight line on a log scale between them, and written back as the curve.
 - `restartsDevices`: changing it reopens the audio or MIDI devices, with a short dropout.
 - `startupOnly`: it is read when piano-lab starts and can only be changed in `settings.toml`, while piano-lab is stopped (`server.port`). Changing it here is refused.
 - `choices`, for some texts only: the values it may take.
 
 #### `GET /api/v0/settings/presets`
-The presets: settings chosen together, to be set at once. Today they're the string scales, each a whole piano's strings from a published source, and each sets every one of the strings' design settings (`string.length`, `string.coreDiameter`, `string.woundStrings`, `string.windingDiameter`, `string.youngsModulus`, `string.singleStrings`, `string.doubleStrings`):
+The presets: settings chosen together, to be set at once. Today they're the string scales, each a whole piano's strings from a published source, and each sets every one of the strings' design settings (`string.length`, `string.coreDiameter`, `string.woundStrings`, `string.windingDiameter`, `string.youngsModulus`, `string.strings`):
 ```json
 [
   {

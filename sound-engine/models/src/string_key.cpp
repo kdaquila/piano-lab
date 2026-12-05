@@ -122,11 +122,8 @@ double decayRate(const StringConfig& config, int note, double pitch, int number)
 }
 
 std::size_t stringCount(const StringConfig& config, int note) noexcept {
-    const auto key = static_cast<std::size_t>(note - engine_core::lowestNote);
-    if (key < config.singleStrings) {
-        return 1;
-    }
-    return key - config.singleStrings < config.doubleStrings ? 2 : 3;
+    const double strings = std::round(engine_core::curveAt(config.strings, note));
+    return std::clamp(static_cast<std::size_t>(strings), std::size_t{1}, maxStrings);
 }
 
 double stringOffset(std::size_t strings, std::size_t index, double detune) noexcept {

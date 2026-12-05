@@ -341,9 +341,8 @@ describe('the requests', () => {
         for (const preset of schema.presets) {
             expect(Object.keys(preset.values).toSorted()).toEqual([
                 'string.coreDiameter',
-                'string.doubleStrings',
                 'string.length',
-                'string.singleStrings',
+                'string.strings',
                 'string.windingDiameter',
                 'string.woundStrings',
                 'string.youngsModulus',

@@ -13,6 +13,15 @@ function sign(x: number): number {
     return x > 0 ? 1 : x < 0 ? -1 : 0;
 }
 
+/**
+ * The curve's value at `key` as piano-lab reads it: rounded to a whole number for a count, such as
+ * each key's strings (`integer`).
+ */
+export function shownAt(points: Points, key: number, integer: boolean): number {
+    const value = curveAt(points, key);
+    return integer ? Math.round(value) : value;
+}
+
 /** The curve's value at `key`. `points` must be a valid curve (at least one point, in order). */
 export function curveAt(points: Points, key: number): number {
     const first = points[0];
