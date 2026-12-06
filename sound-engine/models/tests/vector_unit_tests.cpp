@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -93,4 +94,17 @@ TEST_CASE("the AVX2 build sounds the same as the plain one, sample for sample") 
         loudest = std::max(loudest, std::abs(sample));
     }
     CHECK(loudest > 0.01F);
+}
+
+TEST_CASE("the passage's loud strikes drive the longitudinal modes, so both kernels are compared") {
+    // The comparison above covers the kernel's traced path and the drive only while some key's
+    // stretch drives its longitudinal modes: its full-velocity A0 does.
+    models::PianoConfig config = models::testing::unisonConfig();
+    auto keyboard = models::testing::makeTestKeyboard(config);
+    const std::vector<ec::TimedEvent> strike{ec::noteOn(0, 21, 1.0F)};
+    std::ignore = ec::renderOffline(keyboard, strike, seconds(0.1));
+    const auto& key = std::get<models::StringKey>(
+        keyboard.keys.at(static_cast<std::size_t>(21 - ec::lowestNote)));
+    CHECK(key.state.longitudinal.count > 0);
+    CHECK(key.state.longRinging);
 }

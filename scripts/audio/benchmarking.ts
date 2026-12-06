@@ -78,8 +78,18 @@ function readBaseline(): Baseline | undefined {
     }
 }
 
-/** Stores `results` as the baseline. */
+/**
+ * Stores `results` as the baseline. Refuses to replace a baseline measured with another vector
+ * unit: every computer with that unit would stop being compared.
+ */
 export function writeBaseline(results: Results): void {
+    const stored = readBaseline();
+    if (stored !== undefined && stored.vectorUnit !== results.vectorUnit) {
+        throw new TaskError(
+            `The baseline was measured with ${stored.vectorUnit}, and this CPU runs the engine ` +
+                `with ${results.vectorUnit}: store it on a computer with ${stored.vectorUnit}.`,
+        );
+    }
     const relative = Object.fromEntries(
         Object.entries(results.cases).map(([name, c]) => [name, Number(c.relative.toFixed(3))]),
     );
@@ -94,6 +104,12 @@ export function writeBaseline(results: Results): void {
  */
 export function compareWithBaseline(results: Results): void {
     const baseline = readBaseline();
+    if (baseline !== undefined && typeof baseline.vectorUnit !== 'string') {
+        throw new TaskError(
+            `The baseline in ${baselinePath} doesn't say which vector unit it was measured ` +
+                'with: store it again with `npm run benchmark -- --update`.',
+        );
+    }
     if (baseline !== undefined && baseline.vectorUnit !== results.vectorUnit) {
         for (const [name, c] of Object.entries(results.cases)) {
             const share = `${(c.seconds * 100).toFixed(2)}% of real time`;
