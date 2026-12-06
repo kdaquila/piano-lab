@@ -1,7 +1,7 @@
 // The settings panel, which slides in from the side: the audio output, the MIDI inputs, the
-// touch, the tuning, the voicing along the keyboard, the strings' design, and network mode with pairing. Set once and left
-// alone, so they stay out of the way of playing. Changing a device reopens it, with a short
-// dropout.
+// touch, the tuning, the voicing along the keyboard, the piano's design (its strings and its
+// soundboard), and network mode with pairing. Set once and left alone, so they stay out of the
+// way of playing. Changing a device reopens it, with a short dropout.
 
 import {
     Box,
@@ -24,7 +24,8 @@ import { CurveSetting } from './CurveSetting.tsx';
 import { NetworkSettings } from './pairing/NetworkSettings.tsx';
 import { usePiano, useSender } from './piano.tsx';
 import { SettingSlider } from './SettingSlider.tsx';
-import { StringDesign } from './StringScale.tsx';
+import { SoundboardDesign } from './Soundboard.tsx';
+import { PianoChoice, StringDesign } from './StringScale.tsx';
 import { TouchSettings } from './Touch.tsx';
 
 /** Sample rates offered, in Hz. */
@@ -67,7 +68,10 @@ export function SettingsPanel({ open, onClose }: Props): ReactNode {
                     <Divider />
                     <Voicing />
                     <Divider />
+                    <PianoChoice />
                     <StringDesign />
+                    <Divider />
+                    <SoundboardDesign />
                     <Divider />
                     <NetworkSettings />
                 </Stack>

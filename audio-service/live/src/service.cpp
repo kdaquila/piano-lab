@@ -4,6 +4,7 @@
 #include <pianolab/live/audio_core.hpp>
 #include <pianolab/live/service.hpp>
 #include <pianolab/logging/log.hpp>
+#include <pianolab/models/soundboard.hpp>
 #include <pianolab/music_io/files.hpp>
 #include <pianolab/pipe/messages.hpp>
 #include <pianolab/settings/settings.hpp>
@@ -31,6 +32,33 @@ namespace {
 
 /// Why a command couldn't be carried out, for the error reply.
 using Failure = std::string;
+
+/// The `soundboard` event's line for the piano `settings` describe.
+std::string soundboardLine(const settings::Settings& settings) {
+    const auto layout = models::layOutSoundboard(settings.piano.soundboard, settings.piano.string);
+    const auto point = [](models::BoardPoint p) { return pipe::BoardPoint{.x = p.x, .y = p.y}; };
+    pipe::Soundboard event{.outline = {},
+                           .outlineCrosses = layout.outlineCrosses,
+                           .ribs = {},
+                           .ribWidth = layout.ribWidth,
+                           .keys = {}};
+    event.outline.reserve(layout.outline.size());
+    for (const auto p : layout.outline) {
+        event.outline.push_back(point(p));
+    }
+    event.ribs.reserve(layout.ribs.size());
+    for (const auto& rib : layout.ribs) {
+        event.ribs.push_back({.from = point(rib.from), .to = point(rib.to)});
+    }
+    event.keys.reserve(layout.keys.size());
+    for (const auto& key : layout.keys) {
+        event.keys.push_back({.start = point(key.start),
+                              .bridge = point(key.bridge),
+                              .bassBridge = key.bassBridge,
+                              .onBoard = key.onBoard});
+    }
+    return pipe::eventLine(event);
+}
 
 /// A command's outcome: the reply's result, or why it failed.
 using Outcome = std::expected<pipe::Result, Failure>;
@@ -101,11 +129,18 @@ Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const loggi
     hooks.restartDevices(state.settings);
     settings::Values after = settings::valuesOf(state.settings);
     lines.push_back(pipe::eventLine(pipe::SettingsChanged{.values = after}));
+    lines.push_back(soundboardLine(state.settings));
     return after;
 }
 
+/// True when setting `name` is one the soundboard's layout comes from: the board's own, and the
+/// strings' lengths.
+bool laysOutSoundboard(std::string_view name) {
+    return name.starts_with("soundboard.") || name == "string.length";
+}
+
 /// Applies `changes` (see `handleLine`), adding a `settings` event to `lines` when anything
-/// changed.
+/// changed, and a `soundboard` event when that moved the board's layout.
 Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
                        const settings::Values& changes, std::vector<std::string>& lines) {
     auto changed = settings::withChanges(state.settings, changes);
@@ -119,9 +154,11 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
     }
     bool devices = false;
     bool piano = false;
+    bool soundboard = false;
     for (const auto& info : settings::describeSettings()) {
         if (before.at(info.name) != after.at(info.name)) {
             (info.restartsDevices ? devices : piano) = true;
+            soundboard = soundboard || laysOutSoundboard(info.name);
         }
     }
     state.settings = std::move(*changed);
@@ -131,6 +168,9 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
         hooks.changePiano(state.settings.piano);
     }
     lines.push_back(pipe::eventLine(pipe::SettingsChanged{.values = after}));
+    if (soundboard) {
+        lines.push_back(soundboardLine(state.settings));
+    }
     return after;
 }
 

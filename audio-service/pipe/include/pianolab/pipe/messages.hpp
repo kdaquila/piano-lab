@@ -312,12 +312,44 @@ struct Problems {
     std::vector<Problem> problems;
 };
 
+/// A point on the soundboard's plane, in metres: x across the keyboard from the spine (the bass
+/// side), y along the strings, away from where they start; the board's front edge is y = 0.
+struct BoardPoint {
+    double x = 0.0;
+    double y = 0.0;
+};
+
+/// One of the soundboard's ribs, along its centre line.
+struct BoardRib {
+    BoardPoint from;
+    BoardPoint to;
+};
+
+/// Where one key's strings lie on the soundboard.
+struct BoardKey {
+    BoardPoint start;        ///< their front end, where they start to speak
+    BoardPoint bridge;       ///< where they meet their bridge
+    bool bassBridge = false; ///< on the bass bridge, not the treble one
+    bool onBoard = false;    ///< the bridge point is inside the board's outline
+};
+
+/// Event: the soundboard laid out, from its settings and the strings' lengths. Sent with the first
+/// `settings` event and after every change to the settings.
+struct Soundboard {
+    std::vector<BoardPoint> outline; ///< a closed polygon: the last point joins the first
+    bool outlineCrosses = false;     ///< the outline crosses itself, which no board can
+    std::vector<BoardRib> ribs;
+    double ribWidth = 0.0;      ///< metres
+    std::vector<BoardKey> keys; ///< every key, A0 first
+};
+
 /// Something the audio service tells the web server without being asked.
 using Event = std::variant<Ready, LogLine, ActiveKeys, NotesPlayed, PedalState, Level, Load,
-                           SettingsChanged, Devices, Problems>;
+                           SettingsChanged, Devices, Problems, Soundboard>;
 
 /// The line for `event`: a JSON-RPC notification whose method is the event's name ("ready",
-/// "log", "keys", "played", "level", "load", "settings", "devices" or "problems").
+/// "log", "keys", "played", "level", "load", "settings", "devices", "problems" or
+/// "soundboard").
 [[nodiscard]] std::string eventLine(const Event& event);
 
 } // namespace pianolab::pipe

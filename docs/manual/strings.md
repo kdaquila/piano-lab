@@ -3,7 +3,7 @@
 Each key's string is described the way a piano maker designs it: how long it is, how thick its steel wire is, and, in the bass, the copper wound round it. piano-lab works out the rest as a piano tuner would find it.
 
 ## Choosing a piano's strings
-**Strings**, on the main screen and in **Settings**, picks a whole piano's strings at once:
+**Piano**, on the main screen and in **Settings**, picks a whole piano at once: its strings, and the [soundboard](soundboard.md) they lie on:
 
 - **Concert grand (Steinway D)**, piano-lab's own. From Chabassier and Duruflé's measurements of a Steinway D (INRIA report RT-0425, 2012). Their scale runs from C1 to B7; the bottom three keys and C8 continue its trend.
 - **Smaller grand (Steinway B)**, from Steinway's own scale for its 211 cm model B, as Bogucki, Włodarczyk and Nurowski give it (Archives of Acoustics, 2025).
@@ -11,7 +11,7 @@ Each key's string is described the way a piano maker designs it: how long it is,
 
 Each also strings its keys as that piano does: the Steinway D has 8 single-string keys and 5 two-string keys (as piano technicians relay Steinway's count), the Steinway B 8 and 12, and the Nyström 14 and 18 (both from the same paper's figure); every key above those has three strings. The unison detune is the tuner's choice, so choosing a piano leaves it alone.
 
-Switching is heard from the next note: the bass changes most, as that's where the pianos differ most. Once you change any of the string settings yourself, the choice shows **Your own design**.
+Switching is heard from the next note: the bass changes most, as that's where the pianos differ most. Once you change any of the string or soundboard settings yourself, the choice shows **Your own design**.
 
 ## What each string is made of
 Under **Settings → Strings**, each of these is a [curve](voicing-curves.md) along the keyboard:

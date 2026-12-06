@@ -18,9 +18,13 @@
 | Step | What | Status |
 |---|---|---|
 | [6.1](#61-faster-strings) | Faster strings: the string modes vectorised, so the board fits in the time budget | Done |
-| [6.2](#62-the-soundboard) | The soundboard: described as its maker builds it, drawn live, its modes solved, and its bridges in place of the stand-in | Not started |
-| [6.3](#63-hearing-the-board) | Hearing the board: its sound in stereo from the player's seat, above 1 kHz as well as below, with the strike's knock | Not started |
-| [6.4](#64-sympathetic-strings) | Sympathetic strings: every string whose damper is off rings along, both ways, through the board | Not started |
+| [6.2](#62-the-soundboard-described-and-drawn) | The soundboard described and drawn: each piano's board as its maker builds it, how the strings lie across it, each key's bridge point, and a live drawing | Done |
+| [6.3](#63-the-boards-modes) | The board's modes: meshed and solved by our own finite-element solver, off the audio thread | Not started |
+| [6.4](#64-the-strings-on-the-board) | The strings on the board: its bridges in place of the stand-in, through its modes and its statistical part above | Not started |
+| [6.5](#65-hearing-the-board) | Hearing the board: its sound in stereo from the player's seat, above 1 kHz as well as below, with the strike's knock | Not started |
+| [6.6](#66-sympathetic-strings) | Sympathetic strings: every string whose damper is off rings along, both ways, through the board | Not started |
+
+*Step 6.2 was split in three while building it: describing and drawing the board, solving its modes, and putting the strings on it are each a PR's work, and each can be checked on its own.*
 
 **Decided before building it** (for the whole milestone):
 - **A hybrid board, split where the physics splits** (the owner's choice). Below about 1 kHz a piano soundboard behaves as a plate with distinct modes; above it, waves are trapped between the ribs and the board is best described by how many modes it has per hertz, not one by one (Ege and Boutillon, "Synthetic description of the piano soundboard mechanical mobility", ISMA 2010, arXiv:1210.5688; Boutillon and Ege, J. Sound Vib. 2013, arXiv:1305.3057). So below that, the board is its modes, coupled both ways to the strings every sample: the bridge's give at each key and frequency, and sympathy, come from them. Above it, the board's give and its sound come from the same description, treated statistically, as a filter. Every mode of the board coupled both ways across the whole range would be the purest, but would likely cost more than the strings; a one-way board, which never pushes back, would lose the bridge's give at each key that milestone 5's decay rests on. Full finite-element pianos run far from real time (Chabassier, Chaigne and Joly, ESAIM: M2AN 48(5), 2014).
@@ -41,33 +45,69 @@
 - **Plain standard C++, built twice** (the owner's choice): the strings' innermost loops live in one source file (`sound-engine/models/src/mode_kernel_body.inl`), written so the compiler vectorises it, and compiled once plain and once allowed AVX2. Standard C++ can't ask the CPU what it has, so the program running the engine does and says: `RenderConfig::vectorUnit`, which isn't a setting. The audio service asks through JUCE (`juce::SystemStats::hasAVX2`), for playing and for renders; the engine's tests and benchmark ask through a small header of their own (`sound-engine/test-support/pianolab/testing/cpu.hpp`). Considered: AVX2 intrinsics, which pick the instructions exactly but break the engine's standard-C++ rule and need the maths written twice, once for the fallback; a SIMD library (xsimd, Google Highway), which would be the engine's first real dependency for one loop; and C++26's `std::simd`, which MSVC doesn't have. What's checked is the speed, not how it's reached (the owner's principle): if a compiler stops vectorising the loop, the benchmark says so.
 - **The two builds sound the same, sample for sample**, not just within rounding: they do the same sums in the same order, and the AVX2 build isn't allowed to fuse a multiply and an add (no `/fp:contract`), which would round differently. A test renders a passage both ways and compares every sample.
 - **The modes are turned 32 at a time**, each value in its own array, so the CPU works on four vectors of 8 at once and never waits on one step of a mode before the next; a key's modes are padded to whole groups of 8. The stretch's drive on the longitudinal modes (5.3) is worked out in the same file, several samples at once.
-- **Measured** (one second of all 88 keys held after full-velocity strikes, on the owner's computer): 49.7% of real time in 5.3, 39.2% plain and **33.3% with AVX2**; one string alone 0.51%, now 0.27%; the worst block, every hammer on its string at once, 74.0%, now 62.2%. Timing each part showed where the rest goes: turning the modes about a third; gathering each partial's motion for the stretch's drive nearly as much, because the modes come out sample by sample and the drive needs them partial by partial, a transpose compilers don't vectorise (four plain-C++ layouts were tried, none faster); the longitudinal modes and the per-chunk upkeep most of the rest. An explicitly vectorised transpose (intrinsics, the one exception that would need) could take that part down further, if the board needs the time (the owner's call, with the board's cost measured in 6.2).
+- **Measured** (one second of all 88 keys held after full-velocity strikes, on the owner's computer): 49.7% of real time in 5.3, 39.2% plain and **33.3% with AVX2**; one string alone 0.51%, now 0.27%; the worst block, every hammer on its string at once, 74.0%, now 62.2%. Timing each part showed where the rest goes: turning the modes about a third; gathering each partial's motion for the stretch's drive nearly as much, because the modes come out sample by sample and the drive needs them partial by partial, a transpose compilers don't vectorise (four plain-C++ layouts were tried, none faster); the longitudinal modes and the per-chunk upkeep most of the rest. An explicitly vectorised transpose (intrinsics, the one exception that would need) could take that part down further, if the board needs the time (the owner's call, with the board's cost measured in 6.4).
 
 **Acceptance checks:**
 - The benchmark's 88 strings and 88 strikes take markedly less time than in 5.3 (the gain recorded in the plan), and the baseline is updated. *Done: 49.7% to 33.3%, and 74.0% to 62.2%; the baseline now names the vector unit it was measured with, and a computer without AVX2 isn't compared with it.*
 - The plain path and the vectorised path render the same notes to within a sum's rounding, both tested. *Done, and exactly: the same samples.*
 - The engine-correctness and sound-quality tests still pass.
 
-## 6.2 The soundboard
+## 6.2 The soundboard described and drawn
 
-**What:** each piano has its own soundboard, and its strings end on its bridges.
+**What:** each piano has its own soundboard, described as its maker builds it, and you can see it and where every key's strings meet it. Nothing heard changes yet.
 
 **Includes:**
-- **Described as its maker builds it:** the board's outline (a few lengths and the curve of a grand's bent side, or an upright's rectangle; not a free-drawn shape), its thickness and how it thins toward the edges, its ribs (how many, their spacing, width and height), the spruce's stiffness along and across the grain and its density, and how the strings lie across it (the strike line, the strings' angles, how many keys cross over to the bass bridge). Each preset sets its whole board along with its strings, from published measurements where they exist (read while building; as a start, boards are 6 to 10 mm thick with ribs 10 to 18 cm apart and about 25 mm wide, Ege, Boutillon and Rébillat, J. Sound Vib. 2013, arXiv:1212.2323, and a Steinway D has 17 ribs, Boutillon and Ege, arXiv:1210.3948). Where a preset's own value isn't published, it takes a typical one, and the plan says which.
-- **A Soundboard panel with a live drawing** (the owner's choice): the board's settings as number fields beside a drawing of the board from above (its outline, ribs, both bridges and each key's bridge point) that redraws as a value changes. Showing the board's mode shapes waits for the interactive explanations after the MVP.
-- **Its modes, solved:** the board is meshed and its modes below about 1 kHz are found with their shapes, whenever a board setting or a string's length changes, off the audio thread, the old board playing until the new one is ready.
-- **The bridges in place of the stand-in:** each key's strings push on the board at their bridge point and feel its motion there, through its modes below about 1 kHz and its statistical give above. 5.1's stand-in bridge goes. Since each key now feels a different bridge, the decays measured in milestone 5 change; they're checked again against the same measurements.
+- **Described as its maker builds it:** the board's outline (a few lengths and the curve of a grand's bent side, or an upright's rectangle; not a free-drawn shape), its ribs (how many, their spacing, angle and width), and how the strings lie across it (where they start, at what angles they fan out, how many keys cross over to the bass bridge). Each preset sets its whole board along with its strings, from published measurements where they exist. Where a preset's own value isn't published, it takes a typical one, and the plan says which. The board's thickness, the ribs' height, the bridges' size and the wood's stiffness and density come with 6.3, where they first matter, so no setting sits there doing nothing.
+- **Each key's bridge point, derived:** from where its strings start, their angle and their length (`string.length`), so lengthening a string moves it.
+- **A Soundboard panel with a live drawing** (the owner's choice): the board's settings beside a drawing of the board from above (its outline, ribs, every key's strings, both bridges and each key's bridge point) that redraws as a value changes, the strings' lengths included. Showing the board's mode shapes waits for the interactive explanations after the MVP.
+
+**Decided while building it:**
+- **One Piano picker** (the owner's choice): the Strings picker became Piano, and each preset sets the strings and the board together, since every key's bridge point depends on both; editing either makes it your own design.
+- **How the board is described** (the `[soundboard]` settings, in millimetres and degrees, in the board's own plane: x across from the spine, y along the strings from the board's front edge):
+  - **The outline:** the front edge (`width`), the spine (`length`), the cheek (`cheekLength`), the tail (`tailWidth`), and the bent side between the cheek and the tail, a cubic Bézier curve that leaves the cheek heading for a point (`bendX`, `bendY`) and meets the tail along it, from `tailCurve` beyond its end. Fitted to the concert grand's outline, it follows it to 5 mm (rms). An upright is the same description with the cheek the whole length and the tail the whole width: a rectangle.
+  - **The ribs:** `ribs` parallel lines `ribSpacing` apart at `ribAngle`, `ribWidth` wide, centred on the board's centre of area, each running from edge to edge.
+  - **How the strings lie:** each key's strings start on one straight line (their agraffes or capo bar), given where it crosses the spine (`stringStart`) and its slope (`stringStartAngle`). The bass section (the lowest `bassBridgeKeys` keys, on the bass bridge) and the treble section each give their first and last key's start along that line and their angle; the keys between are spaced evenly and their angles change evenly. Each key's bridge point is its start plus its speaking length along its angle. Anchoring the strings at their start rather than at the strike line, as first planned, keeps the hammers' strike position (a voicing setting) from moving the bridges.
+- **The layout is the engine's, and the drawing shows it:** `layOutSoundboard` works out the outline, the ribs and every key's strings, and the audio service sends the layout to the web server as a `soundboard` event (with the first settings, and after any change to the board or the strings' lengths), which the web UI draws. So the drawing is what the physics will use, not a copy of it.
+- **Bridge points off the board are allowed, and shown:** a key whose strings end off the board is drawn in red and named under the drawing, as is an outline that crosses itself; how such a key couples to the board is for 6.4. A cheek longer than the spine, or a tail wider than the front edge, is taken as the spine's length or the front's width.
+- **Sliders, not number fields:** the board's settings use the settings panel's sliders, which send changes while dragging, so the drawing follows the hand.
+- **The presets' boards:**
+  - **Concert grand (Steinway D):** from Chabassier and Duruflé (INRIA RT-0425, 2012), the same report as its strings. The outline was read from their figure 2, 1.355 m wide and 1.941 m long. The 17 ribs are Boutillon and Ege's count for a Steinway D (arXiv:1210.3948), at the report's angle (35.5 degrees from the front edge) and 122 mm apart, so they span the same part of the board as the report's model, which draws 15 about 140 mm apart. The strings' layout was fitted to the bridge points the report lists for every key from C1 to B7: it follows them to 2.9 cm (rms; the report gives them to the centimetre), with every key's bridge point at least 2.7 cm inside the board.
+  - **Smaller grand (Steinway B):** no source at hand describes its board, so it's the concert grand's shortened as the B's case is (2.11 m against 2.74 m), to 1.495 m, with 14 ribs at the same spacing (as many as span it alike) and the same strings' layout. Its own strings land on it, every key at least 2.7 cm inside.
+  - **Upright (Nyström):** no source at hand describes its board, so it's the upright Ege, Boutillon and Rébillat measured (J. Sound Vib. 2013, arXiv:1212.2323): a rectangle 1.39 m by 0.91 m with 11 ribs about 130 mm apart, its grain 33 degrees from the long side, so its ribs, across the grain, at 57 degrees. Their cut-off corners are left out. No source gives an upright's strings' layout, so it's a typical one (the bass strings at 30 degrees crossing the treble's at -10 degrees, starting above the board), with the Nyström's strings, every key at least 3 cm inside the board. Its treble bridge then runs 32 degrees from the long side, along the grain, as a real upright's does.
+
+**Acceptance checks:**
+- Each preset's every key's bridge point lands on its own board. *Done, tested.*
+- The concert grand's bridge points fall where Chabassier and Duruflé's measured strings meet theirs. *Done: within 6 cm for each of their six measured strings, tested.*
+- Each key's bridge point follows its string: lengthening a string moves it by as much, along the string. *Done, tested; the sound follows in 6.4.*
+- Manual: you change the board in the panel and watch the drawing follow.
+
+## 6.3 The board's modes
+
+**What:** the board is meshed and its modes found, with their shapes, from its description.
+
+**Includes:**
+- **The rest of its description:** its thickness and how it thins toward the edges, the ribs' height, the bridges' size, and the spruce's stiffness along and across the grain and its density (as a start, boards are 6 to 10 mm thick with ribs about 25 mm wide, Ege, Boutillon and Rébillat, J. Sound Vib. 2013, arXiv:1212.2323; Chabassier and Duruflé give a Steinway D's spruce, thicknesses and bridges).
+- **Its modes, solved:** the board is meshed and its modes below about 1 kHz are found with their shapes, whenever a board setting or a string's length changes, off the audio thread, the old board playing until the new one is ready. The solver is our own (the owner's choice, made again at the start of 6.2): a banded factorization and shift-invert Lanczos, a few hundred lines of textbook numerics. Eigen with Spectra was considered: mature and much less of our own code, but the engine's first real dependency, under the Mozilla Public License, where the engine is meant to stay standard C++ and plainly MIT.
 
 **Acceptance checks:**
 - The solver finds a plain plate's modes as plate theory gives them, and a ribbed board's lowest modes and modal density within what's measured on real soundboards (sources checked while building).
-- The board's give at the bridge, from its modes and from its statistical part, is within measured bridge mobilities along the keyboard (e.g. Giordano, JASA 1998; Ege and Boutillon).
-- Each key's bridge point follows its string: lengthening a string moves it, in the drawing and in the sound.
-- Each key's decay still falls within the measured ranges milestone 5 checked against.
 - Solving the concert grand's board takes seconds, and changing a board setting while playing never interrupts the sound.
-- Every string of every key ringing stays under half the time budget.
-- Manual: you change the board in the panel, watch the drawing follow, and hear the piano change.
 
-## 6.3 Hearing the board
+## 6.4 The strings on the board
+
+**What:** each key's strings end on the board's bridges, in place of 5.1's stand-in.
+
+**Includes:**
+- **The bridges in place of the stand-in:** each key's strings push on the board at their bridge point and feel its motion there, through its modes below about 1 kHz and its statistical give above. 5.1's stand-in bridge goes. Since each key now feels a different bridge, the decays measured in milestone 5 change; they're checked again against the same measurements.
+
+**Acceptance checks:**
+- The board's give at the bridge, from its modes and from its statistical part, is within measured bridge mobilities along the keyboard (e.g. Giordano, JASA 1998; Ege and Boutillon).
+- Lengthening a string moves its bridge point in the sound too.
+- Each key's decay still falls within the measured ranges milestone 5 checked against.
+- Every string of every key ringing stays under half the time budget.
+- Manual: you change the board in the panel and hear the piano change.
+
+## 6.5 Hearing the board
 
 **What:** what you hear is the board, in stereo, with the strike's knock.
 
@@ -84,7 +124,7 @@
 - Every string of every key ringing stays under half the time budget.
 - Manual: you play it, and the piano sounds wide, with a body and a knock.
 
-## 6.4 Sympathetic strings
+## 6.6 Sympathetic strings
 
 **What:** every string whose damper is off rings along with what's played (the owner's choice).
 

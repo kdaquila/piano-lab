@@ -7,6 +7,7 @@
 #include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/engine_core/keys.hpp>
+#include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/string_key.hpp>
 #include <pianolab/models/string_scales.hpp>
 #include <pianolab/settings/settings.hpp>
@@ -295,14 +296,16 @@ std::vector<SectionInfo> describeSections() {
 }
 
 std::vector<PresetInfo> describePresets() {
-    // The settings a string scale sets: every one of the strings' design, so a preset never
-    // leaves part of another piano's strings behind.
+    // The settings a piano's design sets: every one of its strings' design and all its board's,
+    // so a preset never leaves part of another piano behind.
     constexpr std::array designSettings{"string.length",        "string.coreDiameter",
                                         "string.woundStrings",  "string.windingDiameter",
                                         "string.youngsModulus", "string.strings"};
     std::vector<PresetInfo> presets;
-    for (const auto& scale : models::stringScales) {
+    for (const auto& design : models::pianoDesigns) {
+        const models::StringScale& scale = *design.strings;
         Settings settings;
+        settings.piano.soundboard = design.board;
         models::StringConfig& string = settings.piano.string;
         string.length = models::lengthCurve(scale);
         string.coreDiameter = models::coreCurve(scale);
@@ -314,6 +317,11 @@ std::vector<PresetInfo> describePresets() {
         Values values;
         for (const std::string_view name : designSettings) {
             values.emplace(name, all.at(std::string(name)));
+        }
+        for (const auto& [name, value] : all) {
+            if (name.starts_with("soundboard.")) {
+                values.emplace(name, value);
+            }
         }
         presets.push_back({.name = std::string(scale.name),
                            .title = std::string(scale.title),

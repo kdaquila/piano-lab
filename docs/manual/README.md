@@ -7,3 +7,4 @@ For people playing piano-lab. Building it and running it are in the [README](../
 - [The touch: matching piano-lab to your keyboard](touch.md): how hard to play for soft and loud, and seeing which velocities your keyboard sends
 - [The hammers: how a key strikes its string](hammers.md): why loud notes are brighter, and the hammers' mass, felt and strike position
 - [The strings: choosing a piano's, or designing your own](strings.md): the string scales of real pianos, and how each string's length, wire and winding set its tension and its stiffness
+- [The soundboard: how a piano's board is built, and where its strings meet it](soundboard.md): its outline, its ribs, and how the strings lie across it to its bridges

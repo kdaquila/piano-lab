@@ -1,8 +1,16 @@
 // The live side of the web API: every WebSocket client, and what's sent to them. Keeps the latest
-// state (settings, keys held, what the audio service is doing, its lasting problems) and the
-// recent log lines, so a client that connects gets them at once, then every change as it happens.
+// state (settings, keys held, what the audio service is doing, its lasting problems, the soundboard
+// laid out) and the recent log lines, so a client that connects gets them at once, then every
+// change as it happens.
 
-import type { Event, LogLevel, Problem, ServiceState, SettingValues } from '@piano-lab/web-api';
+import type {
+    Event,
+    LogLevel,
+    Problem,
+    ServiceState,
+    SettingValues,
+    Soundboard,
+} from '@piano-lab/web-api';
 import type { RunState } from './audio-service.ts';
 import type { ServiceEvent } from './pipe.ts';
 
@@ -38,6 +46,7 @@ export class LiveHub {
     #pedal = false;
     #state: ServiceState = 'starting';
     #problems: Problem[] = [];
+    #soundboard: Soundboard | undefined;
     #logLines: LogLine[] = [];
 
     /** How many clients are connected. */
@@ -55,6 +64,9 @@ export class LiveHub {
         send(client, { type: 'keys', keys: this.#keys });
         send(client, { type: 'pedal', down: this.#pedal });
         send(client, { type: 'problems', problems: this.#problems });
+        if (this.#soundboard !== undefined) {
+            send(client, { type: 'soundboard', soundboard: this.#soundboard });
+        }
         for (const line of this.#logLines) {
             send(client, line);
         }
@@ -168,6 +180,10 @@ export class LiveHub {
                 return;
             case 'problems':
                 this.#setProblems(event.params.problems);
+                return;
+            case 'soundboard':
+                this.#soundboard = event.params;
+                this.broadcast({ type: 'soundboard', soundboard: event.params });
                 return;
             case 'ready':
                 return;

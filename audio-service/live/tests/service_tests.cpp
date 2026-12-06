@@ -118,7 +118,7 @@ struct Service {
         if (started) {
             REQUIRE(
                 send(R"({"jsonrpc":"2.0","id":0,"method":"settings.init","params":{}})").size() ==
-                2);
+                3);
             calls = {};
         }
     }
@@ -162,11 +162,12 @@ TEST_CASE("settings.init starts with the settings given, and opens the devices")
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
                                     R"({"string.gain":0.5,"midi.inputs":["Pads"]}})");
-    REQUIRE(lines.size() == 2);
+    REQUIRE(lines.size() == 3);
     CHECK(lines[0].starts_with(R"({"jsonrpc":"2.0","id":1,"result":{)"));
     CHECK(lines[0].contains(R"("string.gain":0.5)"));
     CHECK(lines[0].contains(R"("tuning.a4Hz":440)")); // the rest are the built-in values
     CHECK(lines[1].starts_with(R"({"jsonrpc":"2.0","method":"settings","params":{"values":{)"));
+    CHECK(lines[2].starts_with(R"({"jsonrpc":"2.0","method":"soundboard","params":{"outline":[)"));
     REQUIRE(service.calls.restarts.size() == 1);
     CHECK(service.calls.restarts[0].piano.string.gain == 0.5);
     CHECK(service.calls.restarts[0].midi.inputs == std::vector<std::string>{"Pads"});
@@ -195,7 +196,7 @@ TEST_CASE("settings.init keeps the built-in value for one it can't use, and star
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
                                     R"({"string.gain":2,"tuning.a4Hz":442,"string.gian":1}})");
-    REQUIRE(lines.size() == 2);
+    REQUIRE(lines.size() == 3);
     CHECK(lines[0].contains(R"("string.gain":0.25)")); // the built-in value
     CHECK(lines[0].contains(R"("tuning.a4Hz":442)"));
     CHECK(service.state.started);
@@ -224,6 +225,19 @@ TEST_CASE("a piano setting changes the playing piano") {
     REQUIRE(service.calls.pianos.size() == 1);
     CHECK(service.calls.pianos[0].string.gain == 0.5);
     CHECK(service.calls.restarts.empty());
+}
+
+TEST_CASE("a change to the board or the strings' lengths lays the soundboard out again") {
+    Service service;
+    for (const auto* change : {R"({"soundboard.ribs":12})", R"({"string.length":[[21,1500]]})"}) {
+        INFO(change);
+        const auto lines = service.send(
+            std::string(R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":)") + change +
+            "}");
+        REQUIRE(lines.size() == 3);
+        CHECK(lines[2].starts_with(R"({"jsonrpc":"2.0","method":"soundboard","params":{)"));
+        CHECK(lines[2].contains(R"("keys":[{"start":{"x":)"));
+    }
 }
 
 TEST_CASE("a device setting reopens the devices") {
