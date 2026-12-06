@@ -473,7 +473,8 @@ TEST_CASE("a string has its partials up to the detail, all below the Nyquist fre
     CHECK(stringKey(keyboard, ec::lowestNote).coeffs.modeCount == models::maxModes);
     // C8 is stiff enough that its 5th partial (26.6 kHz) is above the Nyquist frequency.
     CHECK(stringKey(keyboard, ec::highestNote).coeffs.modeCount == 4);
-    CHECK(stringKey(keyboard, ec::highestNote).coeffs.renderedModes == 4);
+    // Its one string's 4 modes are rendered as a whole group, padded with silent ones.
+    CHECK(stringKey(keyboard, ec::highestNote).coeffs.renderedModes == models::modeLanes);
 }
 
 TEST_CASE(

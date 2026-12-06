@@ -1,0 +1,7 @@
+// The mode kernel (mode_kernel.hpp), built plain: for any CPU.
+// NOLINTBEGIN(cppcoreguidelines-macro-usage)
+#define PIANOLAB_KERNEL_SPACE plain
+#define PIANOLAB_KERNEL_TURN turnPlain
+#define PIANOLAB_KERNEL_DRIVE drivePlain
+// NOLINTEND(cppcoreguidelines-macro-usage)
+#include "mode_kernel_body.inl"

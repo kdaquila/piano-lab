@@ -17,7 +17,7 @@
 
 | Step | What | Status |
 |---|---|---|
-| [6.1](#61-faster-strings) | Faster strings: the string modes vectorised, so the board fits in the time budget | Not started |
+| [6.1](#61-faster-strings) | Faster strings: the string modes vectorised, so the board fits in the time budget | Done |
 | [6.2](#62-the-soundboard) | The soundboard: described as its maker builds it, drawn live, its modes solved, and its bridges in place of the stand-in | Not started |
 | [6.3](#63-hearing-the-board) | Hearing the board: its sound in stereo from the player's seat, above 1 kHz as well as below, with the strike's knock | Not started |
 | [6.4](#64-sympathetic-strings) | Sympathetic strings: every string whose damper is off rings along, both ways, through the board | Not started |
@@ -37,9 +37,15 @@
 - **The string modes, vectorised:** each mode's update is the same few multiply-adds, repeated for hundreds of modes, which is what a CPU's vector instructions are for. The engine is compiled today with none. The modes are laid out and updated so the compiler, or our own code, does several at once, with AVX2 where the CPU has it (chosen when the program starts) and the plain code where it doesn't. How the work is laid out is decided while building, by measurement.
 - **Nothing heard changes:** the same piano, to within what the order of a sum changes; the sound-quality tests pass unchanged.
 
+**Decided while building it:**
+- **Plain standard C++, built twice** (the owner's choice): the strings' innermost loops live in one source file (`sound-engine/models/src/mode_kernel_body.inl`), written so the compiler vectorises it, and compiled once plain and once allowed AVX2. Standard C++ can't ask the CPU what it has, so the program running the engine does and says: `RenderConfig::vectorUnit`, which isn't a setting. The audio service asks through JUCE (`juce::SystemStats::hasAVX2`), for playing and for renders; the engine's tests and benchmark ask through a small header of their own (`sound-engine/test-support/pianolab/testing/cpu.hpp`). Considered: AVX2 intrinsics, which pick the instructions exactly but break the engine's standard-C++ rule and need the maths written twice, once for the fallback; a SIMD library (xsimd, Google Highway), which would be the engine's first real dependency for one loop; and C++26's `std::simd`, which MSVC doesn't have. What's checked is the speed, not how it's reached (the owner's principle): if a compiler stops vectorising the loop, the benchmark says so.
+- **The two builds sound the same, sample for sample**, not just within rounding: they do the same sums in the same order, and the AVX2 build isn't allowed to fuse a multiply and an add (no `/fp:contract`), which would round differently. A test renders a passage both ways and compares every sample.
+- **The modes are turned 32 at a time**, each value in its own array, so the CPU works on four vectors of 8 at once and never waits on one step of a mode before the next; a key's modes are padded to whole groups of 8. The stretch's drive on the longitudinal modes (5.3) is worked out in the same file, several samples at once.
+- **Measured** (one second of all 88 keys held after full-velocity strikes, on the owner's computer): 49.7% of real time in 5.3, 39.2% plain and **33.3% with AVX2**; one string alone 0.51%, now 0.27%; the worst block, every hammer on its string at once, 74.0%, now 62.2%. Timing each part showed where the rest goes: turning the modes about a third; gathering each partial's motion for the stretch's drive nearly as much, because the modes come out sample by sample and the drive needs them partial by partial, a transpose compilers don't vectorise (four plain-C++ layouts were tried, none faster); the longitudinal modes and the per-chunk upkeep most of the rest. An explicitly vectorised transpose (intrinsics, the one exception that would need) could take that part down further, if the board needs the time (the owner's call, with the board's cost measured in 6.2).
+
 **Acceptance checks:**
-- The benchmark's 88 strings and 88 strikes take markedly less time than in 5.3 (the gain recorded in the plan), and the baseline is updated.
-- The plain path and the vectorised path render the same notes to within a sum's rounding, both tested.
+- The benchmark's 88 strings and 88 strikes take markedly less time than in 5.3 (the gain recorded in the plan), and the baseline is updated. *Done: 49.7% to 33.3%, and 74.0% to 62.2%; the baseline now names the vector unit it was measured with, and a computer without AVX2 isn't compared with it.*
+- The plain path and the vectorised path render the same notes to within a sum's rounding, both tested. *Done, and exactly: the same samples.*
 - The engine-correctness and sound-quality tests still pass.
 
 ## 6.2 The soundboard

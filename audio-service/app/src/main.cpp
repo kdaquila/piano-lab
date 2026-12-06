@@ -3,6 +3,7 @@
 //   piano-lab-audio render ...    render a music file to WAV, fast and offline
 //   piano-lab-audio schema        print the settings it takes, for the web server's settings layer
 
+#include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/live/pipe_io.hpp>
 #include <pianolab/live/server.hpp>
 #include <pianolab/live/service.hpp>
@@ -111,6 +112,8 @@ int runRender(std::span<const std::string_view> arguments) {
         options->settings = std::move(*given);
     }
 
+    options->vectorUnit = juce::SystemStats::hasAVX2() ? pianolab::engine_core::VectorUnit::Avx2
+                                                       : pianolab::engine_core::VectorUnit::Plain;
     const auto summary = pianolab::render::renderFile(*options);
     if (!summary) {
         std::cerr << "error: " << summary.error().message << '\n';

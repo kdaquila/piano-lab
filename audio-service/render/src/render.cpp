@@ -144,6 +144,7 @@ std::expected<Summary, Error> renderFile(const Options& options) {
     if (options.sampleRate) {
         config.render.sampleRate = *options.sampleRate;
     }
+    config.render.vectorUnit = options.vectorUnit;
     auto piano = models::validate(config);
     append(summary.warnings, std::move(piano.errors));
 

@@ -15,6 +15,7 @@
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/string_key.hpp>
+#include <pianolab/testing/cpu.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -139,6 +140,7 @@ int run() {
     models::PianoConfig config;
     config.render.sampleRate = sampleRate;
     config.render.maxBlock = blockSize;
+    config.render.vectorUnit = pianolab::testing::fastestVectorUnit();
     const auto validated = models::validate(config);
     if (!validated.errors.empty()) {
         std::println(stderr, "the benchmark's configuration is invalid: {}",
@@ -163,8 +165,10 @@ int run() {
                 [&] { return timeReference(allModes, blockSize); });
 
     std::println("{{");
-    std::println(R"(  "sampleRate": {}, "blockSize": {}, "seconds": 1, "runs": {},)", sampleRate,
-                 blockSize, runs);
+    std::println(
+        R"(  "sampleRate": {}, "blockSize": {}, "seconds": 1, "runs": {}, "vectorUnit": "{}",)",
+        sampleRate, blockSize, runs,
+        config.render.vectorUnit == ec::VectorUnit::Avx2 ? "avx2" : "plain");
     std::println(R"(  "cases": {{)");
     printCase("one string", oneString, oneModes, false);
     printCase("88 strings", allStrings, allModes, false);

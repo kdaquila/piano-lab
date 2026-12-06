@@ -5,6 +5,7 @@
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/engine_core/note_event.hpp>
+#include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/live/audio_core.hpp>
 #include <pianolab/live/devices.hpp>
 #include <pianolab/live/monitor.hpp>
@@ -20,6 +21,7 @@
 #include <pianolab/settings/settings.hpp>
 
 #include <juce_audio_devices/juce_audio_devices.h>
+#include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
 #include <algorithm>
@@ -42,6 +44,13 @@
 namespace pianolab::live {
 
 namespace {
+
+/// The vector instructions this CPU lets the engine use. Standard C++ can't ask, so the engine
+/// is told (see `engine_core::VectorUnit`).
+engine_core::VectorUnit cpuVectorUnit() {
+    return juce::SystemStats::hasAVX2() ? engine_core::VectorUnit::Avx2
+                                        : engine_core::VectorUnit::Plain;
+}
 
 /// How often the main loop sends events, saves and checks for a stop, in milliseconds: about 30
 /// times a second, enough for a smooth level meter.
@@ -89,6 +98,7 @@ public:
             config = piano;
         }
         config.render.sampleRate = device->getCurrentSampleRate();
+        config.render.vectorUnit = cpuVectorUnit();
         const auto validated = models::validate(config);
         for (const auto& problem : validated.errors) {
             logging::warning(log, "{}", problem.message);
@@ -487,6 +497,7 @@ void changePiano(Live& live, const models::PianoConfig& piano) {
     }
     models::PianoConfig config = piano;
     config.render.sampleRate = device->getCurrentSampleRate();
+    config.render.vectorUnit = cpuVectorUnit();
     const auto validated = models::validate(config);
     for (const auto& problem : validated.errors) {
         logging::warning(live.log, "{}", problem.message);

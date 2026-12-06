@@ -3,6 +3,8 @@
 
 add_library(pianolab_models
     src/hammer.cpp
+    src/mode_kernel_avx2.cpp
+    src/mode_kernel_plain.cpp
     src/piano_key.cpp
     src/string_key.cpp
     src/stretch_tuning.cpp
@@ -12,11 +14,25 @@ target_include_directories(pianolab_models PUBLIC include)
 target_link_libraries(pianolab_models PUBLIC pianolab::engine_core)
 pianolab_set_warnings(pianolab_models)
 
+# The mode kernel's AVX2 build (mode_kernel.hpp). Only this file may use AVX2: the engine runs it
+# only when told the CPU has it (RenderConfig::vectorUnit). No /fp:contract, so it does the same
+# sums as the plain build, rounded alike, and sounds the same.
+if(MSVC)
+    set_source_files_properties(src/mode_kernel_avx2.cpp PROPERTIES COMPILE_OPTIONS "/arch:AVX2")
+else()
+    set_source_files_properties(src/mode_kernel_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-ffp-contract=off")
+endif()
+
 pianolab_add_tests(pianolab_models_tests
     SOURCES tests/string_tests.cpp tests/unison_tests.cpp tests/hammer_tests.cpp
-            tests/stretch_tuning_tests.cpp tests/stretch_tests.cpp
+            tests/stretch_tuning_tests.cpp tests/stretch_tests.cpp tests/vector_unit_tests.cpp
     LINK pianolab::models
 )
+if(TARGET pianolab_models_tests)
+    # The CPU check (test-support/pianolab/testing/cpu.hpp), for the vector-unit tests.
+    target_include_directories(pianolab_models_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/sound-engine/test-support")
+endif()
 
 # Its own executable: it replaces the global allocator for the whole program.
 pianolab_add_tests(pianolab_models_no_alloc_tests

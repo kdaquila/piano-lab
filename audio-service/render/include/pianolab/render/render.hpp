@@ -1,6 +1,7 @@
 #pragma once
 
 #include <pianolab/engine_core/error.hpp>
+#include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/settings/settings.hpp>
 
 #include <expected>
@@ -55,6 +56,9 @@ struct Options {
     std::filesystem::path input;
     std::filesystem::path output;
     std::optional<double> sampleRate; ///< hertz; the built-in setting when not given
+    /// The vector instructions the engine may use: not an argument, but what the CPU has, which
+    /// the program asks (standard C++ can't). Plain or not, the WAV is the same.
+    engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
     /// The settings, read from stdin (`--settings-stdin`) once the arguments are parsed. Left
     /// empty, the built-in settings.
     GivenSettings settings;
