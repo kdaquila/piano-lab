@@ -334,7 +334,7 @@ struct BoardKey {
 };
 
 /// Event: the soundboard laid out, from its settings and the strings' lengths. Sent with the first
-/// `settings` event and after every change to the settings.
+/// `settings` event, and after a change to the board's settings or the strings' lengths.
 struct Soundboard {
     std::vector<BoardPoint> outline; ///< a closed polygon: the last point joins the first
     bool outlineCrosses = false;     ///< the outline crosses itself, which no board can

@@ -48,7 +48,7 @@ export function keysOffBoard(board: Soundboard): string[] {
     return board.keys.flatMap((key, i) => (key.onBoard ? [] : [keyName(lowestKey + i)]));
 }
 
-/** The drawing: the board from above, the keyboard at the bottom. */
+/** The drawing: the board from above, the strings starting at the bottom (on a grand, the keyboard). */
 export function SoundboardDrawing({ board }: { board: Soundboard }): ReactNode {
     const box = extent(board);
     const width = box.right - box.left;
@@ -64,7 +64,7 @@ export function SoundboardDrawing({ board }: { board: Soundboard }): ReactNode {
     return (
         <Box
             component="svg"
-            aria-label="The soundboard from above, the keyboard at the bottom"
+            aria-label="The soundboard from above, the strings starting at the bottom"
             viewBox={`${String(box.left)} ${String(-box.top)} ${String(width)} ${String(height)}`}
             sx={{ width: '100%', maxHeight: 420, display: 'block' }}
         >

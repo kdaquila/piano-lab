@@ -162,20 +162,41 @@ std::vector<Rib> ribsOf(const SoundboardConfig& board, const std::vector<BoardPo
         const double offset =
             (static_cast<double>(r) - (static_cast<double>(board.ribs - 1) / 2.0)) * spacing;
         const BoardPoint origin = centre + (offset * across);
-        // Where the rib's line meets the outline, as distances along it from `origin`.
+        // Which side of the rib's line each corner lies on (0 on it), and how far along it.
+        constexpr double onLine = 1e-12;
+        std::vector<int> side(n);
+        std::vector<double> distance(n);
+        for (std::size_t i = 0; i < n; ++i) {
+            const double d = cross(along, outline[i] - origin);
+            side[i] = d > onLine ? 1 : (d < -onLine ? -1 : 0);
+            distance[i] =
+                ((outline[i].x - origin.x) * along.x) + ((outline[i].y - origin.y) * along.y);
+        }
+        // Where the rib's line crosses the outline, as distances along it from `origin`: through
+        // an edge whose ends lie on opposite sides, or through a corner on the line whose
+        // neighbours (the nearest off it) lie on opposite sides. A corner it only touches, or an
+        // edge it runs along, isn't a crossing.
         std::vector<double> hits;
         for (std::size_t i = 0; i < n; ++i) {
-            const BoardPoint a = outline[i];
-            const BoardPoint b = outline[(i + 1) % n];
-            const BoardPoint edge = b - a;
-            const double denominator = cross(along, edge);
-            if (std::abs(denominator) < 1e-12) {
-                continue; // parallel to this edge
-            }
-            const double s = cross(a - origin, edge) / denominator;  // along the rib
-            const double t = cross(a - origin, along) / denominator; // along the edge
-            if (t >= 0.0 && t < 1.0) {
-                hits.push_back(s);
+            const std::size_t j = (i + 1) % n;
+            if (side[i] * side[j] < 0) {
+                const double di = cross(along, outline[i] - origin);
+                const double dj = cross(along, outline[j] - origin);
+                hits.push_back(distance[i] + ((distance[j] - distance[i]) * di / (di - dj)));
+            } else if (side[i] == 0) {
+                std::size_t before = (i + n - 1) % n;
+                while (side[before] == 0 && before != i) {
+                    before = (before + n - 1) % n;
+                }
+                std::size_t after = j;
+                while (side[after] == 0 && after != i) {
+                    after = (after + 1) % n;
+                }
+                // Only the first corner of a run along the line counts, so each crossing is one.
+                const bool firstOfRun = side[(i + n - 1) % n] != 0;
+                if (firstOfRun && side[before] * side[after] < 0) {
+                    hits.push_back(distance[i]);
+                }
             }
         }
         std::ranges::sort(hits);

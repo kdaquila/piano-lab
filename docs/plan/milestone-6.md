@@ -98,7 +98,7 @@
 **What:** each key's strings end on the board's bridges, in place of 5.1's stand-in.
 
 **Includes:**
-- **The bridges in place of the stand-in:** each key's strings push on the board at their bridge point and feel its motion there, through its modes below about 1 kHz and its statistical give above. 5.1's stand-in bridge goes. Since each key now feels a different bridge, the decays measured in milestone 5 change; they're checked again against the same measurements.
+- **The bridges in place of the stand-in:** each key's strings push on the board at their bridge point and feel its motion there, through its modes below about 1 kHz and its statistical give above. 5.1's stand-in bridge goes. Since each key now feels a different bridge, the decays measured in milestone 5 change; they're checked again against the same measurements. Until this step the board's own settings only redraw it (they leave the playing piano alone, so moving them costs nothing); from here they change the piano that plays.
 
 **Acceptance checks:**
 - The board's give at the bridge, from its modes and from its statistical part, is within measured bridge mobilities along the keyboard (e.g. Giordano, JASA 1998; Ege and Boutillon).

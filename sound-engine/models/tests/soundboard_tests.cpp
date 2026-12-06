@@ -127,6 +127,28 @@ TEST_CASE("a grand's ribs are as many as it has, unless one would miss the board
     CHECK(layout.outline.size() > 40); // the bent side's curve
 }
 
+TEST_CASE("a rib through the board's corners runs between them; one along its edge is none") {
+    // A square board, 1 m a side.
+    models::SoundboardConfig square = models::uprightBoard;
+    square.width = square.length = square.cheekLength = square.tailWidth = 1000.0;
+    square.bendX = square.bendY = 1000.0;
+    // A diagonal through two corners.
+    square.ribs = 1;
+    square.ribAngle = 45.0;
+    auto layout = models::layOutSoundboard(square, models::StringConfig{});
+    REQUIRE(layout.ribs.size() == 1);
+    CHECK_THAT(std::hypot(layout.ribs[0].to.x - layout.ribs[0].from.x,
+                          layout.ribs[0].to.y - layout.ribs[0].from.y),
+               WithinAbs(std::numbers::sqrt2, 1e-9));
+    // Three across, half a metre apart: the outer two lie along the front edge and the tail.
+    square.ribs = 3;
+    square.ribSpacing = 500.0;
+    square.ribAngle = 0.0;
+    layout = models::layOutSoundboard(square, models::StringConfig{});
+    REQUIRE(layout.ribs.size() == 1);
+    CHECK_THAT(layout.ribs[0].from.y, WithinAbs(0.5, 1e-9));
+}
+
 TEST_CASE("a bent side swung past the front edge is reported as crossing the outline") {
     models::SoundboardConfig board = models::concertGrandBoard;
     board.bendY = -1000.0;

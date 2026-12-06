@@ -5,7 +5,7 @@ A piano's strings end on bridges glued to its soundboard, a large, thin spruce b
 *So far the board is described and drawn; you don't hear it yet. Solving how it vibrates, and putting the strings on it in place of today's stand-in bridge, come next (milestone 6).*
 
 ## Seeing it
-**Settings → Soundboard** draws the board from above, with the keyboard at the bottom:
+**Settings → Soundboard** draws the board from above, with the strings starting at the bottom (on a grand, where the keyboard is; on an upright, the top of the board):
 
 - **The outline:** a grand's board follows its case: the straight spine on the bass side, the front edge along the keyboard, the short cheek on the treble side, and the curved bent side round to the tail. An upright's board is a rectangle.
 - **The ribs:** the bars glued across the board's grain, which stiffen it.

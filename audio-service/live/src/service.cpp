@@ -157,8 +157,12 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
     bool soundboard = false;
     for (const auto& info : settings::describeSettings()) {
         if (before.at(info.name) != after.at(info.name)) {
-            (info.restartsDevices ? devices : piano) = true;
             soundboard = soundboard || laysOutSoundboard(info.name);
+            // The board isn't heard yet (step 6.4), so its own settings leave the piano playing
+            // as it is.
+            if (!info.name.starts_with("soundboard.")) {
+                (info.restartsDevices ? devices : piano) = true;
+            }
         }
     }
     state.settings = std::move(*changed);

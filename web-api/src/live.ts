@@ -152,8 +152,8 @@ export const ServiceEvent = Type.Object({
 });
 
 /**
- * The soundboard laid out from the settings (its own, and the strings' lengths): after any change
- * to the settings, or when a client connects.
+ * The soundboard laid out from the settings (its own, and the strings' lengths): after a change to
+ * any of those, or when a client connects.
  */
 export const SoundboardEvent = Type.Object({
     type: Type.Literal('soundboard'),

@@ -228,16 +228,33 @@ TEST_CASE("a piano setting changes the playing piano") {
 }
 
 TEST_CASE("a change to the board or the strings' lengths lays the soundboard out again") {
-    Service service;
     for (const auto* change : {R"({"soundboard.ribs":12})", R"({"string.length":[[21,1500]]})"}) {
         INFO(change);
+        Service service;
         const auto lines = service.send(
             std::string(R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":)") + change +
             "}");
         REQUIRE(lines.size() == 3);
         CHECK(lines[2].starts_with(R"({"jsonrpc":"2.0","method":"soundboard","params":{)"));
         CHECK(lines[2].contains(R"("keys":[{"start":{"x":)"));
+        CHECK(service.calls.restarts.empty());
     }
+}
+
+TEST_CASE("the board's own settings leave the playing piano alone, as it isn't heard yet") {
+    Service service;
+    const auto lines = service.send(
+        R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"soundboard.width":1300}})");
+    REQUIRE(lines.size() == 3);
+    CHECK(service.calls.pianos.empty());
+    CHECK(service.calls.restarts.empty());
+}
+
+TEST_CASE("a change that doesn't move the board sends no soundboard") {
+    Service service;
+    const auto lines = service.send(
+        R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"string.gain":0.5}})");
+    CHECK(lines.size() == 2); // the reply and the settings
 }
 
 TEST_CASE("a device setting reopens the devices") {

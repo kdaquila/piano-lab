@@ -128,7 +128,7 @@ export const events = {
     devices: Devices,
     /** The lasting problems changed. Holds every one true now; until the first, there are none. */
     problems: Type.Object({ problems: Type.Array(Problem) }),
-    /** The soundboard laid out, with the first settings and after every change to them. */
+    /** The soundboard laid out: with the first settings, and after a change to the board's or the strings' lengths. */
     soundboard: Soundboard,
 } as const;
 
