@@ -104,7 +104,9 @@ PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config) {
     const double sampleRate = render->sampleRate;
     return engine_core::makeKeyboard<PianoKey>(render, [&](int note) -> PianoKey {
         const double pitch = pitches.at(static_cast<std::size_t>(note - engine_core::lowestNote));
-        return makeStringKey(note, pitch, string, hammer, touch, sampleRate);
+        StringKey key = makeStringKey(note, pitch, string, hammer, touch, sampleRate);
+        key.coeffs.vectorUnit = render->vectorUnit;
+        return key;
     });
 }
 

@@ -8,7 +8,7 @@ A physically modelled piano. The code is written by AI agents; the owner makes t
 
 ## Terms
 Each part is named for what it does.
-- **sound engine** (`sound-engine/`): the piano's physics and real-time plumbing. Standard C++ only, never JUCE. The build enforces this.
+- **sound engine** (`sound-engine/`): the piano's physics and real-time plumbing. Standard C++ only, never JUCE. The build enforces this. (Its tests and benchmark may ask the CPU through `test-support/pianolab/testing/cpu.hpp`.)
 - **audio service** (`audio-service/`): the C++ program that runs the sound engine: JUCE audio and MIDI, recording, rendering files. It declares its settings (`piano-lab-audio schema`) and is given their values; it never reads `settings.toml`. It never touches the network; it talks only to the web server, over the service pipe.
 - **web server** (`web-server/`, from step 0.6): the TypeScript program on Node that serves the web UI and the web API, pairs devices, keeps the settings (`web-server/src/settings/`, the only reader and writer of `settings.toml`), and starts the audio service. All network input and `settings.toml` are parsed here.
 - **web API** (`web-api/`, from step 0.6): the public API's TypeBox schemas, shared by the web server and the web UI; documented in `docs/web-api.md`.

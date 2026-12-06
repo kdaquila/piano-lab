@@ -9,6 +9,10 @@
 // baseline: the string model got slower. When a change makes it slower on purpose (more work per
 // partial, say), `npm run benchmark -- --update` stores the new costs as the baseline, in the same
 // PR, so the review sees the cost change.
+//
+// The strings run faster where the CPU has AVX2 (step 6.1), and the reference doesn't, so the costs
+// depend on the vector unit the benchmark ran with. The baseline names the one it was stored with,
+// and a run with another isn't compared with it: it's reported, and passes.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -36,11 +40,15 @@ interface Case {
 interface Results {
     sampleRate: number;
     blockSize: number;
+    /** The vector instructions the engine ran with: the widest this CPU has. */
+    vectorUnit: string;
     cases: Record<string, Case>;
 }
 
 /** The stored baseline file. */
 interface Baseline {
+    /** The vector unit the costs were measured with. */
+    vectorUnit: string;
     /** Each case's relative cost. */
     relative: Record<string, number>;
 }
@@ -70,12 +78,23 @@ function readBaseline(): Baseline | undefined {
     }
 }
 
-/** Stores `results` as the baseline. */
+/**
+ * Stores `results` as the baseline. Refuses to replace a baseline measured with another vector
+ * unit: every computer with that unit would stop being compared.
+ */
 export function writeBaseline(results: Results): void {
+    const stored = readBaseline();
+    if (stored !== undefined && stored.vectorUnit !== results.vectorUnit) {
+        throw new TaskError(
+            `The baseline was measured with ${stored.vectorUnit}, and this CPU runs the engine ` +
+                `with ${results.vectorUnit}: store it on a computer with ${stored.vectorUnit}.`,
+        );
+    }
     const relative = Object.fromEntries(
         Object.entries(results.cases).map(([name, c]) => [name, Number(c.relative.toFixed(3))]),
     );
-    writeFileSync(baselinePath, `${JSON.stringify({ relative } satisfies Baseline, null, 4)}\n`);
+    const baseline: Baseline = { vectorUnit: results.vectorUnit, relative };
+    writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 4)}\n`);
     console.log(`Stored the baseline in ${baselinePath}.`);
 }
 
@@ -85,6 +104,26 @@ export function writeBaseline(results: Results): void {
  */
 export function compareWithBaseline(results: Results): void {
     const baseline = readBaseline();
+    if (baseline !== undefined && typeof baseline.vectorUnit !== 'string') {
+        throw new TaskError(
+            `The baseline in ${baselinePath} doesn't say which vector unit it was measured ` +
+                'with: store it again with `npm run benchmark -- --update`.',
+        );
+    }
+    if (baseline !== undefined && baseline.vectorUnit !== results.vectorUnit) {
+        for (const [name, c] of Object.entries(results.cases)) {
+            const share = `${(c.seconds * 100).toFixed(2)}% of real time`;
+            console.log(`${name}: ${(c.seconds * 1000).toFixed(2)} ms per second (${share})`);
+        }
+        console.log(
+            styleText(
+                'yellow',
+                `Not compared: the baseline was measured with ${baseline.vectorUnit}, and this ` +
+                    `CPU runs the engine with ${results.vectorUnit}.`,
+            ),
+        );
+        return;
+    }
     const failures: string[] = [];
     for (const [name, c] of Object.entries(results.cases)) {
         const stored = baseline?.relative[name];

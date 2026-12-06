@@ -1,3 +1,5 @@
+#include "mode_kernel.hpp"
+
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
@@ -18,6 +20,8 @@
 #include <vector>
 
 namespace pianolab::models {
+
+static_assert(modeLanes == kernel::lanes, "a key's modes are padded to whole kernel groups");
 
 engine_core::Validated<StringConfig> validate(const StringConfig& config, std::string_view prefix) {
     std::vector<engine_core::Error> errors;
@@ -320,6 +324,10 @@ std::size_t partialCount(std::size_t detail, double frequency, double b,
 }
 
 namespace {
+
+/// How many longitudinal modes are rendered side by side: a key has few, so a narrow group wastes
+/// less on padding than a whole vector would.
+constexpr std::size_t longLanes = 4;
 
 /// Each partial's displacement (the strings' average) at each sample of a chunk, from which the
 /// stretch drives the longitudinal modes.
@@ -916,22 +924,29 @@ void shareOut(StringState& state, const StringCoeffs& coeffs) noexcept {
     state.loudness = loudnessOf(std::span(state.modes).first(state.soundingModes));
 }
 
-/// Turns the `modeLanes` modes from `group` on over `length` samples, adding their sound into
-/// `sound`; with `Record`, adding each one's displacement into its partial's row of `motion` too,
-/// from `offset` on.
-template <bool Record>
-void turnGroup(const StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
-               std::size_t group, std::array<float, chunkSize>& sound, std::size_t length,
-               Motion* motion, std::size_t offset) noexcept {
-    std::array<float, modeLanes> cos{};
-    std::array<float, modeLanes> sin{};
-    std::array<float, modeLanes> cosStep{};
-    std::array<float, modeLanes> sinStep{};
-    std::array<float, modeLanes> weight{};
-    std::array<float*, modeLanes> moving{};
-    for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-        const ModeState& mode = modes[group + lane];
-        const ModeCoeffs& turn = coeffs.modes[group + lane];
+/// Renders `chunk`, all within one `chunkSize` stretch, while the hammer is off the string. With
+/// `motion`, the modes before `recorded` add their displacements into it, from `offset` on, for
+/// the stretch's drive.
+///
+/// The modes go to the mode kernel (mode_kernel.hpp) laid out side by side, each value in its own
+/// array, so the CPU turns many of them at once: they don't depend on each other.
+void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
+                std::span<float> chunk, Motion* motion, std::size_t offset,
+                std::size_t recorded) noexcept {
+    const std::size_t count = modes.size();
+    const std::size_t length = chunk.size();
+    // Each filled for the first `count` modes before the kernel reads it.
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init)
+    alignas(32) std::array<float, maxKeyModes> cos;
+    alignas(32) std::array<float, maxKeyModes> sin;
+    alignas(32) std::array<float, maxKeyModes> cosStep;
+    alignas(32) std::array<float, maxKeyModes> sinStep;
+    alignas(32) std::array<float, maxKeyModes> weight;
+    // NOLINTEND(cppcoreguidelines-pro-type-member-init)
+    alignas(32) std::array<float, chunkSize> sound{};
+    for (std::size_t m = 0; m < count; ++m) {
+        const ModeState& mode = modes[m];
+        const ModeCoeffs& turn = coeffs.modes[m];
         // The stretch turns it a little further (the glide); each step also shrinks the point by
         // the mode's decay. On a piano's strings the glide's extra turn is a few millionths of a
         // radian, so turning by it to first order is exact to well within single precision.
@@ -940,59 +955,47 @@ void turnGroup(const StringState& state, const StringCoeffs& coeffs, std::span<M
         const float glide = std::min(turn.glide * state.stretch, turn.maxGlide);
         const float scale = (state.released ? turn.releasedDecay : turn.heldDecay) /
                             std::sqrt(1.0F + (glide * glide));
-        cos[lane] = mode.cos;
-        sin[lane] = mode.sin;
-        cosStep[lane] = (turn.cosStep - (turn.sinStep * glide)) * scale;
-        sinStep[lane] = (turn.sinStep + (turn.cosStep * glide)) * scale;
-        weight[lane] = mode.weight;
-        if constexpr (Record) {
-            moving[lane] = motion->at((group + lane) / coeffs.strings).data() + offset;
+        cos[m] = mode.cos;
+        sin[m] = mode.sin;
+        cosStep[m] = (turn.cosStep - (turn.sinStep * glide)) * scale;
+        sinStep[m] = (turn.sinStep + (turn.cosStep * glide)) * scale;
+        weight[m] = mode.weight;
+    }
+    // Each traced mode's displacement at each sample, sample by sample: written by the kernel
+    // before it's read.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    alignas(32) std::array<float, chunkSize * maxKeyModes> trace;
+    const std::size_t traced = motion != nullptr ? std::min(recorded, count) : 0;
+    const kernel::Turn turn{.cos = cos.data(),
+                            .sin = sin.data(),
+                            .cosStep = cosStep.data(),
+                            .sinStep = sinStep.data(),
+                            .weight = weight.data(),
+                            .count = count,
+                            .length = length,
+                            .sound = sound.data(),
+                            .trace = trace.data(),
+                            .traced = traced};
+    if (coeffs.vectorUnit == engine_core::VectorUnit::Avx2) {
+        kernel::turnAvx2(turn);
+    } else {
+        kernel::turnPlain(turn);
+    }
+    // Each partial's row takes its strings' displacements. The trace holds them sample by
+    // sample and the rows partial by partial; turning one into the other is a transpose, which
+    // compilers don't vectorise, so it costs about as much as turning the modes. (An explicitly
+    // vectorised transpose could halve it, if the time is ever needed.)
+    for (std::size_t m = 0; m < traced; ++m) {
+        float* row = motion->at(m / coeffs.strings).data() + offset;
+        for (std::size_t i = 0; i < length; ++i) {
+            row[i] += trace[(i * traced) + m];
         }
+    }
+    for (std::size_t m = 0; m < count; ++m) {
+        modes[m].cos = cos[m];
+        modes[m].sin = sin[m];
     }
     for (std::size_t i = 0; i < length; ++i) {
-        float sum = 0.0F;
-        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-            sum += weight[lane] * sin[lane];
-        }
-        if constexpr (Record) {
-            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-                moving[lane][i] += sin[lane];
-            }
-        }
-        // Turn each mode's point by one sample's phase step.
-        std::array<float, modeLanes> turned{};
-        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-            turned[lane] = (cos[lane] * cosStep[lane]) - (sin[lane] * sinStep[lane]);
-            sin[lane] = (sin[lane] * cosStep[lane]) + (cos[lane] * sinStep[lane]);
-        }
-        cos = turned;
-        sound[i] += sum;
-    }
-    for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-        modes[group + lane].cos = cos[lane];
-        modes[group + lane].sin = sin[lane];
-    }
-}
-
-/// Renders `chunk`, all within one `chunkSize` stretch, while the hammer is off the string. With
-/// `motion`, the groups of modes before `recorded` add their displacements into it, from
-/// `offset` on, for the stretch's drive.
-///
-/// The modes are summed one group of `modeLanes` modes at a time. A group's modes don't depend on
-/// each other, so the CPU turns them all at once, instead of waiting on each step of one mode
-/// before the next.
-void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
-                std::span<float> chunk, Motion* motion, std::size_t offset,
-                std::size_t recorded) noexcept {
-    std::array<float, chunkSize> sound{};
-    for (std::size_t group = 0; group < modes.size(); group += modeLanes) {
-        if (motion != nullptr && group < recorded) {
-            turnGroup<true>(state, coeffs, modes, group, sound, chunk.size(), motion, offset);
-        } else {
-            turnGroup<false>(state, coeffs, modes, group, sound, chunk.size(), nullptr, 0);
-        }
-    }
-    for (std::size_t i = 0; i < chunk.size(); ++i) {
         chunk[i] += sound[i];
     }
 }
@@ -1000,44 +1003,49 @@ void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<
 /// Renders the longitudinal modes into `chunk`, driven by the stretch the partials' `motion`
 /// over it makes (see `stretchString`), or ringing on undriven when `motion` is null.
 ///
-/// Each mode's drive is summed a pair of partials at a time across the chunk, which the CPU does
+/// Each mode's drive is summed over its pairs of partials by the mode kernel (mode_kernel.hpp),
 /// several samples at once; then the modes, each a point turning on its circle, take it a sample
-/// at a time, `modeLanes` side by side, as the transverse modes are.
-void renderLongitudinal(StringState& state, const Motion* motion, std::span<float> chunk) noexcept {
+/// at a time, `longLanes` side by side.
+void renderLongitudinal(StringState& state, const Motion* motion, std::span<float> chunk,
+                        engine_core::VectorUnit unit) noexcept {
     float loudest = 0.0F;
     const Longitudinal& longitudinal = state.longitudinal;
     const std::size_t length = chunk.size();
-    // Each mode clears the samples it uses.
+    // Each mode fills the samples it uses.
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
     std::array<std::array<float, chunkSize>, maxLongModes> drive;
     for (std::size_t k = 1; k <= longitudinal.count; ++k) {
         auto& driving = drive.at(k - 1);
-        std::fill_n(driving.begin(), length, 0.0F);
         if (motion == nullptr) {
+            std::fill_n(driving.begin(), length, 0.0F);
             continue;
         }
         const LongModeCoeffs& mode = longitudinal.modes.at(k - 1);
         // The pairs k apart, twice over: n and n + k, and n + k and n.
-        for (std::size_t n = mode.firstPair; n <= mode.lastPair; ++n) {
-            const auto factor = static_cast<float>(2.0 * static_cast<double>((n + k) * n));
-            const auto& one = motion->at(n + k - 1);
-            const auto& other = motion->at(n - 1);
-            for (std::size_t i = 0; i < length; ++i) {
-                driving[i] += factor * one[i] * other[i];
-            }
+        const kernel::Drive pairs{.rows = motion->front().data(),
+                                  .stride = chunkSize,
+                                  .k = k,
+                                  .firstPair = mode.firstPair,
+                                  .lastPair = mode.lastPair,
+                                  .length = length,
+                                  .driving = driving.data()};
+        if (unit == engine_core::VectorUnit::Avx2) {
+            kernel::driveAvx2(pairs);
+        } else {
+            kernel::drivePlain(pairs);
         }
     }
     std::array<float, chunkSize> sound{};
-    for (std::size_t group = 0; group < longitudinal.count; group += modeLanes) {
-        std::array<float, modeLanes> re{};
-        std::array<float, modeLanes> im{};
-        std::array<float, modeLanes> poleRe{};
-        std::array<float, modeLanes> poleIm{};
-        std::array<float, modeLanes> rest{};
-        std::array<float, modeLanes> weight{};
-        std::array<const float*, modeLanes> driving{};
-        const std::size_t lanes = std::min(modeLanes, longitudinal.count - group);
-        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+    for (std::size_t group = 0; group < longitudinal.count; group += longLanes) {
+        std::array<float, longLanes> re{};
+        std::array<float, longLanes> im{};
+        std::array<float, longLanes> poleRe{};
+        std::array<float, longLanes> poleIm{};
+        std::array<float, longLanes> rest{};
+        std::array<float, longLanes> weight{};
+        std::array<const float*, longLanes> driving{};
+        const std::size_t lanes = std::min(longLanes, longitudinal.count - group);
+        for (std::size_t lane = 0; lane < longLanes; ++lane) {
             // A lane past the last mode is silent, driven by the last one's drive times nothing.
             const std::size_t k = group + std::min(lane, lanes - 1);
             const LongModeCoeffs& mode = longitudinal.modes.at(k);
@@ -1052,8 +1060,8 @@ void renderLongitudinal(StringState& state, const Motion* motion, std::span<floa
         }
         for (std::size_t i = 0; i < length; ++i) {
             float sum = 0.0F;
-            std::array<float, modeLanes> turned{};
-            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+            std::array<float, longLanes> turned{};
+            for (std::size_t lane = 0; lane < longLanes; ++lane) {
                 const float x = driving[lane][i];
                 turned[lane] = (re[lane] * poleRe[lane]) - (im[lane] * poleIm[lane]) + x;
                 im[lane] = (im[lane] * poleRe[lane]) + (re[lane] * poleIm[lane]);
@@ -1129,7 +1137,7 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
         }
         ringOn(chunk.subspan(struck), struck);
         if (driven || state.longRinging) {
-            renderLongitudinal(state, moving, chunk);
+            renderLongitudinal(state, moving, chunk, coeffs.vectorUnit);
             state.longRinging = true;
         }
         if (state.sinceTrued == chunkSize) {

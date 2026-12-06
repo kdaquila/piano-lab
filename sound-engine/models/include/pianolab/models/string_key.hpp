@@ -3,6 +3,7 @@
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/keys.hpp>
+#include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/string_scales.hpp>
 
@@ -75,9 +76,10 @@ inline constexpr std::size_t maxStrings = 3;
 /// (see `UnisonModeCoeffs`).
 inline constexpr std::size_t maxKeyModes = maxModes * maxStrings;
 
-/// How many modes are rendered side by side: independent work the CPU can overlap. A key's
-/// modes are rendered in groups this size, the last padded with silent modes.
-inline constexpr std::size_t modeLanes = 4;
+/// How many modes are rendered side by side: a whole vector of the widest the engine may use
+/// (AVX2's 8 floats). A key's modes are rendered in groups this size, the last padded with
+/// silent modes.
+inline constexpr std::size_t modeLanes = 8;
 static_assert(maxKeyModes % modeLanes == 0);
 
 /// The most longitudinal modes a key has. A low bass string's first sits near 20 times its pitch,
@@ -451,6 +453,8 @@ struct StringCoeffs {
     double stretchPerSquare = 0.0;
     /// The string's longitudinal modes, as the next strike sets them sounding.
     Longitudinal longitudinal;
+    /// The vector instructions its modes are turned with: the CPU's, not a setting.
+    engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
 };
 
 /// A mode's running state: its displacement, in metres, as the imaginary part of a point turning
