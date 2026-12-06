@@ -37,6 +37,9 @@ struct StringPhysics {
     double diameter = 0.0;     ///< outside, the winding included, in m
     double bending = 0.0;      ///< the core's bending stiffness E I = E pi d^4 / 64, in N m^2
     double bendingForce = 0.0; ///< pi^2 E I / L^2 = pi^3 E d^4 / (64 L^2): B times the tension, N
+    /// The core's stretching stiffness E S, S its cross-section, in N: the winding, wrapped round
+    /// it, adds weight but takes almost none of a stretch.
+    double stretching = 0.0;
 };
 
 StringPhysics stringPhysics(const StringConfig& config, int note) noexcept {
@@ -57,7 +60,8 @@ StringPhysics stringPhysics(const StringConfig& config, int note) noexcept {
             .mu = mu,
             .diameter = diameter,
             .bending = bending,
-            .bendingForce = pi * pi * bending / (length * length)};
+            .bendingForce = pi * pi * bending / (length * length),
+            .stretching = modulus * pi * core2 / 4.0};
 }
 
 /// The string's own B (before the `inharmonicity` scale) and its tension, tuned to `pitch`.
@@ -317,6 +321,10 @@ std::size_t partialCount(std::size_t detail, double frequency, double b,
 
 namespace {
 
+/// Each partial's displacement (the strings' average) at each sample of a chunk, from which the
+/// stretch drives the longitudinal modes.
+using Motion = std::array<std::array<float, chunkSize>, maxModes>;
+
 /// The most substeps a sample the strike takes, however stiff the felt.
 constexpr std::size_t maxSubsteps = 256;
 
@@ -365,6 +373,11 @@ StringKey strikeAt(StringKey key, double speed) noexcept {
         }
     }
     state.soundingModes = coeffs.renderedModes;
+    // The longitudinal modes too: a mode the new set doesn't have stops.
+    state.longitudinal = coeffs.longitudinal;
+    for (std::size_t k = coeffs.longitudinal.count; k < maxLongModes; ++k) {
+        state.longModes.at(k) = {};
+    }
     const std::size_t strings = coeffs.strings;
     double where = 0.0;
     bool ringing = false;
@@ -423,6 +436,141 @@ double strikePeak(StringKey key, std::size_t window) noexcept {
     return peak;
 }
 
+/// Longitudinal mode `k`, at `f` hertz, moved clear of the frequencies that drive it, if it
+/// sits close to one: the sums f_n + f_(n+k) of the pairs of partials from n = `firstPair` to
+/// `lastPair`, `partial` giving each's frequency.
+///
+/// A longitudinal mode driven right at its resonance would ring tens of decibels louder than one
+/// between its drive's peaks. On a real string it can't: the longitudinal motion pulls back on
+/// the partials driving it and takes their energy, which keeps it in hand (Bank, PhD thesis 2006,
+/// section 5.4.2). That feedback isn't modelled, and is significant only there, so the mode is
+/// moved off such a peak instead, as Bank does (section 6.3.4): it's kept at least a quarter of
+/// the way from each of the two peaks either side of it to the other, the least move that keeps
+/// it out of the middle of none. That's at most a few percent of its frequency, well within what
+/// the string's design pins it to.
+template <typename Partial>
+double clearOfDrive(double f, std::size_t k, std::size_t firstPair, std::size_t lastPair,
+                    const Partial& partial) noexcept {
+    std::array<double, maxModes> peaks{};
+    std::size_t count = 0;
+    for (std::size_t n = firstPair; n <= lastPair; ++n) {
+        peaks.at(count++) = partial(n + k) + partial(n);
+    }
+    if (count < 2) {
+        return f;
+    }
+    const auto found = std::span(peaks).first(count);
+    std::ranges::sort(found);
+    // The peaks either side of it, or the two nearest where it's beyond them all.
+    const auto above = std::ranges::upper_bound(found, f);
+    const auto upper = std::clamp(above, found.begin() + 1, found.end() - 1);
+    const double low = *(upper - 1);
+    const double high = *upper;
+    const double clearance = (high - low) / 4.0;
+    if (f < low + clearance && f > low - clearance) {
+        return f < low ? low - clearance : low + clearance;
+    }
+    if (f > high - clearance && f < high + clearance) {
+        return f > high ? high + clearance : high - clearance;
+    }
+    return f;
+}
+
+/// Sets up `coeffs`' stretch: the glide's and the gate's scales, and the longitudinal modes, for
+/// `string` held at `stringTension` newtons, sounding at `frequency` hertz with inharmonicity `b`.
+/// `heard` turns one newton of one string's pull on the bridge into the sound's units, for all the
+/// key's strings.
+///
+/// The longitudinal modes (Bank, PhD thesis 2006, section 5.3): along its length the string is a
+/// bar held at both ends, its mode k at k / (2 L) sqrt(E S / mu), E S its core's stretching
+/// stiffness and mu its whole weight per metre, winding included. They're driven by the stretch,
+/// worked out from the transverse modes y_n: mode k by the force -E S pi^3 / (8 L^2) k P_k, with
+/// P_k = sum over n of (k - n) n y_(k-n) y_n (the pairs whose numbers add up to k) + 2 (k + n) n
+/// y_(k+n) y_n (those k apart) (eq. 5.36). Each responds as 2 / (L mu) e^(-a t) sin(w t) / w
+/// (eq. 5.30). The steel's own losses damp them, all of it stretched, not bent, so its full loss
+/// angle: they die in about a tenth of a second, as Bank measured one on an F1 string (0.15 s).
+/// What the bridge hears is the pull E S (k pi / L) (-1)^k times each mode's displacement, less
+/// its part that only follows the drive (the uniform tension, whose steady part isn't sound and
+/// whose double-frequency part Bank finds well below the rest): the ringing and the partials it
+/// lifts near its resonance (eq. 6.1, and the high-pass of section 6.3.3).
+///
+/// They're the modes below the Nyquist frequency that the transverse partials' sums reach, at
+/// most `maxLongModes`, and still below it once kept clear of the sums.
+///
+/// Each mode's drive takes only the pairs it lifts: those whose sum frequency it answers at least
+/// four times (12 dB) as strongly as the uniform tension would, from sqrt(4/5) to sqrt(4/3) times
+/// its frequency, and below the Nyquist frequency, so the product can't alias. Each pair's product
+/// also has their difference frequency, far below the mode, where it barely answers. The pairs
+/// whose numbers add up to k sum to about k times the pitch, far below even the first mode (more
+/// than 10 times the pitch, as Conklin found), so none of them is among them. What's left out is
+/// within 12 dB of the uniform tension's own sound, which Bank finds well below the rest; leaving
+/// out the pairs from 6 to 12 dB above it changes the phantoms by under a decibel. And it saves
+/// most of the drive's work: a mode needs a few pairs, not every partial.
+void stretchString(StringCoeffs& coeffs, const StringPhysics& string, double stringTension,
+                   double frequency, double b, double heard, double sampleRate) noexcept {
+    using std::numbers::pi;
+    const double length = string.length;
+    const double stiffness = string.stretching;
+    coeffs.stretchPerSquare = stiffness * pi * pi / (8.0 * length * length * stringTension);
+    coeffs.longitudinal = {.modes = {}, .count = 0, .partials = 0};
+    if (coeffs.modeCount == 0) {
+        return;
+    }
+    const double nyquist = sampleRate / 2.0;
+    const auto partial = [&](std::size_t number) {
+        return frequency * partialRatio(static_cast<int>(number), b);
+    };
+    const double reach = 2.0 * partial(coeffs.modeCount);
+    const double first = std::sqrt(stiffness / string.mu) / (2.0 * length);
+    const double drive = stiffness * pi * pi * pi / (8.0 * length * length);
+    const double response = 2.0 / (length * string.mu);
+    const double loss = pi * (viscoelasticLossAngle + thermoelasticLoss);
+    std::size_t partials = 0;
+    for (std::size_t k = 1; k <= maxLongModes; ++k) {
+        const auto number = static_cast<double>(k);
+        if (number * first >= nyquist || number * first > reach) {
+            break;
+        }
+        const double from = number * first * std::sqrt(4.0 / 5.0);
+        const double to = std::min(number * first * std::sqrt(4.0 / 3.0), nyquist);
+        const auto sum = [&](std::size_t n) { return partial(n) + partial(n + k); };
+        std::size_t firstPair = 1;
+        while (firstPair + k <= coeffs.modeCount && sum(firstPair) < from) {
+            ++firstPair;
+        }
+        std::size_t lastPair = firstPair - 1;
+        while (lastPair + 1 + k <= coeffs.modeCount && sum(lastPair + 1) < to) {
+            ++lastPair;
+        }
+        const double f = clearOfDrive(number * first, k, firstPair, lastPair, partial);
+        if (f >= nyquist) {
+            // Moved off a sum just under the Nyquist frequency, it would alias.
+            break;
+        }
+        if (lastPair >= firstPair) {
+            partials = std::max(partials, lastPair + k);
+        }
+        const double rate = loss * f;
+        const double omega = 2.0 * pi * f;
+        const double damped = std::sqrt((omega * omega) - (rate * rate));
+        const Complex pole = std::exp(Complex{-rate, damped} / sampleRate);
+        const double rest = (1.0 / (1.0 - pole)).imag();
+        const double side = k % 2 == 0 ? 1.0 : -1.0;
+        // The drive's -E S pi^3 / (8 L^2) k, the resonator's 2 / (L mu) / (w fs), and the pull's
+        // -E S k pi / L (-1)^k.
+        const double weight = longitudinalCoupling * heard * (stiffness * number * pi / length) *
+                              side * drive * number * response / (damped * sampleRate);
+        coeffs.longitudinal.modes.at(k - 1) = {.poleRe = static_cast<float>(pole.real()),
+                                               .poleIm = static_cast<float>(pole.imag()),
+                                               .rest = static_cast<float>(rest),
+                                               .weight = static_cast<float>(weight),
+                                               .firstPair = firstPair,
+                                               .lastPair = lastPair};
+        coeffs.longitudinal.count = k;
+    }
+    coeffs.longitudinal.partials = partials;
+}
+
 } // namespace
 
 StringKey makeStringKey(int note, double frequency, const engine_core::Valid<StringConfig>& config,
@@ -453,6 +601,8 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
         .renderedModes = ((modeCount * strings) + modeLanes - 1) / modeLanes * modeLanes,
         .releaseChangesDecay = false,
         .silenceThreshold = config->silenceThreshold,
+        .stretchPerSquare = 0.0,
+        .longitudinal = {},
     };
 
     const double damper = std::log(1000.0) / config->releaseT60;
@@ -502,7 +652,10 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
                 .heldDecay = factor(heldRate, 1.0),
                 .releasedDecay = factor(releasedRate, 1.0),
                 .heldChunkDecay = factor(heldRate, static_cast<double>(chunkSize)),
-                .releasedChunkDecay = factor(releasedRate, static_cast<double>(chunkSize))};
+                .releasedChunkDecay = factor(releasedRate, static_cast<double>(chunkSize)),
+                .glide = static_cast<float>(turn / (2.0 * (1.0 + (b * number * number)))),
+                .maxGlide = turn > pi / 2.0 ? static_cast<float>(std::tan(pi - turn))
+                                            : std::numeric_limits<float>::max()};
             coeffs.unisonModes.at(i) = {.shareRe = mode.shareRe, .shareIm = mode.shareIm};
             if (releasedRate != heldRate) {
                 coeffs.releaseChangesDecay = true;
@@ -522,12 +675,20 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
 
     // Scaled so the touch's fastest hammer makes the key peak at its gain: while it touches the
     // strings, and ringing over the two periods of the fundamental after it leaves.
+    // The longitudinal modes' sound is in proportion to the same scale as the modes', so the peak
+    // takes it in too.
     StringKey key{.coeffs = coeffs, .state = {}};
+    stretchString(key.coeffs, string, stringTension, frequency, b, k, sampleRate);
     const auto window = static_cast<std::size_t>(2.0 * sampleRate / frequency);
     const double peak = modeCount > 0 ? strikePeak(key, window) : 0.0;
     const double scale = peak > 0.0 ? config->gain / peak : 0.0;
     for (std::size_t i = 0; i < modeCount * strings; ++i) {
         key.coeffs.modes.at(i).weight = static_cast<float>(key.coeffs.modes.at(i).weight * scale);
+    }
+    Longitudinal& longitudinal = key.coeffs.longitudinal;
+    for (std::size_t i = 0; i < longitudinal.count; ++i) {
+        longitudinal.modes.at(i).weight =
+            static_cast<float>(longitudinal.modes.at(i).weight * scale);
     }
     return key;
 }
@@ -565,6 +726,38 @@ double loudnessOf(std::span<const ModeState> modes) noexcept {
     return sum;
 }
 
+/// Works out how far the string's swing stretches it (see `StringState::stretch`).
+///
+/// Swinging, the string is longer than at rest, by (1/2) the integral of its slope squared along
+/// it, and its tension rises by E S over L times that. With partial n's displacement y_n, that's
+/// E S pi^2 / (4 L^2) times the sum of n^2 y_n^2 (Bank, PhD thesis 2006, eq. 5.21), which over a
+/// period averages to E S pi^2 / (8 L^2) times the sum of n^2 times partial n's size squared (eq.
+/// 5.24). The tension stays uniform along the string for this slow part, which raises every mode's
+/// pitch together: a loud note starts sharp and settles as it fades. Each partial's size is its
+/// strings' average's, the sum of its modes (and of its shared motion while the hammer touches).
+void stretchOf(StringState& state, const StringCoeffs& coeffs) noexcept {
+    const std::size_t strings = coeffs.strings;
+    const std::size_t partials = std::min(maxModes, (state.soundingModes + strings - 1) / strings);
+    double squares = 0.0;
+    for (std::size_t n = 0; n < std::max(partials, state.sharedCount); ++n) {
+        double re = 0.0;
+        double im = 0.0;
+        if (n < partials) {
+            for (std::size_t e = 0; e < strings; ++e) {
+                re += static_cast<double>(state.modes.at((n * strings) + e).cos);
+                im += static_cast<double>(state.modes.at((n * strings) + e).sin);
+            }
+        }
+        if (n < state.sharedCount) {
+            re += static_cast<double>(state.shared.at(n).cos);
+            im += static_cast<double>(state.shared.at(n).sin);
+        }
+        const auto number = static_cast<double>(n + 1);
+        squares += number * number * ((re * re) + (im * im));
+    }
+    state.stretch = static_cast<float>(coeffs.stretchPerSquare * squares);
+}
+
 /// At a `chunkSize` boundary: puts each mode's point back on its circle, since turning by
 /// multiplication drifts off it by rounding, slowly. The circle's radius is where the mode's
 /// decay has taken it over the last `chunkSize` samples, or wherever it is when the hammer, a
@@ -592,6 +785,24 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
             loudness += heard;
         }
     }
+    stretchOf(state, coeffs);
+    // The stretch drives the longitudinal modes while what they give the sound is heard against
+    // the string (the hammer's strike always does; see `renderAdd`).
+    const Longitudinal& longitudinal = state.longitudinal;
+    state.stretching = static_cast<double>(state.longPeak) >= audibleStretch * loudness;
+    state.longPeak = 0.0F;
+    bool ringing = false;
+    for (std::size_t k = 0; k < longitudinal.count; ++k) {
+        LongModeState& mode = state.longModes.at(k);
+        const double heard = std::abs(static_cast<double>(longitudinal.modes.at(k).weight)) *
+                             std::hypot(mode.re, mode.im);
+        if (heard < silent) {
+            mode = {};
+        } else {
+            ringing = true;
+            loudness += heard;
+        }
+    }
     // Below the threshold the string has died away, held or not: it stops here, so it falls
     // silent and isn't rendered again until it's struck.
     if (loudness < coeffs.silenceThreshold && !state.hammer.flying) {
@@ -600,8 +811,13 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
             mode.cos = 0.0F;
             mode.sin = 0.0F;
         }
+        state.longModes = {};
+        ringing = false;
+        state.stretch = 0.0F;
+        state.stretching = false;
         loudness = 0.0;
     }
+    state.longRinging = ringing;
     state.loudness = loudness;
     state.decayChanged = false;
     state.sinceTrued = 0;
@@ -620,7 +836,7 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
 /// The modes are worked in double precision within a sample and kept in single between samples,
 /// as the rest of the time, so the sound doesn't depend on where the blocks split.
 std::size_t renderStrike(StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
-                         std::span<float> out) noexcept {
+                         std::span<float> out, Motion* motion, std::size_t recorded) noexcept {
     const HammerCoeffs& felt = coeffs.hammer;
     const double half = felt.step / 2.0;
     HammerState& hammer = state.hammer;
@@ -641,6 +857,11 @@ std::size_t renderStrike(StringState& state, const StringCoeffs& coeffs, std::sp
             sum += modes[n].weight * modes[n].sin;
         }
         out[rendered] += sum;
+        if (motion != nullptr) {
+            for (std::size_t n = 0; n < std::min(modes.size(), recorded); ++n) {
+                motion->at(n).at(rendered) += modes[n].sin;
+            }
+        }
         double squash = 0.0;
         for (std::size_t s = 0; s < felt.substeps; ++s) {
             push(hammer.force * half);
@@ -695,53 +916,161 @@ void shareOut(StringState& state, const StringCoeffs& coeffs) noexcept {
     state.loudness = loudnessOf(std::span(state.modes).first(state.soundingModes));
 }
 
-/// Renders `chunk`, all within one `chunkSize` stretch, while the hammer is off the string.
+/// Turns the `modeLanes` modes from `group` on over `length` samples, adding their sound into
+/// `sound`; with `Record`, adding each one's displacement into its partial's row of `motion` too,
+/// from `offset` on.
+template <bool Record>
+void turnGroup(const StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
+               std::size_t group, std::array<float, chunkSize>& sound, std::size_t length,
+               Motion* motion, std::size_t offset) noexcept {
+    std::array<float, modeLanes> cos{};
+    std::array<float, modeLanes> sin{};
+    std::array<float, modeLanes> cosStep{};
+    std::array<float, modeLanes> sinStep{};
+    std::array<float, modeLanes> weight{};
+    std::array<float*, modeLanes> moving{};
+    for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+        const ModeState& mode = modes[group + lane];
+        const ModeCoeffs& turn = coeffs.modes[group + lane];
+        // The stretch turns it a little further (the glide); each step also shrinks the point by
+        // the mode's decay. On a piano's strings the glide's extra turn is a few millionths of a
+        // radian, so turning by it to first order is exact to well within single precision.
+        // Scaled back onto the circle, the first-order turn is by atan(glide), so it never grows
+        // the point, however far an odd design (a short, thick bar) stretches.
+        const float glide = std::min(turn.glide * state.stretch, turn.maxGlide);
+        const float scale = (state.released ? turn.releasedDecay : turn.heldDecay) /
+                            std::sqrt(1.0F + (glide * glide));
+        cos[lane] = mode.cos;
+        sin[lane] = mode.sin;
+        cosStep[lane] = (turn.cosStep - (turn.sinStep * glide)) * scale;
+        sinStep[lane] = (turn.sinStep + (turn.cosStep * glide)) * scale;
+        weight[lane] = mode.weight;
+        if constexpr (Record) {
+            moving[lane] = motion->at((group + lane) / coeffs.strings).data() + offset;
+        }
+    }
+    for (std::size_t i = 0; i < length; ++i) {
+        float sum = 0.0F;
+        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+            sum += weight[lane] * sin[lane];
+        }
+        if constexpr (Record) {
+            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+                moving[lane][i] += sin[lane];
+            }
+        }
+        // Turn each mode's point by one sample's phase step.
+        std::array<float, modeLanes> turned{};
+        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+            turned[lane] = (cos[lane] * cosStep[lane]) - (sin[lane] * sinStep[lane]);
+            sin[lane] = (sin[lane] * cosStep[lane]) + (cos[lane] * sinStep[lane]);
+        }
+        cos = turned;
+        sound[i] += sum;
+    }
+    for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+        modes[group + lane].cos = cos[lane];
+        modes[group + lane].sin = sin[lane];
+    }
+}
+
+/// Renders `chunk`, all within one `chunkSize` stretch, while the hammer is off the string. With
+/// `motion`, the groups of modes before `recorded` add their displacements into it, from
+/// `offset` on, for the stretch's drive.
 ///
 /// The modes are summed one group of `modeLanes` modes at a time. A group's modes don't depend on
 /// each other, so the CPU turns them all at once, instead of waiting on each step of one mode
 /// before the next.
 void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes,
-                std::span<float> chunk) noexcept {
+                std::span<float> chunk, Motion* motion, std::size_t offset,
+                std::size_t recorded) noexcept {
     std::array<float, chunkSize> sound{};
     for (std::size_t group = 0; group < modes.size(); group += modeLanes) {
-        std::array<float, modeLanes> cos{};
-        std::array<float, modeLanes> sin{};
-        std::array<float, modeLanes> cosStep{};
-        std::array<float, modeLanes> sinStep{};
-        std::array<float, modeLanes> weight{};
-        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-            const ModeState& mode = modes[group + lane];
-            const ModeCoeffs& turn = coeffs.modes[group + lane];
-            // Each step also shrinks the point by the mode's decay.
-            const float scale = state.released ? turn.releasedDecay : turn.heldDecay;
-            cos[lane] = mode.cos;
-            sin[lane] = mode.sin;
-            cosStep[lane] = turn.cosStep * scale;
-            sinStep[lane] = turn.sinStep * scale;
-            weight[lane] = mode.weight;
-        }
-        for (std::size_t i = 0; i < chunk.size(); ++i) {
-            float sum = 0.0F;
-            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-                sum += weight[lane] * sin[lane];
-            }
-            // Turn each mode's point by one sample's phase step.
-            std::array<float, modeLanes> turned{};
-            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-                turned[lane] = (cos[lane] * cosStep[lane]) - (sin[lane] * sinStep[lane]);
-                sin[lane] = (sin[lane] * cosStep[lane]) + (cos[lane] * sinStep[lane]);
-            }
-            cos = turned;
-            sound[i] += sum;
-        }
-        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
-            modes[group + lane].cos = cos[lane];
-            modes[group + lane].sin = sin[lane];
+        if (motion != nullptr && group < recorded) {
+            turnGroup<true>(state, coeffs, modes, group, sound, chunk.size(), motion, offset);
+        } else {
+            turnGroup<false>(state, coeffs, modes, group, sound, chunk.size(), nullptr, 0);
         }
     }
     for (std::size_t i = 0; i < chunk.size(); ++i) {
         chunk[i] += sound[i];
     }
+}
+
+/// Renders the longitudinal modes into `chunk`, driven by the stretch the partials' `motion`
+/// over it makes (see `stretchString`), or ringing on undriven when `motion` is null.
+///
+/// Each mode's drive is summed a pair of partials at a time across the chunk, which the CPU does
+/// several samples at once; then the modes, each a point turning on its circle, take it a sample
+/// at a time, `modeLanes` side by side, as the transverse modes are.
+void renderLongitudinal(StringState& state, const Motion* motion, std::span<float> chunk) noexcept {
+    float loudest = 0.0F;
+    const Longitudinal& longitudinal = state.longitudinal;
+    const std::size_t length = chunk.size();
+    // Each mode clears the samples it uses.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    std::array<std::array<float, chunkSize>, maxLongModes> drive;
+    for (std::size_t k = 1; k <= longitudinal.count; ++k) {
+        auto& driving = drive.at(k - 1);
+        std::fill_n(driving.begin(), length, 0.0F);
+        if (motion == nullptr) {
+            continue;
+        }
+        const LongModeCoeffs& mode = longitudinal.modes.at(k - 1);
+        // The pairs k apart, twice over: n and n + k, and n + k and n.
+        for (std::size_t n = mode.firstPair; n <= mode.lastPair; ++n) {
+            const auto factor = static_cast<float>(2.0 * static_cast<double>((n + k) * n));
+            const auto& one = motion->at(n + k - 1);
+            const auto& other = motion->at(n - 1);
+            for (std::size_t i = 0; i < length; ++i) {
+                driving[i] += factor * one[i] * other[i];
+            }
+        }
+    }
+    std::array<float, chunkSize> sound{};
+    for (std::size_t group = 0; group < longitudinal.count; group += modeLanes) {
+        std::array<float, modeLanes> re{};
+        std::array<float, modeLanes> im{};
+        std::array<float, modeLanes> poleRe{};
+        std::array<float, modeLanes> poleIm{};
+        std::array<float, modeLanes> rest{};
+        std::array<float, modeLanes> weight{};
+        std::array<const float*, modeLanes> driving{};
+        const std::size_t lanes = std::min(modeLanes, longitudinal.count - group);
+        for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+            // A lane past the last mode is silent, driven by the last one's drive times nothing.
+            const std::size_t k = group + std::min(lane, lanes - 1);
+            const LongModeCoeffs& mode = longitudinal.modes.at(k);
+            const bool real = lane < lanes;
+            re[lane] = real ? state.longModes.at(k).re : 0.0F;
+            im[lane] = real ? state.longModes.at(k).im : 0.0F;
+            poleRe[lane] = mode.poleRe;
+            poleIm[lane] = mode.poleIm;
+            rest[lane] = mode.rest;
+            weight[lane] = real ? mode.weight : 0.0F;
+            driving[lane] = drive.at(k).data();
+        }
+        for (std::size_t i = 0; i < length; ++i) {
+            float sum = 0.0F;
+            std::array<float, modeLanes> turned{};
+            for (std::size_t lane = 0; lane < modeLanes; ++lane) {
+                const float x = driving[lane][i];
+                turned[lane] = (re[lane] * poleRe[lane]) - (im[lane] * poleIm[lane]) + x;
+                im[lane] = (im[lane] * poleRe[lane]) + (re[lane] * poleIm[lane]);
+                sum += weight[lane] * (im[lane] - (rest[lane] * x));
+            }
+            re = turned;
+            sound[i] += sum;
+        }
+        for (std::size_t lane = 0; lane < lanes; ++lane) {
+            state.longModes.at(group + lane) = {.re = re[lane], .im = im[lane]};
+        }
+    }
+    for (std::size_t i = 0; i < length; ++i) {
+        chunk[i] += sound[i];
+        loudest = std::max(loudest, std::abs(sound[i]));
+    }
+    state.longPeak = std::max(state.longPeak, loudest);
 }
 
 } // namespace
@@ -752,6 +1081,15 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
     StringState& state = key.state;
     const StringCoeffs& coeffs = key.coeffs;
     const auto modes = std::span(state.modes).first(state.soundingModes);
+    // The partials whose motion the drive takes, and the modes that record it: whole groups, so
+    // the rows a chunk fills reach a little past them.
+    const std::size_t strings = coeffs.strings;
+    const std::size_t driving = std::min(maxModes, state.longitudinal.partials);
+    const std::size_t recorded = (driving * strings + modeLanes - 1) / modeLanes * modeLanes;
+    const std::size_t rows = std::min(maxModes, (recorded + strings - 1) / strings);
+    // Only the rows a chunk fills are cleared, and only when the stretch drives the longitudinal
+    // modes: clearing all of it every block would cost the quiet keys too.
+    Motion motion; // NOLINT(cppcoreguidelines-pro-type-member-init)
 
     // Chunks end every `chunkSize` samples of the string's own count, wherever the blocks split,
     // and that's when the modes are put back on their circles (see `trueUp`). So the sound doesn't
@@ -762,20 +1100,38 @@ StringKey renderAdd(StringKey key, std::span<float> out) noexcept {
         auto chunk = out.subspan(start, length);
         start += length;
         state.sinceTrued += length;
+        // The stretch drives the longitudinal modes while the hammer is on the string, where the
+        // string swings furthest, and after it while it's heard (see `trueUp`).
+        const bool driven =
+            state.longitudinal.count > 0 && (state.hammer.flying || state.stretching);
+        Motion* moving = nullptr;
+        if (driven) {
+            for (std::size_t n = 0; n < rows; ++n) {
+                std::fill_n(motion.at(n).begin(), length, 0.0F);
+            }
+            moving = &motion;
+        }
+        const auto ringOn = [&](std::span<float> part, std::size_t offset) {
+            renderFree(state, coeffs, modes, part, moving, offset, recorded);
+        };
+        std::size_t struck = 0;
         if (state.hammer.flying) {
             // The hammer works on the strings' shared motion; what's left in the modes rings on
             // alongside, and takes the shared motion back once the hammer has left.
             const auto shared = std::span(state.shared).first(state.sharedCount);
-            const std::size_t struck = renderStrike(state, coeffs, shared, chunk);
+            struck = renderStrike(state, coeffs, shared, chunk, moving, driving);
             if (state.ringingUnderHammer) {
-                renderFree(state, coeffs, modes, chunk.first(struck));
+                ringOn(chunk.first(struck), 0);
             }
             if (!state.hammer.flying) {
                 shareOut(state, coeffs);
             }
-            chunk = chunk.subspan(struck);
         }
-        renderFree(state, coeffs, modes, chunk);
+        ringOn(chunk.subspan(struck), struck);
+        if (driven || state.longRinging) {
+            renderLongitudinal(state, moving, chunk);
+            state.longRinging = true;
+        }
         if (state.sinceTrued == chunkSize) {
             trueUp(state, coeffs, modes);
         }

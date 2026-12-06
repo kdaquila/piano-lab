@@ -45,6 +45,11 @@ models::PianoKeyboard makeKeyboard() {
     return models::testing::makeTestKeyboard();
 }
 
+/// A velocity soft enough that the stretch's glide (step 5.3) is far below what the pitch tests
+/// measure, a sine's pitch moving by under a millionth, yet loud enough to ring through the
+/// measurement: a piano, whose strings swing too little to stretch.
+constexpr float softly = 0.15F;
+
 /// The test configuration with one mode per string: each key a pure sine, for the tests that
 /// measure a sine (its zero crossings, its steepest step, its peak).
 models::PianoConfig sineConfig() {
@@ -202,7 +207,7 @@ TEST_CASE("the tuning reference changes the pitch") {
     models::PianoConfig config = sineConfig();
     config.tuning.a4Hz = 432.0;
     auto keyboard = models::testing::makeTestKeyboard(config);
-    const std::array events{ec::noteOn(0, a4, 1.0F)};
+    const std::array events{ec::noteOn(0, a4, softly)};
     const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
 
     CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))), WithinAbs(432.0, 0.1));
@@ -253,7 +258,12 @@ TEST_CASE("a ringing key takes new settings without a click") {
     const double limit =
         2.0 * 2.0 * std::numbers::pi * 442.0 / sampleRate * models::StringConfig{}.gain;
     CHECK(maxStep(out) < limit);
-    CHECK_THAT(measureFrequency(after), WithinAbs(442.0, 0.1));
+    // At the new pitch: as a key tuned there from the start sounds then, which a fortissimo's
+    // stretch still holds a little sharp.
+    auto tuned = models::testing::makeTestKeyboard(retuned);
+    static_cast<void>(ec::renderOffline(tuned, events, seconds(0.2)));
+    CHECK_THAT(measureFrequency(after),
+               WithinAbs(measureFrequency(ec::renderOffline(tuned, {}, seconds(0.5))), 0.1));
     // It keeps ringing where it was: the loudest point is right after the change.
     CHECK_THAT(peak(after), WithinRel(heldLevel(models::StringConfig{}, 0.2), 0.02));
     CHECK(keyboard.diagnostics.total == 0);
@@ -639,14 +649,18 @@ TEST_CASE("the first partial is the key's pitch") {
     CHECK(models::partialRatio(7, 0.0) == 7.0);
     CHECK_THAT(models::partialRatio(10, 0.01), WithinRel(10.0 * std::sqrt(2.0 / 1.01), 1e-12));
 
-    // A stiff key, as a sine, in strict equal temperament: exactly its equal-tempered pitch.
+    // A stiff key, as a sine, in strict equal temperament: its mode turns at exactly its
+    // equal-tempered pitch. (Its sound is checked on the turn itself: a fortissimo sounds a little
+    // sharp while it's loud, as the stretch tests check, and a sound quiet enough not to is too
+    // quiet to time this closely.)
     models::PianoConfig config = sineConfig();
     config.tuning.stretch = 0.0;
-    auto keyboard = models::testing::makeTestKeyboard(config);
-    const std::array events{ec::noteOn(0, 96, 1.0F)};
-    const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
-    CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))),
-               WithinRel(ec::equalTemperament(96, 440.0), 1e-6));
+    const auto keyboard = models::testing::makeTestKeyboard(config);
+    const models::ModeCoeffs& mode = stringKey(keyboard, 96).coeffs.modes[0];
+    const double turns =
+        std::atan2(static_cast<double>(mode.sinStep), static_cast<double>(mode.cosStep)) *
+        sampleRate / (2.0 * std::numbers::pi);
+    CHECK_THAT(turns, WithinRel(ec::equalTemperament(96, 440.0), 1e-6));
 }
 
 TEST_CASE("harmonic strings (inharmonicity 0) change nothing but the partials' frequencies") {
@@ -752,9 +766,11 @@ TEST_CASE("a ringing key bends to new stiffness without a click") {
 TEST_CASE("a struck string peaks at its gain, whatever its detail") {
     // Harmonic strings, whose waveform repeats: a stiff string's partials drift out of step, so
     // its peak wanders (see the next test). The gain is the true peak, the strike included.
-    // Ringing, a string peaks at its gain; at the top, the push the bridge feels while the
-    // hammer touches is the peak (C8 keeps a few percent of the hammer's energy, and has too
-    // few modes to smooth that push), and the ringing is below it: quieter, but not lost. The
+    // Ringing, a string peaks at its gain, or a little under it where the strike rings its
+    // longitudinal modes too, which add to the peak while the hammer's on it (A4 with 8 partials,
+    // about 8%: a tenth of a second later they've died away); at the top, the push the bridge feels
+    // while the hammer touches is the peak (C8 keeps a few percent of the hammer's energy, and has
+    // too few modes to smooth that push), and the ringing is below it: quieter, but not lost. The
     // ringing is measured just after the hammer leaves, over the two periods the gain is set on,
     // before the string's losses take much of it.
     const auto ringing = [](const std::vector<float>& out, double from, int note) {
@@ -772,8 +788,9 @@ TEST_CASE("a struck string peaks at its gain, whatever its detail") {
             const auto out = ec::renderOffline(keyboard, events, seconds(0.2));
             INFO("note " << note << ", detail " << detail);
             CHECK_THAT(peak(out), WithinRel(config.string.gain, 0.03));
-            CHECK_THAT(ringing(out, note == a4 ? 0.002 : 0.005, note),
-                       WithinRel(config.string.gain, 0.03));
+            const double rings = ringing(out, note == a4 ? 0.002 : 0.005, note);
+            CHECK(rings <= config.string.gain * 1.03);
+            CHECK(rings > config.string.gain * 0.9);
         }
     }
     for (const std::size_t detail : {std::size_t{1}, std::size_t{8}, models::maxModes}) {
@@ -881,7 +898,7 @@ TEST_CASE("a stiff string's peak wanders near its gain, and it's no quieter than
 TEST_CASE("a detail of 1 is a pure sine at the fundamental") {
     auto keyboard = makeSineKeyboard();
     REQUIRE(stringKey(keyboard, a4).coeffs.modeCount == 1);
-    const std::array events{ec::noteOn(0, a4, 1.0F)};
+    const std::array events{ec::noteOn(0, a4, softly)};
     const auto out = ec::renderOffline(keyboard, events, seconds(1.0));
     CHECK_THAT(measureFrequency(std::span(out).subspan(seconds(0.01))), WithinAbs(440.0, 0.01));
 }
