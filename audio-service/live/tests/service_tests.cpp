@@ -44,6 +44,7 @@ struct Calls {
     std::vector<ec::NoteEvent> notes;
     std::vector<pianolab::models::PianoConfig> pianos;
     std::vector<settings::Settings> restarts;
+    std::vector<settings::Settings> boards; ///< the boards asked to be solved
     bool recording = false;
 };
 
@@ -80,6 +81,7 @@ live::ServiceHooks fakeHooks(Calls& calls) {
             calls.recording = false;
             return live::RecordingSummary{.file = "take.wav", .seconds = 2.5};
         },
+        .solveBoard = [&calls](const settings::Settings& asked) { calls.boards.push_back(asked); },
     };
 }
 
@@ -118,7 +120,7 @@ struct Service {
         if (started) {
             REQUIRE(
                 send(R"({"jsonrpc":"2.0","id":0,"method":"settings.init","params":{}})").size() ==
-                3);
+                4);
             calls = {};
         }
     }
@@ -162,12 +164,16 @@ TEST_CASE("settings.init starts with the settings given, and opens the devices")
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
                                     R"({"string.gain":0.5,"midi.inputs":["Pads"]}})");
-    REQUIRE(lines.size() == 3);
+    REQUIRE(lines.size() == 4);
     CHECK(lines[0].starts_with(R"({"jsonrpc":"2.0","id":1,"result":{)"));
     CHECK(lines[0].contains(R"("string.gain":0.5)"));
     CHECK(lines[0].contains(R"("tuning.a4Hz":440)")); // the rest are the built-in values
     CHECK(lines[1].starts_with(R"({"jsonrpc":"2.0","method":"settings","params":{"values":{)"));
     CHECK(lines[2].starts_with(R"({"jsonrpc":"2.0","method":"soundboard","params":{"outline":[)"));
+    CHECK(lines[3] ==
+          R"({"jsonrpc":"2.0","method":"soundboardModes","params":{"state":"solving","cutoff":0,)"
+          R"("upTo":0,"count":0,"lowest":[],"seconds":0}})");
+    CHECK(service.calls.boards.size() == 1);
     REQUIRE(service.calls.restarts.size() == 1);
     CHECK(service.calls.restarts[0].piano.string.gain == 0.5);
     CHECK(service.calls.restarts[0].midi.inputs == std::vector<std::string>{"Pads"});
@@ -196,7 +202,7 @@ TEST_CASE("settings.init keeps the built-in value for one it can't use, and star
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
                                     R"({"string.gain":2,"tuning.a4Hz":442,"string.gian":1}})");
-    REQUIRE(lines.size() == 3);
+    REQUIRE(lines.size() == 4);
     CHECK(lines[0].contains(R"("string.gain":0.25)")); // the built-in value
     CHECK(lines[0].contains(R"("tuning.a4Hz":442)"));
     CHECK(service.state.started);
@@ -234,9 +240,11 @@ TEST_CASE("a change to the board or the strings' lengths lays the soundboard out
         const auto lines = service.send(
             std::string(R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":)") + change +
             "}");
-        REQUIRE(lines.size() == 3);
+        REQUIRE(lines.size() == 4);
         CHECK(lines[2].starts_with(R"({"jsonrpc":"2.0","method":"soundboard","params":{)"));
         CHECK(lines[2].contains(R"("keys":[{"start":{"x":)"));
+        CHECK(lines[3].contains(R"("state":"solving")"));
+        CHECK(service.calls.boards.size() == 1); // solved again
         CHECK(service.calls.restarts.empty());
     }
 }
@@ -245,7 +253,7 @@ TEST_CASE("the board's own settings leave the playing piano alone, as it isn't h
     Service service;
     const auto lines = service.send(
         R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"soundboard.width":1300}})");
-    REQUIRE(lines.size() == 3);
+    REQUIRE(lines.size() == 4);
     CHECK(service.calls.pianos.empty());
     CHECK(service.calls.restarts.empty());
 }
@@ -255,6 +263,7 @@ TEST_CASE("a change that doesn't move the board sends no soundboard") {
     const auto lines = service.send(
         R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"string.gain":0.5}})");
     CHECK(lines.size() == 2); // the reply and the settings
+    CHECK(service.calls.boards.empty());
 }
 
 TEST_CASE("a device setting reopens the devices") {

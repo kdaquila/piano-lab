@@ -38,6 +38,9 @@ struct ServiceHooks {
     std::function<std::expected<std::filesystem::path, engine_core::Error>()> startRecording;
     /// Stops recording; returns the finished file, or why it can't.
     std::function<std::expected<RecordingSummary, engine_core::Error>()> stopRecording;
+    /// Solves the soundboard's modes for `settings` (step 6.3), off the main thread; the result
+    /// is sent as a `soundboardModes` event when it's ready.
+    std::function<void(const settings::Settings&)> solveBoard;
 };
 
 /// The main thread's state between commands.

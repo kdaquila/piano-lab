@@ -5,6 +5,7 @@
 
 add_subdirectory(engine-core)
 add_subdirectory(rt)
+add_subdirectory(fem)
 add_subdirectory(models)
 add_subdirectory(calibration)
 add_subdirectory(benchmark)
@@ -18,7 +19,8 @@ pianolab_engine_rules(
     ALLOW
         "pianolab_engine_core="
         "pianolab_rt="
-        "pianolab_models=pianolab::engine_core"
+        "pianolab_fem="
+        "pianolab_models=pianolab::engine_core,pianolab::fem"
         "pianolab_calibration=pianolab::engine_core,pianolab::models"
         "pianolab_voice_benchmark=pianolab::models"
 )

@@ -18,6 +18,7 @@ import {
     RecordingStopped,
     SettingValues,
     Soundboard,
+    SoundboardModes,
 } from '@piano-lab/web-api';
 
 /** The longest line read from the audio service, in characters. Longer lines are dropped whole. */
@@ -130,6 +131,8 @@ export const events = {
     problems: Type.Object({ problems: Type.Array(Problem) }),
     /** The soundboard laid out: with the first settings, and after a change to the board's or the strings' lengths. */
     soundboard: Soundboard,
+    /** The soundboard's modes: "solving" with each new layout, then solved. */
+    soundboardModes: SoundboardModes,
 } as const;
 
 /** An event's name. */

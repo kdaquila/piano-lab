@@ -40,18 +40,29 @@ namespace pianolab::models {
 /// from the first key's to the last key's. Each string runs from its front end for its speaking
 /// length (`string.length`), and ends on its bridge there.
 struct SoundboardConfig {
-    double width = 1355.0;       ///< mm: the front edge, from the spine to the cheek
-    double length = 1941.0;      ///< mm: the spine
-    double cheekLength = 275.0;  ///< mm: the cheek, the straight treble side at the front
-    double tailWidth = 602.0;    ///< mm: the tail, from the spine to where the bent side meets it
-    double tailCurve = 437.0;    ///< mm: how far beyond the tail's end the bent side starts to turn
-    double bendX = 613.0;        ///< mm: where the bent side heads as it leaves the cheek (x)
-    double bendY = 507.0;        ///< mm: where the bent side heads as it leaves the cheek (y)
-    std::size_t ribs = 17;       ///< how many ribs
-    double ribSpacing = 122.0;   ///< mm between neighbouring ribs, centre to centre
-    double ribAngle = 35.5;      ///< degrees from the x axis (the front edge), toward the tail
-    double ribWidth = 25.0;      ///< mm: each rib's width, on the board
-    double stringStart = -275.0; ///< mm: where the strings' front-end line crosses the spine
+    double width = 1355.0;      ///< mm: the front edge, from the spine to the cheek
+    double length = 1941.0;     ///< mm: the spine
+    double cheekLength = 275.0; ///< mm: the cheek, the straight treble side at the front
+    double tailWidth = 602.0;   ///< mm: the tail, from the spine to where the bent side meets it
+    double tailCurve = 437.0;   ///< mm: how far beyond the tail's end the bent side starts to turn
+    double bendX = 613.0;       ///< mm: where the bent side heads as it leaves the cheek (x)
+    double bendY = 507.0;       ///< mm: where the bent side heads as it leaves the cheek (y)
+    std::size_t ribs = 17;      ///< how many ribs
+    double ribSpacing = 122.0;  ///< mm between neighbouring ribs, centre to centre
+    double ribAngle = 35.5;     ///< degrees from the x axis (the front edge), toward the tail
+    double ribWidth = 25.0;     ///< mm: each rib's width, on the board
+    double ribHeight = 26.0;    ///< mm: each rib's height below the board
+    double thickness = 9.0;     ///< mm: the board's thickness in its middle
+    double edgeThickness = 6.0; ///< mm: its thickness at the rim, thinning toward it
+    double bridgeHeight = 30.0; ///< mm: the treble bridge's height above the board
+    double bassBridgeHeight = 55.0;  ///< mm: the bass bridge's
+    double bridgeWidth = 30.0;       ///< mm: each bridge's width
+    double spruceDensity = 390.0;    ///< kg/m^3: the board's and ribs' spruce
+    double spruceAlongGrain = 11.6;  ///< GPa: its Young's modulus along the grain
+    double spruceAcrossGrain = 0.9;  ///< GPa: across the grain
+    double spruceShear = 0.75;       ///< GPa: its shear modulus in the board's plane
+    double sprucePoisson = 0.37;     ///< its Poisson ratio, across from along the grain
+    double stringStart = -275.0;     ///< mm: where the strings' front-end line crosses the spine
     double stringStartAngle = 10.8;  ///< degrees the front-end line rises toward the treble
     double bassFirst = -146.0;       ///< mm: x of the lowest key's front end
     double bassLast = 139.0;         ///< mm: x of the bass section's highest key's front end
@@ -153,6 +164,95 @@ inline constexpr std::tuple soundboardConfigFields{
         .max = 100.0,
         .unit = "mm",
         .description = "Each rib's width, where it's glued to the board",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "ribHeight",
+        .member = &SoundboardConfig::ribHeight,
+        .min = 0.0,
+        .max = 100.0,
+        .unit = "mm",
+        .description = "Each rib's height below the board",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "thickness",
+        .member = &SoundboardConfig::thickness,
+        .min = 2.0,
+        .max = 30.0,
+        .unit = "mm",
+        .description = "The board's thickness in its middle",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "edgeThickness",
+        .member = &SoundboardConfig::edgeThickness,
+        .min = 2.0,
+        .max = 30.0,
+        .unit = "mm",
+        .description = "The board's thickness at the rim: it thins toward it from the middle",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "bridgeHeight",
+        .member = &SoundboardConfig::bridgeHeight,
+        .min = 0.0,
+        .max = 150.0,
+        .unit = "mm",
+        .description = "The treble bridge's height above the board",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "bassBridgeHeight",
+        .member = &SoundboardConfig::bassBridgeHeight,
+        .min = 0.0,
+        .max = 150.0,
+        .unit = "mm",
+        .description = "The bass bridge's height above the board",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "bridgeWidth",
+        .member = &SoundboardConfig::bridgeWidth,
+        .min = 5.0,
+        .max = 150.0,
+        .unit = "mm",
+        .description = "Each bridge's width on the board",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "spruceDensity",
+        .member = &SoundboardConfig::spruceDensity,
+        .min = 200.0,
+        .max = 800.0,
+        .unit = "kg/m^3",
+        .description = "The density of the board's spruce (and its ribs')",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "spruceAlongGrain",
+        .member = &SoundboardConfig::spruceAlongGrain,
+        .min = 1.0,
+        .max = 30.0,
+        .unit = "GPa",
+        .description = "How stiff the spruce is along its grain (its Young's modulus)",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "spruceAcrossGrain",
+        .member = &SoundboardConfig::spruceAcrossGrain,
+        .min = 0.05,
+        .max = 5.0,
+        .unit = "GPa",
+        .description = "How stiff the spruce is across its grain",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "spruceShear",
+        .member = &SoundboardConfig::spruceShear,
+        .min = 0.05,
+        .max = 5.0,
+        .unit = "GPa",
+        .description = "The spruce's shear modulus in the board's plane",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "sprucePoisson",
+        .member = &SoundboardConfig::sprucePoisson,
+        .min = 0.0,
+        .max = 0.6,
+        .unit = "",
+        .description =
+            "The spruce's Poisson ratio: how it narrows across the grain when stretched along it",
     },
     engine_core::Field<SoundboardConfig, double>{
         .name = "stringStart",
@@ -307,6 +407,17 @@ inline constexpr SoundboardConfig smallerGrandBoard{
     .ribSpacing = 122.0,
     .ribAngle = 35.5,
     .ribWidth = 25.0,
+    .ribHeight = 26.0,
+    .thickness = 9.0,
+    .edgeThickness = 6.0,
+    .bridgeHeight = 30.0,
+    .bassBridgeHeight = 55.0,
+    .bridgeWidth = 30.0,
+    .spruceDensity = 390.0,
+    .spruceAlongGrain = 11.6,
+    .spruceAcrossGrain = 0.9,
+    .spruceShear = 0.75,
+    .sprucePoisson = 0.37,
     .stringStart = -275.0,
     .stringStartAngle = 10.8,
     .bassFirst = -146.0,
@@ -336,6 +447,17 @@ inline constexpr SoundboardConfig uprightBoard{
     .ribSpacing = 130.0,
     .ribAngle = 57.0,
     .ribWidth = 25.0,
+    .ribHeight = 20.0,
+    .thickness = 8.0,
+    .edgeThickness = 8.0,
+    .bridgeHeight = 30.0,
+    .bassBridgeHeight = 55.0,
+    .bridgeWidth = 30.0,
+    .spruceDensity = 390.0,
+    .spruceAlongGrain = 11.6,
+    .spruceAcrossGrain = 0.9,
+    .spruceShear = 0.75,
+    .sprucePoisson = 0.37,
     .stringStart = -167.0,
     .stringStartAngle = 6.2,
     .bassFirst = 50.0,

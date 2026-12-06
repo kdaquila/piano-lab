@@ -343,13 +343,26 @@ struct Soundboard {
     std::vector<BoardKey> keys; ///< every key, A0 first
 };
 
+/// Event: the soundboard's modes. "solving" as soon as the board changes (with the
+/// `soundboard` event), then "solved", or "unsolvable" for a board that can't be (an outline that
+/// crosses itself, or leaves no board inside). A board changed again while solving is solved
+/// again; only the latest is told.
+struct SoundboardModes {
+    std::string state;          ///< "solving", "solved" or "unsolvable"
+    double cutoff = 0.0;        ///< Hz: the rib cutoff, once solved
+    double upTo = 0.0;          ///< Hz: what the modes are solved up to: the cutoff, or lower
+    std::size_t count = 0;      ///< how many modes there are below it
+    std::vector<double> lowest; ///< the lowest few, in Hz
+    double seconds = 0.0;       ///< how long solving took
+};
+
 /// Something the audio service tells the web server without being asked.
 using Event = std::variant<Ready, LogLine, ActiveKeys, NotesPlayed, PedalState, Level, Load,
-                           SettingsChanged, Devices, Problems, Soundboard>;
+                           SettingsChanged, Devices, Problems, Soundboard, SoundboardModes>;
 
 /// The line for `event`: a JSON-RPC notification whose method is the event's name ("ready",
-/// "log", "keys", "played", "level", "load", "settings", "devices", "problems" or
-/// "soundboard").
+/// "log", "keys", "played", "level", "load", "settings", "devices", "problems", "soundboard"
+/// or "soundboardModes").
 [[nodiscard]] std::string eventLine(const Event& event);
 
 } // namespace pianolab::pipe

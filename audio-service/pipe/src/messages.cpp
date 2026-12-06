@@ -196,6 +196,9 @@ struct EventName {
     std::string_view operator()(const Devices& /*event*/) const { return "devices"; }
     std::string_view operator()(const Problems& /*event*/) const { return "problems"; }
     std::string_view operator()(const Soundboard& /*event*/) const { return "soundboard"; }
+    std::string_view operator()(const SoundboardModes& /*event*/) const {
+        return "soundboardModes";
+    }
 };
 
 } // namespace

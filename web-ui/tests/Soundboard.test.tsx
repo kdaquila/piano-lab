@@ -1,5 +1,5 @@
 // The soundboard panel: its drawing follows the layout piano-lab sends, and it says when a key's
-// strings end off the board or the outline crosses itself.
+// strings end off the board or the outline crosses itself, and what's solved of its modes.
 
 import { act, render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -71,6 +71,68 @@ describe('the soundboard panel', () => {
     it('says when the outline crosses itself', () => {
         setUp({ ...board(), outlineCrosses: true });
         expect(screen.getByRole('alert').textContent).toContain('crosses itself');
+    });
+
+    it("says while the board's modes are solved, then what was found", () => {
+        const store = setUp(board());
+        act(() =>
+            store.getState().setSoundboardModes({
+                state: 'solving',
+                cutoff: 0,
+                upTo: 0,
+                count: 0,
+                lowest: [],
+                seconds: 0,
+            }),
+        );
+        expect(screen.getByText(/Solving the board/)).toBeDefined();
+        act(() =>
+            store.getState().setSoundboardModes({
+                state: 'solved',
+                cutoff: 1503.4,
+                upTo: 1503.4,
+                count: 77,
+                lowest: [82.4, 108.3, 146.9],
+                seconds: 2.97,
+            }),
+        );
+        const line = screen.getByText(/77 modes below 1.50 kHz/).textContent;
+        expect(line).toContain('where the ribs start to trap waves');
+        expect(line).toContain('82, 108, 147, … Hz');
+        expect(line).toContain('Solved in 3.0 s');
+    });
+
+    it('says when ribs closer than a real board are solved only so high', () => {
+        const store = setUp(board());
+        act(() =>
+            store.getState().setSoundboardModes({
+                state: 'solved',
+                cutoff: 5400,
+                upTo: 2000,
+                count: 0,
+                lowest: [],
+                seconds: 5,
+            }),
+        );
+        const line = screen.getByText(/0 modes below 2.00 kHz/).textContent;
+        expect(line).toContain('as high as piano-lab solves');
+        expect(line).toContain('at 5.40 kHz');
+        expect(line).not.toContain('the lowest');
+    });
+
+    it("says when the board's modes can't be solved", () => {
+        const store = setUp(board());
+        act(() =>
+            store.getState().setSoundboardModes({
+                state: 'unsolvable',
+                cutoff: 0,
+                upTo: 0,
+                count: 0,
+                lowest: [],
+                seconds: 0.1,
+            }),
+        );
+        expect(screen.getByText(/can.t be solved/)).toBeDefined();
     });
 });
 
