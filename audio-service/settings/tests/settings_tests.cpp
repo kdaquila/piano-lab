@@ -1,6 +1,7 @@
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/engine_core/keys.hpp>
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/string_scales.hpp>
 #include <pianolab/settings/settings.hpp>
 
@@ -10,6 +11,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <variant>
 #include <vector>
 
@@ -46,7 +48,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 29);
+    REQUIRE(infos.size() == 51);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -89,9 +91,9 @@ TEST_CASE("every setting is described, in the file's order") {
     CHECK(gain.replaces.empty());
 }
 
-TEST_CASE("each string scale is a preset of every string-design setting, and applies") {
+TEST_CASE("each piano is a preset of every string-design and soundboard setting, and applies") {
     const auto presets = settings::describePresets();
-    REQUIRE(presets.size() == pianolab::models::stringScales.size());
+    REQUIRE(presets.size() == pianolab::models::pianoDesigns.size());
     CHECK(presets[0].name == "concertGrand");
     CHECK(presets[1].name == "smallerGrand");
     CHECK(presets[2].name == "upright");
@@ -103,18 +105,25 @@ TEST_CASE("each string scale is a preset of every string-design setting, and app
         CHECK_FALSE(preset.about.empty());
         std::vector<std::string> names;
         for (const auto& [name, value] : preset.values) {
-            names.push_back(name);
+            if (!name.starts_with("soundboard.")) {
+                names.push_back(name);
+            }
         }
         CHECK(names == std::vector<std::string>{"string.coreDiameter", "string.length",
                                                 "string.strings", "string.windingDiameter",
                                                 "string.woundStrings", "string.youngsModulus"});
+        // Every one of the board's settings.
+        CHECK(preset.values.size() - names.size() ==
+              std::tuple_size_v<decltype(pianolab::models::soundboardConfigFields)>);
         // Every value is valid: the preset applies as a change.
         const auto applied = settings::withChanges(defaults, preset.values);
         REQUIRE(applied.has_value());
         CHECK(settings::valuesOf(*applied).at("string.woundStrings") ==
               preset.values.at("string.woundStrings"));
     }
-    // The concert grand is the built-in strings.
+    // The upright's board is its own.
+    CHECK(presets[2].values.at("soundboard.ribs") == settings::Value{11.0});
+    // The concert grand is the built-in strings and board.
     for (const auto& [name, value] : presets[0].values) {
         INFO(name);
         CHECK(value == builtIn.at(name));
@@ -133,13 +142,13 @@ TEST_CASE("every section is described, in the file's order") {
     for (const auto& section : sections) {
         names.push_back(section.name);
     }
-    CHECK(names == std::vector<std::string>{"audio", "midi", "tuning", "string", "hammer", "touch",
-                                            "render"});
+    CHECK(names == std::vector<std::string>{"audio", "midi", "tuning", "string", "hammer",
+                                            "soundboard", "touch", "render"});
     CHECK(sections[0].devices);
     CHECK(sections[1].devices);
     CHECK_FALSE(sections[2].devices);
-    CHECK(sections[6].notSettable == "sampleRate");
-    CHECK(sections[6].notSettableReason.contains("audio.sampleRate"));
+    CHECK(sections[7].notSettable == "sampleRate");
+    CHECK(sections[7].notSettableReason.contains("audio.sampleRate"));
     CHECK(sections[0].notSettable.empty());
     // The settings the strings' design (step 4.3), the strike (step 4.4) and the strings' losses
     // (step 5.1) replaced, each with why.

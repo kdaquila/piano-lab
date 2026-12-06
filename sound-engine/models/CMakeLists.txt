@@ -6,6 +6,7 @@ add_library(pianolab_models
     src/mode_kernel_avx2.cpp
     src/mode_kernel_plain.cpp
     src/piano_key.cpp
+    src/soundboard.cpp
     src/string_key.cpp
     src/stretch_tuning.cpp
 )
@@ -26,6 +27,7 @@ endif()
 pianolab_add_tests(pianolab_models_tests
     SOURCES tests/string_tests.cpp tests/unison_tests.cpp tests/hammer_tests.cpp
             tests/stretch_tuning_tests.cpp tests/stretch_tests.cpp tests/vector_unit_tests.cpp
+            tests/soundboard_tests.cpp
     LINK pianolab::models
 )
 if(TARGET pianolab_models_tests)

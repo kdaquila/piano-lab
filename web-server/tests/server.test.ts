@@ -329,7 +329,7 @@ describe('the requests', () => {
         expect((await call('GET', '/api/v0/settings/schema')).body).toEqual(schema.settings);
     });
 
-    it('answer the presets from the settings layer: the string scales, each with its values', async () => {
+    it('answer the presets from the settings layer: the pianos, each with its values', async () => {
         const presets = (await call('GET', '/api/v0/settings/presets')).body;
         expect(presets).toEqual(schema.presets);
         expect(schema.presets.map((preset) => preset.name)).toEqual([
@@ -337,16 +337,24 @@ describe('the requests', () => {
             'smallerGrand',
             'upright',
         ]);
-        // Each sets every one of the strings' design settings, and piano-lab takes it as a change.
+        // Each sets every one of the strings' design settings and every soundboard setting, and
+        // piano-lab takes it as a change.
+        const boardSettings = schema.settings
+            .map((info) => info.name)
+            .filter((name) => name.startsWith('soundboard.'));
+        expect(boardSettings.length).toBeGreaterThan(0);
         for (const preset of schema.presets) {
-            expect(Object.keys(preset.values).toSorted()).toEqual([
-                'string.coreDiameter',
-                'string.length',
-                'string.strings',
-                'string.windingDiameter',
-                'string.woundStrings',
-                'string.youngsModulus',
-            ]);
+            expect(Object.keys(preset.values).toSorted()).toEqual(
+                [
+                    ...boardSettings,
+                    'string.coreDiameter',
+                    'string.length',
+                    'string.strings',
+                    'string.windingDiameter',
+                    'string.woundStrings',
+                    'string.youngsModulus',
+                ].toSorted(),
+            );
             const applied = await call('POST', '/api/v0/settings', {
                 body: JSON.stringify(preset.values),
             });

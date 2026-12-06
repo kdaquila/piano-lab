@@ -5,6 +5,7 @@
 #include <pianolab/engine_core/tuning.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/stretch_tuning.hpp>
 #include <pianolab/models/string_key.hpp>
 
@@ -80,10 +81,11 @@ engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
     auto string = validate(config.string, "string.");
     auto hammer = validate(config.hammer, "hammer.");
     auto touch = validate(config.touch, "touch.");
+    auto soundboard = validate(config.soundboard, "soundboard.");
 
     std::vector<engine_core::Error> errors;
-    for (auto* part :
-         {&render.errors, &tuning.errors, &string.errors, &hammer.errors, &touch.errors}) {
+    for (auto* part : {&render.errors, &tuning.errors, &string.errors, &hammer.errors,
+                       &touch.errors, &soundboard.errors}) {
         errors.insert(errors.end(), std::make_move_iterator(part->begin()),
                       std::make_move_iterator(part->end()));
     }
@@ -91,6 +93,7 @@ engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
                               .tuning = *tuning.config,
                               .string = *string.config,
                               .hammer = *hammer.config,
+                              .soundboard = *soundboard.config,
                               .touch = *touch.config};
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }

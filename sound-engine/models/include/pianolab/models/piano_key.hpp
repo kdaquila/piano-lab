@@ -5,6 +5,7 @@
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
 #include <pianolab/models/hammer.hpp>
+#include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/string_key.hpp>
 
 #include <cstddef>
@@ -49,6 +50,7 @@ struct PianoConfig {
     engine_core::TuningConfig tuning;
     StringConfig string;
     HammerConfig hammer;
+    SoundboardConfig soundboard;
     /// How velocity becomes the hammers' speed: the keyboard's, not the piano's sound, so the
     /// presets leave it alone.
     TouchConfig touch;

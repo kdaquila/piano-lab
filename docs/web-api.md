@@ -143,7 +143,7 @@ Every setting's description, for drawing controls:
 - `choices`, for some texts only: the values it may take.
 
 #### `GET /api/v0/settings/presets`
-The presets: settings chosen together, to be set at once. Today they're the string scales, each a whole piano's strings from a published source, and each sets every one of the strings' design settings (`string.length`, `string.coreDiameter`, `string.woundStrings`, `string.windingDiameter`, `string.youngsModulus`, `string.strings`):
+The presets: settings chosen together, to be set at once. Today they're the pianos, each a whole piano's design from published sources: every one of its strings' design settings (`string.length`, `string.coreDiameter`, `string.woundStrings`, `string.windingDiameter`, `string.youngsModulus`, `string.strings`) and every `soundboard.*` setting:
 ```json
 [
   {
@@ -159,7 +159,7 @@ The presets: settings chosen together, to be set at once. Today they're the stri
   ...
 ]
 ```
-To choose one, send its `values` as a change (`POST /api/v0/settings` or a `settings.set` command). The first is piano-lab's built-in strings. Settings that match none of them make a design of your own.
+To choose one, send its `values` as a change (`POST /api/v0/settings` or a `settings.set` command). The first is piano-lab's built-in piano. Settings that match none of them make a design of your own.
 
 #### `GET /api/v0/settings`
 Every setting's current value, by name: `{"audio.bufferSize": 0, "string.gain": 0.25, "midi.inputs": [], ...}`.
@@ -225,6 +225,7 @@ On one connection, commands are carried out in the order they're sent. If the au
 | `load` | `peak` and `average`: how much of the audio blocks' time the piano took to render over the last second, for the busiest block and over them all (1 is all of it; more means late blocks, heard as glitches) | Once a second while an audio output is open |
 | `problems` | `problems`: the lasting problems true now, each with `level` (`warning` or `error`) and `message`, the most serious first; empty when all's well | On connecting, and whenever one begins or ends. A lasting problem is one that stays true until something changes, e.g. no MIDI input plugged in, or an audio output that wouldn't open |
 | `log` | `level` (`info`, `warning` or `error`), `message`, `at` (when it was logged, in milliseconds since 1970, UTC), `problem` (true when the line says a lasting problem began; `problems` says when it ends) | A line from piano-lab's log, e.g. a device that couldn't be opened. On connecting, the last 100 lines come first, so a client hears about problems from before it connected. Warnings and errors with `problem` false are one-offs, e.g. notes dropped because the audio side fell behind |
+| `soundboard` | `soundboard`: the board laid out from the settings, in metres, in its own plane (x across the keyboard from the spine, the bass side; y along the strings, away from where they start; the board's front edge is y = 0): `outline` (a closed polygon of `{x, y}` points), `outlineCrosses` (true when it crosses itself), `ribs` (each `{from, to}`, its centre line), `ribWidth`, and `keys` (every key, A0 first, each `{start, bridge, bassBridge, onBoard}`: where its strings start and meet their bridge, whether that's the bass bridge, and whether the bridge point is on the board) | On connecting, and after any change to the board's settings or the strings' lengths |
 | `error` | `message` | To one client only: a command it sent was invalid, or refused by the piano |
 
 A client that falls behind skips `level` events until it catches up; every other event is always sent.

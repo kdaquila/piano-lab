@@ -4,6 +4,7 @@
 
 #include <pianolab/engine_core/tuning.hpp>
 #include <pianolab/models/hammer.hpp>
+#include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/string_key.hpp>
 #include <pianolab/settings/settings.hpp>
 
@@ -106,6 +107,15 @@ template <typename S, typename F> void forEachSection(S& settings, const F& visi
                   .notSettableReason = {},
                   .retired = retiredHammerSettings},
           settings.piano.hammer, models::hammerConfigFields);
+    visit(Section{.name = "soundboard",
+                  .about =
+                      "The soundboard: its outline and ribs, and how the strings lie across it "
+                      "to its bridges",
+                  .devices = false,
+                  .notSettable = {},
+                  .notSettableReason = {},
+                  .retired = {}},
+          settings.piano.soundboard, models::soundboardConfigFields);
     visit(Section{.name = "touch",
                   .about = "The touch: how hard a key must be played for soft and loud, to suit "
                            "the keyboard played. The keyboard's, not the piano's sound",

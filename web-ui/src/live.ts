@@ -227,6 +227,9 @@ export class Live {
                     });
                 }
                 return;
+            case 'soundboard':
+                store.setSoundboard(value.soundboard);
+                return;
             case 'error':
                 store.addLog('error', value.message);
                 return;
