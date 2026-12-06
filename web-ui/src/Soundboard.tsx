@@ -1,7 +1,8 @@
 // The soundboard (step 6.2): a drawing of it from above, as piano-lab lays it out from the
 // settings, beside its settings. The drawing shows the board's outline and ribs, every key's
 // strings from where they start to where they meet their bridge, and the two bridges through
-// those points; it follows every change, the strings' lengths included.
+// those points; it follows every change, the strings' lengths included. Under it, what's solved of
+// the board's modes (step 6.3).
 
 import { Alert, Box, Stack, Typography } from '@mui/material';
 import type { BoardPoint, Soundboard } from '@piano-lab/web-api';
@@ -149,6 +150,39 @@ function SoundboardProblems({ board }: { board: Soundboard }): ReactNode {
     );
 }
 
+/** What piano-lab has solved of the board's modes (step 6.3). */
+export function SoundboardModesLine(): ReactNode {
+    const modes = usePiano((state) => state.soundboardModes);
+    if (modes === undefined) return null;
+    if (modes.state === 'solving') {
+        return <Typography variant="body2">Solving the board&apos;s modes…</Typography>;
+    }
+    if (modes.state === 'unsolvable') {
+        return (
+            <Typography variant="body2">
+                The board&apos;s modes can&apos;t be solved while its outline crosses itself or
+                leaves no board inside.
+            </Typography>
+        );
+    }
+    const kHz = (hertz: number) => `${(hertz / 1000).toFixed(2)} kHz`;
+    // Closer ribs than a real board's raise the cutoff past what piano-lab solves.
+    const where =
+        modes.upTo < modes.cutoff
+            ? `, as high as piano-lab solves (the ribs start to trap waves between them at ${kHz(modes.cutoff)})`
+            : ', where the ribs start to trap waves between them';
+    const more = modes.count > modes.lowest.length ? ', …' : '';
+    const lowest =
+        modes.lowest.length === 0
+            ? ''
+            : `; the lowest at ${modes.lowest.map((f) => f.toFixed(0)).join(', ')}${more} Hz`;
+    return (
+        <Typography variant="body2">
+            {`${modes.count} modes below ${kHz(modes.upTo)}${where}${lowest}. Solved in ${modes.seconds.toFixed(1)} s.`}
+        </Typography>
+    );
+}
+
 /** The soundboard, for the settings panel: its drawing, then its settings. */
 export function SoundboardDesign(): ReactNode {
     const board = usePiano((state) => state.soundboard);
@@ -163,6 +197,7 @@ export function SoundboardDesign(): ReactNode {
                     <SoundboardProblems board={board} />
                 </>
             )}
+            <SoundboardModesLine />
             <Typography variant="subtitle2" component="h4">
                 Outline
             </Typography>
@@ -180,6 +215,23 @@ export function SoundboardDesign(): ReactNode {
             <SettingSlider name="soundboard.ribSpacing" label="Rib spacing" />
             <SettingSlider name="soundboard.ribAngle" label="Rib angle" />
             <SettingSlider name="soundboard.ribWidth" label="Rib width" />
+            <SettingSlider name="soundboard.ribHeight" label="Rib height" />
+            <Typography variant="subtitle2" component="h4">
+                The board and its spruce
+            </Typography>
+            <SettingSlider name="soundboard.thickness" label="Thickness (middle)" />
+            <SettingSlider name="soundboard.edgeThickness" label="Thickness (rim)" />
+            <SettingSlider name="soundboard.spruceDensity" label="Spruce density" />
+            <SettingSlider name="soundboard.spruceAlongGrain" label="Stiffness along the grain" />
+            <SettingSlider name="soundboard.spruceAcrossGrain" label="Stiffness across the grain" />
+            <SettingSlider name="soundboard.spruceShear" label="Shear stiffness" />
+            <SettingSlider name="soundboard.sprucePoisson" label="Poisson ratio" />
+            <Typography variant="subtitle2" component="h4">
+                Bridges
+            </Typography>
+            <SettingSlider name="soundboard.bridgeHeight" label="Treble bridge height" />
+            <SettingSlider name="soundboard.bassBridgeHeight" label="Bass bridge height" />
+            <SettingSlider name="soundboard.bridgeWidth" label="Bridge width" />
             <Typography variant="subtitle2" component="h4">
                 How the strings lie
             </Typography>

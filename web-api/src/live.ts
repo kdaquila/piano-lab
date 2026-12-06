@@ -6,7 +6,7 @@ import { Type } from 'typebox';
 import { Devices, Key, LogLevel, Problem } from './audio.ts';
 import { ServiceState } from './http.ts';
 import { SettingValues } from './settings.ts';
-import { Soundboard } from './soundboard.ts';
+import { Soundboard, SoundboardModes } from './soundboard.ts';
 
 // --- Commands: client to piano-lab ---------------------------------------------------------------
 
@@ -160,6 +160,12 @@ export const SoundboardEvent = Type.Object({
     soundboard: Soundboard,
 });
 
+/** The soundboard's modes: being solved, then solved; and when a client connects. */
+export const SoundboardModesEvent = Type.Object({
+    type: Type.Literal('soundboardModes'),
+    modes: SoundboardModes,
+});
+
 /** Sent to one client only: a command it sent was invalid or refused. */
 export const ErrorEvent = Type.Object({
     type: Type.Literal('error'),
@@ -180,6 +186,7 @@ export const Event = Type.Union([
     ProblemsEvent,
     ServiceEvent,
     SoundboardEvent,
+    SoundboardModesEvent,
     ErrorEvent,
 ]);
 export type Event = Type.Static<typeof Event>;

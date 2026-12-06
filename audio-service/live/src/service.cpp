@@ -60,6 +60,14 @@ std::string soundboardLine(const settings::Settings& settings) {
     return pipe::eventLine(event);
 }
 
+/// Starts solving the board's modes anew, and says so.
+void solveBoard(const ServiceState& state, const ServiceHooks& hooks,
+                std::vector<std::string>& lines) {
+    hooks.solveBoard(state.settings);
+    lines.push_back(pipe::eventLine(pipe::SoundboardModes{
+        .state = "solving", .cutoff = 0.0, .upTo = 0.0, .count = 0, .lowest = {}, .seconds = 0.0}));
+}
+
 /// A command's outcome: the reply's result, or why it failed.
 using Outcome = std::expected<pipe::Result, Failure>;
 
@@ -130,6 +138,7 @@ Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const loggi
     settings::Values after = settings::valuesOf(state.settings);
     lines.push_back(pipe::eventLine(pipe::SettingsChanged{.values = after}));
     lines.push_back(soundboardLine(state.settings));
+    solveBoard(state, hooks, lines);
     return after;
 }
 
@@ -174,6 +183,7 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
     lines.push_back(pipe::eventLine(pipe::SettingsChanged{.values = after}));
     if (soundboard) {
         lines.push_back(soundboardLine(state.settings));
+        solveBoard(state, hooks, lines);
     }
     return after;
 }

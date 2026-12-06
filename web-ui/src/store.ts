@@ -14,6 +14,7 @@ import type {
     SettingInfo,
     SettingsPreset,
     Soundboard,
+    SoundboardModes,
     SettingValue,
     SettingValues,
 } from '@piano-lab/web-api';
@@ -104,6 +105,8 @@ export interface PianoState {
     problems: Problem[];
     /** The soundboard as piano-lab lays it out from the settings; undefined until it says. */
     soundboard: Soundboard | undefined;
+    /** The soundboard's modes, solved from it; undefined until piano-lab says. */
+    soundboardModes: SoundboardModes | undefined;
     /** The log lines, oldest first, by id. */
     logIds: number[];
     logById: Record<number, LogEntry>;
@@ -141,6 +144,7 @@ export interface PianoActions {
     setLoad(load: AudioLoad): void;
     setProblems(problems: readonly Problem[]): void;
     setSoundboard(soundboard: Soundboard): void;
+    setSoundboardModes(modes: SoundboardModes): void;
     /** A one-off line from this page. */
     addLog(level: LogEntry['level'], message: string, at?: number): void;
     addPianoLabLog(line: PianoLabLogLine): void;
@@ -171,6 +175,7 @@ export const initialState: PianoState = {
     load: undefined,
     problems: [],
     soundboard: undefined,
+    soundboardModes: undefined,
     logIds: [],
     logById: {},
     nextLogId: 1,
@@ -266,6 +271,7 @@ export function createPianoStore() {
         setLoad: (load) => set({ load }),
         setProblems: (problems) => set({ problems: [...problems] }),
         setSoundboard: (soundboard) => set({ soundboard }),
+        setSoundboardModes: (soundboardModes) => set({ soundboardModes }),
         addLog: (level, message, at = Date.now()) =>
             set((state) =>
                 withLogEntry(state, {

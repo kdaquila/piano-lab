@@ -7,6 +7,7 @@
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/live/audio_core.hpp>
+#include <pianolab/live/board_solver.hpp>
 #include <pianolab/live/devices.hpp>
 #include <pianolab/live/monitor.hpp>
 #include <pianolab/live/pipe_io.hpp>
@@ -457,7 +458,31 @@ struct Live {
     std::vector<AudioDeviceType> audioTypes;
     /// Calls `midiDevicesChanged` when MIDI inputs are plugged in or out, while it lives.
     juce::MidiDeviceListConnection midiWatch;
+    /// Solves the soundboard's modes off the main thread (step 6.3).
+    BoardSolver boardSolver;
 };
+
+/// The `soundboardModes` event for a board solved.
+pipe::SoundboardModes modesEvent(const SolvedBoard& solved) {
+    if (!solved.modes) {
+        return {.state = "unsolvable",
+                .cutoff = 0.0,
+                .upTo = 0.0,
+                .count = 0,
+                .lowest = {},
+                .seconds = solved.seconds};
+    }
+    const auto& frequencies = solved.modes->frequencies;
+    constexpr std::size_t lowestShown = 8;
+    return {.state = "solved",
+            .cutoff = solved.modes->cutoff,
+            .upTo = solved.modes->upTo,
+            .count = frequencies.size(),
+            .lowest = {frequencies.begin(),
+                       frequencies.begin() +
+                           static_cast<std::ptrdiff_t>(std::min(lowestShown, frequencies.size()))},
+            .seconds = solved.seconds};
+}
 
 /// The pipe's name for a problem's level.
 std::string_view levelName(logging::LogLevel level) {
@@ -694,6 +719,20 @@ public:
     /// About 30 times a second: see the class.
     void timerCallback() override {
         serve();
+        if (auto solved = live.boardSolver.take()) {
+            const auto event = modesEvent(*solved);
+            if (solved->modes) {
+                logging::info(live.log,
+                              "soundboard solved: {} modes up to {:.0f} Hz (the rib cutoff "
+                              "{:.0f} Hz), in {:.1f} s",
+                              event.count, event.upTo, event.cutoff, event.seconds);
+            } else {
+                logging::warning(live.log,
+                                 "the soundboard can't be solved: its outline crosses itself or "
+                                 "leaves no board inside");
+            }
+            static_cast<void>(writeLine(pipe::eventLine(event)));
+        }
         if (live.rig) {
             Rig& rig = *live.rig;
             flushKeyboard(rig);
@@ -749,6 +788,10 @@ void runService(const ServiceOptions& options, const ServiceLogs& logs,
             .status = [&live] { return status(live); },
             .startRecording = [&live] { return startRecording(live); },
             .stopRecording = [&live] { return stopRecording(live); },
+            .solveBoard =
+                [&live](const settings::Settings& settings) {
+                    live.boardSolver.solve(settings.piano.soundboard, settings.piano.string);
+                },
         };
 
         const auto inbox = std::make_shared<Inbox>();

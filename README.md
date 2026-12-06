@@ -16,6 +16,7 @@ Working on Milestone 1, decay: notes that die away like a piano's, and the tools
 | `sound-engine/` | **The sound engine:** the piano's physics and real-time plumbing, in standard C++ only. Never depends on JUCE, networking or UI code (enforced by the build). |
 | `sound-engine/engine-core` | Key models, the 88-key keyboard, note events and performances (what's played), offline rendering, tuning |
 | `sound-engine/models` | Physical models: strings, hammers, bridge, soundboard |
+| `sound-engine/fem` | Finite elements: banded matrices, the lowest eigenpairs (shift-invert Lanczos), and plates' modes, for the soundboard |
 | `sound-engine/calibration` | Fitting model parameters to measurements and listening tests |
 | `sound-engine/rt` | Real-time plumbing shared with the audio service, such as lock-free queues |
 | `audio-service/` | **The audio service:** the C++ program that runs the engine. Audio devices, MIDI and music files through [JUCE](https://juce.com), settings and recording. It never touches the network: from step 0.6 the TypeScript web server (`web-server/`) drives it. |

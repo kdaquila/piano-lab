@@ -8,6 +8,7 @@
 
 add_library(pianolab_live
     src/audio_core.cpp
+    src/board_solver.cpp
     src/devices.cpp
     src/live_midi.cpp
     src/monitor.cpp
@@ -30,6 +31,7 @@ pianolab_add_tests(pianolab_live_tests
     SOURCES
         tests/live_midi_tests.cpp
         tests/audio_core_tests.cpp
+        tests/board_solver_tests.cpp
         tests/devices_tests.cpp
         tests/problems_tests.cpp
         tests/service_tests.cpp

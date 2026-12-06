@@ -7,12 +7,13 @@ add_library(pianolab_models
     src/mode_kernel_plain.cpp
     src/piano_key.cpp
     src/soundboard.cpp
+    src/soundboard_modes.cpp
     src/string_key.cpp
     src/stretch_tuning.cpp
 )
 add_library(pianolab::models ALIAS pianolab_models)
 target_include_directories(pianolab_models PUBLIC include)
-target_link_libraries(pianolab_models PUBLIC pianolab::engine_core)
+target_link_libraries(pianolab_models PUBLIC pianolab::engine_core pianolab::fem)
 pianolab_set_warnings(pianolab_models)
 
 # The mode kernel's AVX2 build (mode_kernel.hpp). Only this file may use AVX2: the engine runs it
@@ -27,7 +28,7 @@ endif()
 pianolab_add_tests(pianolab_models_tests
     SOURCES tests/string_tests.cpp tests/unison_tests.cpp tests/hammer_tests.cpp
             tests/stretch_tuning_tests.cpp tests/stretch_tests.cpp tests/vector_unit_tests.cpp
-            tests/soundboard_tests.cpp
+            tests/soundboard_tests.cpp tests/soundboard_modes_tests.cpp
     LINK pianolab::models
 )
 if(TARGET pianolab_models_tests)

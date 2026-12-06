@@ -606,6 +606,54 @@ describe('the live hub', () => {
         expect(events(first).at(-1)).toEqual({ type: 'problems', problems: [] });
     });
 
+    it('passes on the soundboard and its modes, and tells new clients the latest', () => {
+        const hub = new LiveHub();
+        const first: string[] = [];
+        hub.add({ bufferedAmount: 0, send: (data) => first.push(data) });
+        const events = (into: string[]) => into.map((data) => JSON.parse(data) as Event);
+        const soundboard = {
+            outline: [
+                { x: 0, y: 0 },
+                { x: 1, y: 0 },
+                { x: 0, y: 1 },
+            ],
+            outlineCrosses: false,
+            ribs: [],
+            ribWidth: 0.025,
+            keys: [],
+        };
+        const solving = {
+            state: 'solving' as const,
+            cutoff: 0,
+            upTo: 0,
+            count: 0,
+            lowest: [],
+            seconds: 0,
+        };
+        const solved = {
+            state: 'solved' as const,
+            cutoff: 1503,
+            upTo: 1503,
+            count: 77,
+            lowest: [82, 108],
+            seconds: 3,
+        };
+        hub.fromService({ event: 'soundboard', params: soundboard });
+        hub.fromService({ event: 'soundboardModes', params: solving });
+        hub.fromService({ event: 'soundboardModes', params: solved });
+        expect(events(first).slice(-3)).toEqual([
+            { type: 'soundboard', soundboard },
+            { type: 'soundboardModes', modes: solving },
+            { type: 'soundboardModes', modes: solved },
+        ]);
+
+        const second: string[] = [];
+        hub.add({ bufferedAmount: 0, send: (data) => second.push(data) });
+        expect(events(second)).toContainEqual({ type: 'soundboard', soundboard });
+        expect(events(second)).toContainEqual({ type: 'soundboardModes', modes: solved });
+        expect(events(second)).not.toContainEqual({ type: 'soundboardModes', modes: solving });
+    });
+
     it('passes on whether a log line says a lasting problem began', () => {
         const hub = new LiveHub();
         const sent: string[] = [];

@@ -230,6 +230,9 @@ export class Live {
             case 'soundboard':
                 store.setSoundboard(value.soundboard);
                 return;
+            case 'soundboardModes':
+                store.setSoundboardModes(value.modes);
+                return;
             case 'error':
                 store.addLog('error', value.message);
                 return;

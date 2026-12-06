@@ -10,6 +10,7 @@ import type {
     ServiceState,
     SettingValues,
     Soundboard,
+    SoundboardModes,
 } from '@piano-lab/web-api';
 import type { RunState } from './audio-service.ts';
 import type { ServiceEvent } from './pipe.ts';
@@ -47,6 +48,7 @@ export class LiveHub {
     #state: ServiceState = 'starting';
     #problems: Problem[] = [];
     #soundboard: Soundboard | undefined;
+    #soundboardModes: SoundboardModes | undefined;
     #logLines: LogLine[] = [];
 
     /** How many clients are connected. */
@@ -66,6 +68,9 @@ export class LiveHub {
         send(client, { type: 'problems', problems: this.#problems });
         if (this.#soundboard !== undefined) {
             send(client, { type: 'soundboard', soundboard: this.#soundboard });
+        }
+        if (this.#soundboardModes !== undefined) {
+            send(client, { type: 'soundboardModes', modes: this.#soundboardModes });
         }
         for (const line of this.#logLines) {
             send(client, line);
@@ -184,6 +189,10 @@ export class LiveHub {
             case 'soundboard':
                 this.#soundboard = event.params;
                 this.broadcast({ type: 'soundboard', soundboard: event.params });
+                return;
+            case 'soundboardModes':
+                this.#soundboardModes = event.params;
+                this.broadcast({ type: 'soundboardModes', modes: event.params });
                 return;
             case 'ready':
                 return;
