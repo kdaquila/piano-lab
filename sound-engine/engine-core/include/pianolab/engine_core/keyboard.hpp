@@ -17,8 +17,32 @@
 #include <type_traits>
 #include <utility>
 #include <variant>
+#include <vector>
 
 namespace pianolab::engine_core {
+
+/// Two channels of the same length, the listener's left and right.
+struct Stereo {
+    std::span<float> left;
+    std::span<float> right;
+
+    [[nodiscard]] std::size_t size() const noexcept { return left.size(); }
+    /// The `count` samples from `offset` on, of both channels.
+    [[nodiscard]] Stereo subspan(std::size_t offset, std::size_t count) const noexcept {
+        return {.left = left.subspan(offset, count), .right = right.subspan(offset, count)};
+    }
+    [[nodiscard]] Stereo subspan(std::size_t offset) const noexcept {
+        return {.left = left.subspan(offset), .right = right.subspan(offset)};
+    }
+};
+
+/// Where a key's sound goes as it's rendered: `body`, the force it puts on what it's built into
+/// (a piano's soundboard), which the keyboard's body turns into sound; and `heard`, what of it
+/// reaches the listener directly. All three spans have the same length.
+struct KeySound {
+    std::span<float> body;
+    Stereo heard;
+};
 
 /// What a key model must provide: a copyable value plus five functions, found by argument-
 /// dependent lookup in the model's namespace. Each takes the current key and returns the new one
@@ -28,14 +52,56 @@ namespace pianolab::engine_core {
 ///
 /// Real-time rules: none of these may allocate, lock, block or do I/O, and all are noexcept.
 template <typename K>
-concept KeyModel =
-    std::copyable<K> && requires(const K& key, float velocity, std::span<float> out) {
-        { strike(key, velocity) } noexcept -> std::same_as<K>;
-        { release(key) } noexcept -> std::same_as<K>;
-        { lift(key) } noexcept -> std::same_as<K>;
-        { renderAdd(key, out) } noexcept -> std::same_as<K>;
-        { isSilent(key) } noexcept -> std::same_as<bool>;
-    };
+concept KeyModel = std::copyable<K> && requires(const K& key, float velocity, KeySound out) {
+    { strike(key, velocity) } noexcept -> std::same_as<K>;
+    { release(key) } noexcept -> std::same_as<K>;
+    { lift(key) } noexcept -> std::same_as<K>;
+    { renderAdd(key, out) } noexcept -> std::same_as<K>;
+    { isSilent(key) } noexcept -> std::same_as<bool>;
+};
+
+/// The most samples a body takes at once: the keys render a whole block (up to `maxBlock`), and
+/// their forces go to the body this many samples at a time.
+inline constexpr std::size_t bodyBlock = 64;
+
+/// What the keys are built into, which turns the force each puts on it into what's heard (a
+/// piano's soundboard): `excite(body, key, force, out)` takes key number `key`'s force over a
+/// stretch of samples, after the key has rendered it. Once every key has, `out` holds what they
+/// sent the listener directly over the stretch, and `ring(body, out)` makes it everything heard
+/// there: the body's own sound added, and the whole at the instrument's level. `adopt(live,
+/// fresh)` gives a ringing body new settings in place, as a key model's `adopt` does (see
+/// `AdoptsSettings`). A stretch is at most `bodyBlock` samples.
+///
+/// Real-time rules as for a key model.
+template <typename B>
+concept Body = std::copyable<B> && requires(B& body, const B& fixed, std::size_t key,
+                                            std::span<const float> force, Stereo out) {
+    { excite(body, key, force, out) } noexcept;
+    { ring(body, out) } noexcept;
+    { isSilent(fixed) } noexcept -> std::same_as<bool>;
+    { adopt(body, fixed) } noexcept;
+};
+
+/// A body that is only the place the keys push on: what's heard of each key is its force there, in
+/// both channels, as it is, added to what the key sends the listener directly. A string's own
+/// sound, measured at its bridge, as the tests of a string model hear it.
+struct AtTheBridge {};
+
+inline void excite(AtTheBridge& /*body*/, std::size_t /*key*/, std::span<const float> force,
+                   Stereo out) noexcept {
+    for (std::size_t i = 0; i < force.size(); ++i) {
+        out.left[i] += force[i];
+        out.right[i] += force[i];
+    }
+}
+
+inline void ring(AtTheBridge& /*body*/, Stereo /*out*/) noexcept {}
+
+[[nodiscard]] inline bool isSilent(const AtTheBridge& /*body*/) noexcept {
+    return true;
+}
+
+inline void adopt(AtTheBridge& /*live*/, const AtTheBridge& /*fresh*/) noexcept {}
 
 /// The 88 key models, kept on the heap: a key with many modes is kilobytes, so a whole keyboard
 /// is far too big for a thread's stack, least of all an audio driver's. A value type otherwise:
@@ -77,14 +143,16 @@ private:
     std::unique_ptr<std::array<K, keyCount>> keys;
 };
 
-/// All 88 keys, each holding its model for the life of the engine, plus what went wrong so far.
+/// All 88 keys, each holding its model for the life of the engine, the body they're built into,
+/// and what went wrong so far.
 ///
 /// There is no voice pool and no voice stealing: re-striking a key excites the same model again,
 /// as on a real piano. Make one with `makeKeyboard`. Its keys are on the heap (see `KeyArray`), so
 /// the audio thread must never destroy one: it passes those it's done with back (see the audio
 /// service's `AudioLinks::spentKeyboards`).
-template <KeyModel K> struct Keyboard {
+template <KeyModel K, Body B = AtTheBridge> struct Keyboard {
     KeyArray<K> keys;
+    B body;
     /// The longest stretch handed to a key model at once. Longer blocks are split.
     std::size_t maxBlock = 1;
     /// What the keyboard has recovered from so far.
@@ -94,23 +162,35 @@ template <KeyModel K> struct Keyboard {
     std::array<bool, keyCount> keysDown{};
     /// Whether the sustain pedal is down, lifting every damper.
     bool sustain = false;
+    /// Room for every key's force on the body over a block, a row of `maxBlock` samples a key,
+    /// while it's handed on.
+    std::vector<float> force;
 };
 
-/// Builds a keyboard for a validated render configuration, calling `makeKey(note)` once per key
-/// (A0 to C8). The factory is where each model gets prepared for the sample rate. Setup code:
-/// may allocate; can't fail, because the configuration is already valid.
-template <KeyModel K, std::invocable<int> F>
+/// Builds a keyboard on `body` for a validated render configuration, calling `makeKey(note)` once
+/// per key (A0 to C8). The factory is where each model gets prepared for the sample rate. Setup
+/// code: may allocate; can't fail, because the configuration is already valid.
+template <KeyModel K, Body B, std::invocable<int> F>
     requires std::same_as<std::invoke_result_t<F&, int>, K>
-[[nodiscard]] Keyboard<K> makeKeyboard(const Valid<RenderConfig>& render, F makeKey) {
-    Keyboard<K> keyboard{.keys = {},
-                         .maxBlock = render->maxBlock,
-                         .diagnostics = {},
-                         .keysDown = {},
-                         .sustain = false};
+[[nodiscard]] Keyboard<K, B> makeKeyboard(const Valid<RenderConfig>& render, B body, F makeKey) {
+    Keyboard<K, B> keyboard{.keys = {},
+                            .body = std::move(body),
+                            .maxBlock = render->maxBlock,
+                            .diagnostics = {},
+                            .keysDown = {},
+                            .sustain = false,
+                            .force = std::vector<float>(keyCount * render->maxBlock, 0.0F)};
     for (std::size_t index = 0; index < keyCount; ++index) {
         keyboard.keys[index] = makeKey(lowestNote + static_cast<int>(index));
     }
     return keyboard;
+}
+
+/// The same, heard at the bridge (see `AtTheBridge`).
+template <KeyModel K, std::invocable<int> F>
+    requires std::same_as<std::invoke_result_t<F&, int>, K>
+[[nodiscard]] Keyboard<K> makeKeyboard(const Valid<RenderConfig>& render, F makeKey) {
+    return makeKeyboard<K>(render, AtTheBridge{}, std::move(makeKey));
 }
 
 /// Replaces NaN and infinite samples with silence, recording each one. Returns how many it fixed.
@@ -121,7 +201,8 @@ std::size_t replaceNonFinite(std::span<float> out, Diagnostics& diagnostics) noe
 /// string, so one still ringing after its key came up rings on; coming up, it lets the dampers
 /// fall on every key that isn't down. Notes off the keyboard are ignored and velocities outside 0-1
 /// are clamped; both are recorded.
-template <KeyModel K> void apply(Keyboard<K>& keyboard, const NoteEvent& event) noexcept {
+template <KeyModel K, Body B>
+void apply(Keyboard<K, B>& keyboard, const NoteEvent& event) noexcept {
     if (const auto* on = std::get_if<NoteOn>(&event)) {
         const auto index = keyIndex(on->note);
         if (!index) {
@@ -167,32 +248,63 @@ concept AdoptsSettings = KeyModel<K> && requires(const K& live, const K& fresh) 
 };
 
 /// Gives every key of `live` the settings of the matching key in `fresh`, a keyboard built from
-/// new settings at the same sample rate, and takes its `maxBlock`. Sounding keys carry on (see
-/// the model's `adopt`), and the diagnostics are kept. Real-time safe: never allocates, locks or
-/// throws, so the audio thread can call it between blocks.
-template <AdoptsSettings K>
-void adoptSettings(Keyboard<K>& live, const Keyboard<K>& fresh) noexcept {
+/// new settings at the same sample rate, and takes its body's settings and its `maxBlock`.
+/// Sounding keys and a ringing body carry on (see the models' `adopt`), and the diagnostics are
+/// kept. Real-time safe: never allocates, locks or throws, so the audio thread can call it between
+/// blocks.
+template <AdoptsSettings K, Body B>
+void adoptSettings(Keyboard<K, B>& live, const Keyboard<K, B>& fresh) noexcept {
     for (std::size_t index = 0; index < keyCount; ++index) {
         live.keys[index] = adopt(live.keys[index], fresh.keys[index]);
     }
+    adopt(live.body, fresh.body);
     live.maxBlock = fresh.maxBlock;
 }
 
-/// True when every key is silent, so rendering more would only add zeros.
-template <KeyModel K> [[nodiscard]] bool allSilent(const Keyboard<K>& keyboard) noexcept {
-    return std::ranges::all_of(keyboard.keys, [](const K& key) { return isSilent(key); });
+/// True when every key and the body are silent, so rendering more would only add zeros.
+template <KeyModel K, Body B>
+[[nodiscard]] bool allSilent(const Keyboard<K, B>& keyboard) noexcept {
+    return isSilent(keyboard.body) &&
+           std::ranges::all_of(keyboard.keys, [](const K& key) { return isSilent(key); });
 }
 
-/// Adds every sounding key into `out`, handing models at most `maxBlock` samples at a time.
-template <KeyModel K> void renderSpan(Keyboard<K>& keyboard, std::span<float> out) noexcept {
-    // Keyboard is a plain struct, so guard against a hand-built one with maxBlock 0.
-    const std::size_t step = std::max<std::size_t>(keyboard.maxBlock, 1);
+/// Renders every sounding key and the body into `out`, which must start silent, handing models at
+/// most `maxBlock` samples at a time: each key renders its force on the body and what it sends the
+/// listener directly; then, `bodyBlock` samples at a time, the body takes every key's force and
+/// rings, and makes that what's heard. (The keys render the whole block at once because handing
+/// one a stretch costs a copy of it: a string key's state is large.)
+template <KeyModel K, Body B> void renderSpan(Keyboard<K, B>& keyboard, Stereo out) noexcept {
+    // Keyboard is a plain struct, so guard against a hand-built one with maxBlock 0 or no room.
+    std::array<float, keyCount> spare{};
+    const std::size_t room = keyboard.force.size() / keyCount;
+    const std::span<float> rows =
+        room > 0 ? std::span<float>(keyboard.force) : std::span<float>(spare);
+    const std::size_t stride = std::max<std::size_t>(room, 1);
+    const std::size_t step = std::clamp<std::size_t>(keyboard.maxBlock, 1, stride);
+    std::array<bool, keyCount> sounding{};
     for (std::size_t start = 0; start < out.size(); start += step) {
-        const auto chunk = out.subspan(start, std::min(step, out.size() - start));
-        for (auto& key : keyboard.keys) {
-            if (!isSilent(key)) {
-                key = renderAdd(key, chunk);
+        const std::size_t length = std::min(step, out.size() - start);
+        const Stereo chunk = out.subspan(start, length);
+        for (std::size_t index = 0; index < keyCount; ++index) {
+            K& key = keyboard.keys[index];
+            sounding[index] = !isSilent(key);
+            if (sounding[index]) {
+                const std::span<float> force = rows.subspan(index * stride, length);
+                std::ranges::fill(force, 0.0F);
+                key = renderAdd(key, KeySound{.body = force, .heard = chunk});
             }
+        }
+        for (std::size_t piece = 0; piece < length; piece += bodyBlock) {
+            const std::size_t count = std::min(bodyBlock, length - piece);
+            const Stereo part = chunk.subspan(piece, count);
+            for (std::size_t index = 0; index < keyCount; ++index) {
+                if (sounding[index]) {
+                    excite(keyboard.body, index,
+                           std::span<const float>(rows.subspan((index * stride) + piece, count)),
+                           part);
+                }
+            }
+            ring(keyboard.body, part);
         }
     }
 }
@@ -203,10 +315,10 @@ template <KeyModel K> void renderSpan(Keyboard<K>& keyboard, std::span<float> ou
 /// Real-time safe: never allocates, never throws, never stops. Problems (an oversized block,
 /// unsorted or late events, non-finite samples) are fixed up and recorded in the keyboard's
 /// diagnostics.
-template <KeyModel K>
-void render(Keyboard<K>& keyboard, std::span<float> out,
-            std::span<const TimedEvent> events) noexcept {
-    std::ranges::fill(out, 0.0F);
+template <KeyModel K, Body B>
+void render(Keyboard<K, B>& keyboard, Stereo out, std::span<const TimedEvent> events) noexcept {
+    std::ranges::fill(out.left, 0.0F);
+    std::ranges::fill(out.right, 0.0F);
     if (out.size() > keyboard.maxBlock) {
         record(keyboard.diagnostics, "block longer than maxBlock; rendered in chunks");
     }
@@ -229,7 +341,8 @@ void render(Keyboard<K>& keyboard, std::span<float> out,
     }
     renderSpan(keyboard, out.subspan(position));
 
-    replaceNonFinite(out, keyboard.diagnostics);
+    replaceNonFinite(out.left, keyboard.diagnostics);
+    replaceNonFinite(out.right, keyboard.diagnostics);
 }
 
 } // namespace pianolab::engine_core

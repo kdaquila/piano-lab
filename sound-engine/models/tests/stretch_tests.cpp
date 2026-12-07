@@ -38,7 +38,7 @@ std::size_t seconds(double s) {
     return static_cast<std::size_t>(std::lround(s * sampleRate));
 }
 
-const models::StringKey& stringKey(const models::PianoKeyboard& keyboard, int note) {
+const models::StringKey& stringKey(const models::StringKeyboard& keyboard, int note) {
     return std::get<models::StringKey>(
         keyboard.keys.at(static_cast<std::size_t>(note - ec::lowestNote)));
 }
@@ -53,8 +53,8 @@ std::vector<float> play(models::StringKey key, float velocity, std::size_t lengt
     }
     std::vector<float> out(length);
     for (std::size_t at = 0; at < length; at += models::chunkSize) {
-        key = models::renderAdd(
-            key, std::span(out).subspan(at, std::min(models::chunkSize, length - at)));
+        key = models::renderAdd(key, models::testing::atBridge(std::span(out).subspan(
+                                         at, std::min(models::chunkSize, length - at))));
     }
     return out;
 }
@@ -176,9 +176,11 @@ TEST_CASE("a loud note's stretch is a few cents at most across the keyboard") {
         INFO("note " << note);
         models::StringKey key = models::strike(stringKey(keyboard, note), 1.0F);
         std::vector<float> out(seconds(2.0));
-        key = models::renderAdd(key, std::span(out).first(seconds(0.05)));
+        key =
+            models::renderAdd(key, models::testing::atBridge(std::span(out).first(seconds(0.05))));
         const double early = cents(key.state.stretch);
-        key = models::renderAdd(key, std::span(out).subspan(seconds(0.05)));
+        key = models::renderAdd(key,
+                                models::testing::atBridge(std::span(out).subspan(seconds(0.05))));
         const double late = cents(key.state.stretch);
         INFO("early " << early << " cents, late " << late);
         CHECK(early > 0.5);
@@ -186,7 +188,8 @@ TEST_CASE("a loud note's stretch is a few cents at most across the keyboard") {
         CHECK(late < early / 2.0);
 
         models::StringKey softly = models::strike(stringKey(keyboard, note), 0.5F);
-        softly = models::renderAdd(softly, std::span(out).first(seconds(0.05)));
+        softly = models::renderAdd(softly,
+                                   models::testing::atBridge(std::span(out).first(seconds(0.05))));
         CHECK(cents(softly.state.stretch) < early / 10.0);
     }
 }
@@ -312,7 +315,7 @@ TEST_CASE("soft playing doesn't stretch the strings audibly") {
         CHECK(rms(added) < 0.01 * rms(without));
         models::StringKey key = models::strike(stringKey(keyboard, note), 0.25F);
         std::vector<float> out(seconds(0.05));
-        key = models::renderAdd(key, out);
+        key = models::renderAdd(key, models::testing::atBridge(out));
         CHECK(cents(key.state.stretch) < 0.05);
     }
 }
@@ -323,13 +326,16 @@ TEST_CASE("the longitudinal modes stop being driven once they fade beyond hearin
     const auto keyboard = models::testing::makeTestKeyboard(models::testing::unisonConfig());
     models::StringKey key = models::strike(stringKey(keyboard, c4), 1.0F);
     std::vector<float> out(seconds(1.0));
-    key = models::renderAdd(key, std::span(out).first(models::chunkSize));
+    key =
+        models::renderAdd(key, models::testing::atBridge(std::span(out).first(models::chunkSize)));
     CHECK(key.state.stretching);
-    key = models::renderAdd(key, std::span(out).subspan(models::chunkSize));
+    key = models::renderAdd(key,
+                            models::testing::atBridge(std::span(out).subspan(models::chunkSize)));
     CHECK_FALSE(key.state.stretching);
     CHECK_FALSE(models::isSilent(key));
     key = models::strike(key, 1.0F);
-    key = models::renderAdd(key, std::span(out).first(models::chunkSize));
+    key =
+        models::renderAdd(key, models::testing::atBridge(std::span(out).first(models::chunkSize)));
     CHECK(key.state.stretching);
 }
 
@@ -343,7 +349,7 @@ TEST_CASE("a stretching string's sound doesn't depend on how it's cut into block
     std::size_t at = 0;
     for (std::size_t block = 1; at < cut.size(); block = (block * 7 % 101) + 1) {
         const std::size_t length = std::min(block, cut.size() - at);
-        key = models::renderAdd(key, std::span(cut).subspan(at, length));
+        key = models::renderAdd(key, models::testing::atBridge(std::span(cut).subspan(at, length)));
         at += length;
     }
     CHECK(cut == whole);

@@ -151,11 +151,14 @@ void collectEvents(AudioState& state, AudioLinks& links) noexcept {
     }
 }
 
-/// Raises `links.peak` to the loudest sample in `out`, unless it's already higher.
-void raisePeak(AudioLinks& links, std::span<const float> out) noexcept {
+/// Raises `links.peak` to the loudest sample in either channel of `out`, unless it's already
+/// higher.
+void raisePeak(AudioLinks& links, engine_core::Stereo out) noexcept {
     float loudest = 0.0F;
-    for (const float sample : out) {
-        loudest = std::max(loudest, std::abs(sample));
+    for (const auto channel : {out.left, out.right}) {
+        for (const float sample : channel) {
+            loudest = std::max(loudest, std::abs(sample));
+        }
     }
     float current = links.peak.load(std::memory_order_relaxed);
     while (loudest > current &&
@@ -164,12 +167,13 @@ void raisePeak(AudioLinks& links, std::span<const float> out) noexcept {
 }
 
 /// Copies `out` to the recorder in chunks, tagged with `session`. Counts what doesn't fit.
-void sendToRecorder(AudioLinks& links, std::uint32_t session, std::span<const float> out) noexcept {
+void sendToRecorder(AudioLinks& links, std::uint32_t session, engine_core::Stereo out) noexcept {
     RecordedChunk chunk;
     chunk.session = session;
     for (std::size_t start = 0; start < out.size(); start += recordedChunkSamples) {
         const auto part = out.subspan(start, std::min(recordedChunkSamples, out.size() - start));
-        std::ranges::copy(part, chunk.samples.begin());
+        std::ranges::copy(part.left, chunk.left.begin());
+        std::ranges::copy(part.right, chunk.right.begin());
         chunk.count = static_cast<std::uint32_t>(part.size());
         if (!links.recording.tryPush(chunk)) {
             links.droppedRecordingSamples.fetch_add(part.size(), std::memory_order_relaxed);
@@ -296,7 +300,7 @@ float takePeak(AudioLinks& links) noexcept {
     return links.peak.exchange(0.0F, std::memory_order_relaxed);
 }
 
-void processBlock(AudioState& state, AudioLinks& links, std::span<float> out) noexcept {
+void processBlock(AudioState& state, AudioLinks& links, engine_core::Stereo out) noexcept {
     while (auto keyboard = links.keyboards.tryPop()) {
         engine_core::adoptSettings(state.keyboard, *keyboard);
         // Sent back to be freed: moving it hands its keys over, so nothing is freed here. The
@@ -318,7 +322,7 @@ void processBlock(AudioState& state, AudioLinks& links, std::span<float> out) no
                             events);
         events = {};
     }
-    if (out.empty() && !events.empty()) {
+    if (out.size() == 0 && !events.empty()) {
         engine_core::render(state.keyboard, out, events); // a zero-length block still plays notes
     }
 

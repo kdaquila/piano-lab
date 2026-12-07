@@ -57,8 +57,9 @@ static_assert(sizeof(HeldKeys) * 8 >= engine_core::keyCount);
 /// A piece of the output on its way to the recorder.
 struct RecordedChunk {
     std::uint32_t session = 0; ///< which recording it belongs to
-    std::uint32_t count = 0;   ///< how many of `samples` are used
-    std::array<float, recordedChunkSamples> samples{};
+    std::uint32_t count = 0;   ///< how many of each channel's samples are used
+    std::array<float, recordedChunkSamples> left{};
+    std::array<float, recordedChunkSamples> right{};
 };
 
 /// Everything the audio thread shares with other threads: one lock-free queue per pair of
@@ -192,7 +193,8 @@ struct AudioState {
 [[nodiscard]] AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config,
                                         const models::BoardModes* modes);
 
-/// Renders one block of output into `out` (overwriting it). The audio callback's whole job:
+/// Renders one block of output, both channels, into `out` (overwriting it). The audio callback's
+/// whole job:
 ///   1. gives the keys the settings of any new keyboard waiting (the newest last), so ringing
 ///      notes carry on with the new settings;
 ///   2. takes every note waiting in the input queues and applies them at the start of the block,
@@ -203,6 +205,6 @@ struct AudioState {
 ///   5. while recording, copies the block to the recorder (counting what doesn't fit);
 ///   6. sends the engine's diagnostics to the monitor when they change.
 /// Real-time safe: never allocates, locks, blocks or throws.
-void processBlock(AudioState& state, AudioLinks& links, std::span<float> out) noexcept;
+void processBlock(AudioState& state, AudioLinks& links, engine_core::Stereo out) noexcept;
 
 } // namespace pianolab::live

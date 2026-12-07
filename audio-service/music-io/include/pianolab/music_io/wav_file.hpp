@@ -10,7 +10,7 @@
 
 namespace pianolab::music_io {
 
-/// A mono 32-bit float WAV file written a piece at a time, for recordings whose length isn't
+/// A stereo 32-bit float WAV file written a piece at a time, for recordings whose length isn't
 /// known in advance. The same format as `encodeWav`.
 ///
 /// It writes to `<path>.partial` and only renames that into place when finished, so a recording
@@ -36,11 +36,13 @@ public:
     /// Finishes the file if `finish` wasn't called, ignoring any error.
     ~WavFileWriter();
 
-    /// Adds `samples` to the end of the file. Returns an `Error` if they can't be written, or if
-    /// the file would grow past `maxWavSamples`; the samples written so far are kept.
-    [[nodiscard]] std::expected<void, engine_core::Error> append(std::span<const float> samples);
+    /// Adds `left` and `right` (as long as each other) to the end of the file. Returns an `Error`
+    /// if they can't be written, if their lengths differ, or if the file would grow past
+    /// `maxWavSamples`; the samples written so far are kept.
+    [[nodiscard]] std::expected<void, engine_core::Error> append(std::span<const float> left,
+                                                                 std::span<const float> right);
 
-    /// How many samples have been written so far.
+    /// How many samples, in each channel, have been written so far.
     [[nodiscard]] std::size_t samplesWritten() const noexcept;
 
     /// Completes the file's header and moves it to its final name, replacing any file there.

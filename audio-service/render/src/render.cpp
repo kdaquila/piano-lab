@@ -190,7 +190,7 @@ std::expected<Summary, Error> renderFile(const Options& options) {
                          keyboard.diagnostics.total, keyboard.diagnostics.last)});
     }
 
-    const auto wav = music_io::encodeWav(result.samples, sampleRate);
+    const auto wav = music_io::encodeWav(result.samples.left, result.samples.right, sampleRate);
     if (!wav) {
         return std::unexpected(wav.error());
     }

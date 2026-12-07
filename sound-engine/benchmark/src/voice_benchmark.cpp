@@ -104,7 +104,9 @@ double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest,
     for (int note = lowest; note <= highest; ++note) {
         strikes.push_back(ec::noteOn(0, note, 1.0F));
     }
-    std::vector<float> block(blockSize);
+    std::vector<float> left(blockSize);
+    std::vector<float> right(blockSize);
+    const ec::Stereo block{.left = std::span(left), .right = std::span(right)};
     const auto start = std::chrono::steady_clock::now();
     for (std::size_t done = 0; done < samples; done += blockSize) {
         const auto events = done == 0 ? std::span<const ec::TimedEvent>(strikes)
@@ -112,7 +114,7 @@ double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest,
         ec::render(keyboard, block, events);
     }
     const double took = secondsSince(start);
-    sink = sink + static_cast<double>(block.back());
+    sink = sink + static_cast<double>(left.back()) + static_cast<double>(right.back());
     return took;
 }
 

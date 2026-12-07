@@ -60,7 +60,7 @@ std::expected<WavFileWriter, Error> WavFileWriter::create(const std::filesystem:
     const auto options =
         juce::AudioFormatWriterOptions{}
             .withSampleRate(sampleRate)
-            .withNumChannels(1)
+            .withNumChannels(2)
             .withBitsPerSample(32)
             .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
     juce::WavAudioFormat format;
@@ -85,25 +85,29 @@ WavFileWriter::~WavFileWriter() {
     }
 }
 
-std::expected<void, Error> WavFileWriter::append(std::span<const float> samples) {
+std::expected<void, Error> WavFileWriter::append(std::span<const float> left,
+                                                 std::span<const float> right) {
     if (!impl || !impl->writer) {
         return std::unexpected(Error{"the WAV file is already finished"});
     }
-    if (samples.size() > maxWavSamples - impl->written) {
+    if (left.size() != right.size()) {
+        return std::unexpected(Error{"a WAV file's two channels must be as long as each other"});
+    }
+    if (left.size() > maxWavSamples - impl->written) {
         return std::unexpected(Error{
             std::format("{} is full (a WAV file must stay under 4 GiB)", displayPath(impl->path))});
     }
     // The writer takes an int count, so large pieces go in chunks.
     constexpr std::size_t chunk = 65'536;
-    for (std::size_t start = 0; start < samples.size(); start += chunk) {
-        const auto part = samples.subspan(start, std::min(chunk, samples.size() - start));
-        const std::array<const float*, 1> channels{part.data()};
-        if (!impl->writer->writeFromFloatArrays(channels.data(), 1,
-                                                static_cast<int>(part.size()))) {
+    for (std::size_t start = 0; start < left.size(); start += chunk) {
+        const std::size_t count = std::min(chunk, left.size() - start);
+        const std::array<const float*, 2> channels{left.subspan(start, count).data(),
+                                                   right.subspan(start, count).data()};
+        if (!impl->writer->writeFromFloatArrays(channels.data(), 2, static_cast<int>(count))) {
             return std::unexpected(
                 Error{std::format("can't write {}", displayPath(impl->partial))});
         }
-        impl->written += part.size();
+        impl->written += count;
     }
     return {};
 }

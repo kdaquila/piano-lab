@@ -142,6 +142,20 @@ def midi_file(notes: list[Note], pedal: list[Pedal] | None = None) -> bytes:
     return header + b"MTrk" + len(track).to_bytes(4, "big") + track
 
 
+def at_full_scale(settings: str) -> str:
+    """`settings` (TOML) played at full scale (`string.gain` 1) unless they set the gain. Heard
+    through the board at the player's ears (step 6.5), the built-in level leaves a soft note some
+    55 dB down, where the analysis starts to miss it; the tests measure the physics, not the level,
+    so they play 12 dB up."""
+    if re.search(r"^gain = ", settings, flags=re.MULTILINE):
+        return settings
+    if settings and not settings.endswith("\n"):
+        settings += "\n"
+    if "[string]\n" in settings:
+        return settings.replace("[string]\n", "[string]\ngain = 1.0\n", 1)
+    return settings + "[string]\ngain = 1.0\n"
+
+
 def one_string(settings: str) -> str:
     """`settings` (TOML) with one string a key, in place of any stringing they set."""
     line = f"strings = [[{LOWEST_KEY}, 1]]\n"
@@ -178,12 +192,14 @@ def play(
     unisons: bool = False,
 ) -> Played:
     """Renders `notes` and the sustain `pedal` moves, written as a MusicXML score (or a MIDI file,
-    `as_midi`), with piano-lab's built-in settings plus `settings` (TOML), and measures the
-    result. The user's own settings.toml never applies.
+    `as_midi`), with piano-lab's built-in settings plus `settings` (TOML), at full scale unless
+    they set the gain (`at_full_scale`), and measures the result. The user's own settings.toml
+    never applies.
 
     Each key has one string unless `unisons`: most tests measure a string's own physics, which the
     beats of a key's other strings would blur. With `unisons`, the keys are strung as the built-in
     piano is."""
+    settings = at_full_scale(settings)
     if not unisons:
         settings = one_string(settings)
     folder.mkdir(parents=True, exist_ok=True)

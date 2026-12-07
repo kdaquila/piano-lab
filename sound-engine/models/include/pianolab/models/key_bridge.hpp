@@ -22,6 +22,9 @@ struct BridgeMode {
     /// The square of the mode's mass-normalised shape at the bridge point, in 1/kg: how much of
     /// the push there goes into the mode, and how much of the mode shows there.
     double weight = 0.0;
+    /// The mode's mass-normalised shape there itself, in 1/sqrt(kg), its sign included: how the
+    /// push there drives it, and so how it's heard (`BoardSound`).
+    double shape = 0.0;
 };
 
 /// A strip of the board between two ribs, as a waveguide (Boutillon and Ege 2013, section 3).
@@ -57,6 +60,8 @@ struct KeyBridge {
     /// The spruce there: sqrt(D1 / rho h), in m^2/s, D1 its bending stiffness along the grain
     /// (across the ribs); zeta = sqrt(D1 / D2), and gamma = D3 / sqrt(D1 D2) (eqs. 5 to 7).
     double rigidity = 0.0;
+    /// kg/m^2: the spruce's mass per area there.
+    double surfaceMass = 0.0;
     double zeta = 1.0;
     double gamma = 0.0;
 };

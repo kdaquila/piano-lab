@@ -3,6 +3,7 @@
 
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/note_event.hpp>
+#include <pianolab/engine_core/render_offline.hpp>
 #include <pianolab/live/audio_core.hpp>
 #include <pianolab/live/monitor.hpp>
 #include <pianolab/live/recorder.hpp>
@@ -65,14 +66,25 @@ std::array<std::uint8_t, 3> noteOffBytes(int note) {
     return {0x80, static_cast<std::uint8_t>(note), 0};
 }
 
-/// Plays `blocks` device blocks through the audio core and returns all the output.
+/// Adds both channels of `block` to the end of `output`, interleaved (left, right, left, ...), as
+/// a stereo WAV file holds them.
+void interleave(std::vector<float>& output, ec::Stereo block) {
+    for (std::size_t i = 0; i < block.size(); ++i) {
+        output.push_back(block.left[i]);
+        output.push_back(block.right[i]);
+    }
+}
+
+/// Plays `blocks` device blocks through the audio core and returns all the output, its two
+/// channels interleaved.
 std::vector<float> play(live::AudioState& state, live::AudioLinks& links, std::size_t blocks,
                         std::size_t size = blockSize) {
     std::vector<float> output;
-    std::vector<float> block(size);
+    ec::StereoSamples block;
+    block.resize(size);
     for (std::size_t index = 0; index < blocks; ++index) {
-        live::processBlock(state, links, block);
-        output.insert(output.end(), block.begin(), block.end());
+        live::processBlock(state, links, block.span(0, size));
+        interleave(output, block.span(0, size));
     }
     return output;
 }
@@ -83,12 +95,13 @@ std::vector<float> reference(const std::vector<ec::TimedEvent>& firstBlockEvents
                              std::size_t blocks) {
     auto keyboard = models::makePianoKeyboard(testConfig(), &pianolab::testing::builtInBoard());
     std::vector<float> output;
-    std::vector<float> block(blockSize);
+    ec::StereoSamples block;
+    block.resize(blockSize);
     for (std::size_t index = 0; index < blocks; ++index) {
-        ec::render(keyboard, block,
+        ec::render(keyboard, block.span(0, blockSize),
                    index == 0 ? std::span<const ec::TimedEvent>(firstBlockEvents)
                               : std::span<const ec::TimedEvent>{});
-        output.insert(output.end(), block.begin(), block.end());
+        interleave(output, block.span(0, blockSize));
     }
     return output;
 }
@@ -135,7 +148,7 @@ struct TempFolder {
     }
 };
 
-/// The samples of the mono WAV file at `path`.
+/// The samples of the stereo WAV file at `path`, its two channels interleaved.
 std::vector<float> readWav(const std::filesystem::path& path) {
     const auto bytes = pianolab::music_io::readBytes(path);
     REQUIRE(bytes);
@@ -145,10 +158,15 @@ std::vector<float> readWav(const std::filesystem::path& path) {
     REQUIRE(reader != nullptr);
     REQUIRE(reader->sampleRate == sampleRate);
     const auto length = static_cast<int>(reader->lengthInSamples);
-    juce::AudioBuffer<float> buffer(1, length);
-    REQUIRE(reader->read(&buffer, 0, length, 0, true, false));
-    const float* samples = buffer.getReadPointer(0);
-    return {samples, samples + length};
+    REQUIRE(reader->numChannels == 2);
+    juce::AudioBuffer<float> buffer(2, length);
+    REQUIRE(reader->read(&buffer, 0, length, 0, true, true));
+    std::vector<float> samples;
+    for (int i = 0; i < length; ++i) {
+        samples.push_back(buffer.getSample(0, i));
+        samples.push_back(buffer.getSample(1, i));
+    }
+    return samples;
 }
 
 } // namespace
@@ -233,7 +251,8 @@ TEST_CASE("a recording holds exactly what was played") {
 
     REQUIRE(summary);
     CHECK(summary->file == path);
-    CHECK(summary->seconds == static_cast<double>(played.size()) / sampleRate);
+    CHECK(summary->seconds ==
+          static_cast<double>(played.size()) / 2.0 / sampleRate); // two channels
     CHECK_FALSE(recorder.recording());
     CHECK(readWav(path) == played);
     CHECK(links->droppedRecordingSamples.load() == 0);

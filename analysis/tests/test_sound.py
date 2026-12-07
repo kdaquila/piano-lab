@@ -132,6 +132,26 @@ def own_partials(midi: int, found: list[Partial], pitch: float) -> dict[int, Par
     return own
 
 
+def fundamental_of(note: Heard) -> Partial:
+    """The partial at `note`'s first pitch: not the lowest heard, as the board's lowest modes ring
+    faintly under every note (step 6.5)."""
+    pitch = note.pitches[0].hz
+    return min(note.partials, key=lambda p: abs(p.hz - pitch))
+
+
+#: The board's modes ring below this (the built-in grand's highest solved mode is about 1.2 kHz).
+BOARD_MODES_BELOW_HZ = 1500.0
+#: Struck once, the board's modes ring this far under the note's loudest partial, and more.
+BOARD_MODES_UNDER_DB = 30.0
+
+
+def is_board_mode(p: Partial, note: Heard) -> bool:
+    """Whether `p` may be one of the board's modes ringing faintly under `note` (step 6.5): low, and
+    far under the note's loudest partial."""
+    loudest = max(q.db for q in note.partials)
+    return p.hz < BOARD_MODES_BELOW_HZ and p.db < loudest - BOARD_MODES_UNDER_DB
+
+
 def is_stretched(midi: int, hz: float, within: float, pitch: float) -> bool:
     """Whether `hz` is what a loud string's stretch adds to `midi`'s note (step 5.3): a phantom
     partial, within `within` (a fraction) of the sum of two partials, or a longitudinal mode,
@@ -235,8 +255,9 @@ def test_the_tuning_reference_moves_every_pitch(tmp_path: Path) -> None:
 
 
 def test_a_full_strike_is_loud_but_doesnt_clip(tmp_path: Path) -> None:
-    """One key at full velocity. (Several together can clip for now: nothing limits the sum.)"""
-    played = play([Note(A4, start=0.0, beats=1.0)], tmp_path)
+    """One key, strung as the built-in piano is, at full velocity: full scale is the loudest key's
+    strike (step 6.5). (Several together can clip for now: nothing limits the sum.)"""
+    played = play([Note(A4, start=0.0, beats=1.0)], tmp_path, unisons=True)
     assert played.report.sample_peak_db < 0.0
     (note,) = played.report.notes
     assert note.peak_db > -20.0
@@ -288,7 +309,7 @@ def held_pace(note: Heard, stage: DecayStage) -> bool:
     """Whether a held note's level falls at about its fundamental's pace, as measured: no slower,
     and at most twice as fast, as its higher partials, which the board takes more from, die
     sooner."""
-    fundamental = note.partials[0].t60
+    fundamental = fundamental_of(note).t60
     if stage.t60 is None or fundamental is None:
         return False
     return 0.5 * fundamental < stage.t60 <= fundamental * 1.03
@@ -301,7 +322,7 @@ def test_a_held_note_dies_away_in_its_decay_time(midi: int, tmp_path: Path) -> N
     beats = 1.0 if midi == 108 else 3.0
     played = play([Note(midi, start=0.0, beats=beats, loudness=plainly(midi))], tmp_path)
     (note,) = played.report.notes
-    fundamental = note.partials[0]
+    fundamental = fundamental_of(note)
     assert on_board(midi, fundamental.hz), fundamental.hz
     assert decays_on_board(midi, 1, fundamental.t60), fundamental.t60
 
@@ -395,7 +416,7 @@ def test_a_note_sounds_its_stiff_strings_partials(midi: int, tmp_path: Path) -> 
     for p in note.partials:
         own = partial_hz(midi, partial_number(midi, p.hz, pitch), pitch)
         within = abs(cents_apart(p.hz, own)) <= PARTIAL_CENTS
-        assert within or is_stretched(midi, p.hz, 0.002, pitch), p.hz
+        assert within or is_stretched(midi, p.hz, 0.002, pitch) or is_board_mode(p, note), p.hz
     assert all(p.hz < played.audio.rate / 2 for p in note.partials)
     if midi == 108:
         # C8 (4186 Hz) is stiff enough that only 4 partials fit below 24 kHz: its 5th would sound
@@ -592,7 +613,7 @@ def test_more_detail_adds_partials_and_changes_nothing_else(tmp_path: Path) -> N
     assert len(one.partials) == 1
     assert len(every.partials) > 5
     assert every.pitches[0].hz == pytest.approx(one.pitches[0].hz, abs=0.01)
-    assert every.partials[0].t60 == pytest.approx(one.partials[0].t60, rel=0.03)
+    assert fundamental_of(every).t60 == pytest.approx(fundamental_of(one).t60, rel=0.03)
     assert loud_rich.report.sample_peak_db == pytest.approx(
         loud_sine.report.sample_peak_db, abs=0.3
     )

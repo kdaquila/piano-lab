@@ -64,9 +64,14 @@ TEST_CASE("rendering never allocates") {
     using pianolab::models::testing::blockSize;
 
     // Setup may allocate: build the keyboard, buffers and event lists first.
-    auto keyboard = pianolab::models::testing::makeTestKeyboard();
-    std::vector<float> out(blockSize);
-    std::vector<float> oversized(blockSize * 3 + 7);
+    // The whole piano, its board ringing, as the audio service plays it.
+    auto keyboard = pianolab::models::testing::makeTestPiano();
+    ec::StereoSamples block;
+    block.resize(blockSize);
+    ec::StereoSamples big;
+    big.resize((blockSize * 3) + 7);
+    const ec::Stereo out = block.span(0, blockSize);
+    const ec::Stereo oversized = big.span(0, big.size());
     std::vector<ec::TimedEvent> strikes;
     std::vector<ec::TimedEvent> releases;
     for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
@@ -79,6 +84,11 @@ TEST_CASE("rendering never allocates") {
                                             ec::noteOff(9999, 60)};
     const std::vector<ec::TimedEvent> oddBlock{ec::noteOn(5, 69, 1.0F)};
     const std::vector<ec::TimedEvent> none;
+    // New settings while it rings: a new level, and the board stood up, both fading in.
+    pianolab::models::PianoConfig louder = pianolab::models::testing::testConfig();
+    louder.string.gain = 0.5;
+    louder.soundboard.upright = 1;
+    const auto fresh = pianolab::models::testing::makeTestPiano(louder);
 
     const auto count = countAllocations([&] {
         // Every key struck, held, then released: the busiest case today.
@@ -86,12 +96,16 @@ TEST_CASE("rendering never allocates") {
         for (int block = 0; block < 100; ++block) {
             ec::render(keyboard, out, none);
         }
+        ec::adoptSettings(keyboard, fresh);
+        for (int block = 0; block < 10; ++block) {
+            ec::render(keyboard, out, none);
+        }
         ec::render(keyboard, out, releases);
         for (int block = 0; block < 200; ++block) {
             ec::render(keyboard, out, none);
         }
         // Odd-sized and oversized blocks, as audio drivers sometimes deliver.
-        ec::render(keyboard, std::span(out).first(17), oddBlock);
+        ec::render(keyboard, out.subspan(0, 17), oddBlock);
         ec::render(keyboard, oversized, none);
         ec::render(keyboard, out, messy);
     });

@@ -3,8 +3,10 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/board_sound.hpp>
 #include <pianolab/models/bridge_mobility.hpp>
 #include <pianolab/models/hammer.hpp>
+#include <pianolab/models/hearing.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/stretch_tuning.hpp>
@@ -24,6 +26,7 @@ static_assert(engine_core::KeyModel<StringKey>);
 static_assert(engine_core::KeyModel<PianoKey>);
 static_assert(engine_core::AdoptsSettings<StringKey>);
 static_assert(engine_core::AdoptsSettings<PianoKey>);
+static_assert(engine_core::Body<BoardSound>);
 
 namespace {
 
@@ -56,7 +59,7 @@ PianoKey lift(const PianoKey& key) noexcept {
     return dispatch<PianoKey>(key, [](const auto& model) { return PianoKey{lift(model)}; }, key);
 }
 
-PianoKey renderAdd(const PianoKey& key, std::span<float> out) noexcept {
+PianoKey renderAdd(const PianoKey& key, engine_core::KeySound out) noexcept {
     return dispatch<PianoKey>(
         key, [out](const auto& model) { return PianoKey{renderAdd(model, out)}; }, key);
 }
@@ -99,24 +102,75 @@ engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }
 
-PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
-                                const BoardModes* modes) {
+namespace {
+
+/// Every key's strings, on `bridges`, heard as `hearing` says for each key (by default every
+/// partial pushing on the board). The tuner tunes each as it sounds on its bridge.
+template <typename Hear>
+engine_core::Keyboard<PianoKey, typename Hear::Body>
+stringsOn(const engine_core::Valid<PianoConfig>& config, const KeyBridges& bridges,
+          typename Hear::Body body, const Hear& hear) {
     const auto render = engine_core::validPart(config, &PianoConfig::render);
     const auto string = engine_core::validPart(config, &PianoConfig::string);
     const auto hammer = engine_core::validPart(config, &PianoConfig::hammer);
     const auto touch = engine_core::validPart(config, &PianoConfig::touch);
     const double sampleRate = render->sampleRate;
-    const KeyBridges bridges = keyBridges(config->soundboard, config->string, modes);
     const auto pitches = stretchTuning(config->tuning, config->string, bridges);
-    return engine_core::makeKeyboard<PianoKey>(render, [&](int note) -> PianoKey {
-        const double pitch = pitches.at(static_cast<std::size_t>(note - engine_core::lowestNote));
-        const KeyBridge& bridge =
-            bridges.at(static_cast<std::size_t>(note - engine_core::lowestNote));
+    return engine_core::makeKeyboard<PianoKey>(render, std::move(body), [&](int note) -> PianoKey {
+        const auto index = static_cast<std::size_t>(note - engine_core::lowestNote);
+        const double pitch = pitches.at(index);
+        const KeyBridge& bridge = bridges.at(index);
         const double tuned = tunedOnBoard(*string, note, pitch, bridge);
-        StringKey key = makeStringKey(note, tuned, string, hammer, touch, sampleRate, bridge);
+        StringKey key =
+            makeStringKey(note, tuned, string, hammer, touch, sampleRate, bridge, hear(index));
         key.coeffs.vectorUnit = render->vectorUnit;
         return key;
     });
+}
+
+/// Every partial pushing on the board, heard at the bridge.
+struct AtTheBridge {
+    using Body = engine_core::AtTheBridge;
+    KeyHearing operator()(std::size_t /*key*/) const { return {}; }
+};
+
+/// What each key hears directly.
+struct Directly {
+    using Body = BoardSound;
+    const std::vector<KeyHearing>* keys = nullptr;
+    KeyHearing operator()(std::size_t key) const { return keys->at(key); }
+};
+
+} // namespace
+
+StringKeyboard makeStringKeyboard(const engine_core::Valid<PianoConfig>& config,
+                                  const BoardModes* modes) {
+    const KeyBridges bridges = keyBridges(config->soundboard, config->string, modes);
+    return stringsOn(config, bridges, engine_core::AtTheBridge{}, AtTheBridge{});
+}
+
+PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
+                                const BoardModes* modes) {
+    const KeyBridges bridges = keyBridges(config->soundboard, config->string, modes);
+    // The board the strings lie on: the one solved, if it is (see `keyBridges`). Its pose is the
+    // settings' own, which doesn't change its modes.
+    SoundboardConfig board = modes != nullptr ? modes->board : config->soundboard;
+    board.upright = config->soundboard.upright;
+    const SoundboardLayout layout = layOutSoundboard(board, config->string);
+    const Listener listener = listenerFor(board, layout);
+    const BoardSize size = boardSize(board, layout, modes);
+    const double level = config->string.gain / fullScalePressure;
+    std::vector<KeyHearing> hearing;
+    hearing.reserve(engine_core::keyCount);
+    for (std::size_t key = 0; key < engine_core::keyCount; ++key) {
+        const KeyBridge& bridge = bridges.at(key);
+        hearing.push_back(keyHearing(listener, layout.keys.at(key).bridge, bridge, bridge.upTo,
+                                     size.mass, size.area, level));
+    }
+    BoardSound sound = makeBoardSound(modes, bridges, listener, level,
+                                      config->string.silenceThreshold, config->render.sampleRate);
+    sound.vectorUnit = config->render.vectorUnit;
+    return stringsOn(config, bridges, std::move(sound), Directly{.keys = &hearing});
 }
 
 } // namespace pianolab::models

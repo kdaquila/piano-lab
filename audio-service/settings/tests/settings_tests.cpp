@@ -48,7 +48,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 63);
+    REQUIRE(infos.size() == 64);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -64,6 +64,12 @@ TEST_CASE("every setting is described, in the file's order") {
     CHECK(std::get<double>(gain.defaultValue) == pianolab::models::StringConfig{}.gain);
     CHECK_FALSE(gain.integer);
     CHECK_FALSE(gain.restartsDevices);
+
+    const auto upright = find("soundboard.upright");
+    CHECK(upright.integer);
+    CHECK(upright.min == 0.0);
+    CHECK(upright.max == 1.0);
+    CHECK(std::get<double>(upright.defaultValue) == 0.0);
 
     const auto damper = find("string.highestDamper");
     CHECK(damper.integer);

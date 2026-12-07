@@ -74,6 +74,9 @@ struct SoundboardConfig {
     double trebleAngleFirst = -13.5; ///< degrees: the treble section's lowest key's angle
     double trebleAngleLast = -24.3;  ///< degrees: the highest key's strings' angle
     std::size_t bassBridgeKeys = 20; ///< how many keys from A0 up cross over to the bass bridge
+    /// 1 when the board stands up in front of the player (an upright), 0 when it lies flat in
+    /// front of and below them (a grand): where the player's ears are (hearing.hpp).
+    std::size_t upright = 0;
 };
 
 /// Every `SoundboardConfig` setting, declared once: name, range, unit and description.
@@ -352,6 +355,15 @@ inline constexpr std::tuple soundboardConfigFields{
         .unit = "keys",
         .description = "How many keys from A0 up cross over to the bass bridge",
     },
+    engine_core::Field<SoundboardConfig, std::size_t>{
+        .name = "upright",
+        .member = &SoundboardConfig::upright,
+        .min = 0,
+        .max = 1,
+        .unit = "",
+        .description = "1 if the board stands up in front of the player (an upright), 0 if it lies "
+                       "flat (a grand)",
+    },
 };
 
 /// Validates `config`. Always returns a usable one: an out-of-range value is replaced with its
@@ -481,6 +493,7 @@ inline constexpr SoundboardConfig uprightBoard{
     .trebleAngleFirst = -10.0,
     .trebleAngleLast = -10.0,
     .bassBridgeKeys = 32,
+    .upright = 1,
 };
 
 /// A whole piano as its maker designs it: its strings and the board they lie on, which fit each

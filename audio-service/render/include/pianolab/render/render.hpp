@@ -21,7 +21,7 @@ namespace pianolab::render {
 inline constexpr std::string_view usage =
     R"(usage: piano-lab render <input> [-o <output.wav>] [--sample-rate <hz>] [--settings <file>]
 
-Renders a music file with the piano engine to a WAV file (32-bit float, mono). The render runs
+Renders a music file with the piano engine to a WAV file (32-bit float, stereo). The render runs
 until the piano falls silent after the last note. The piano sounds as it does live: it uses the
 piano settings in settings.toml, next to piano-lab, if there is one.
 
