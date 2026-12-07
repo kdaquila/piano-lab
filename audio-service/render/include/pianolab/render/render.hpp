@@ -97,4 +97,13 @@ struct Summary {
 /// before rendering), or the output can't be written.
 [[nodiscard]] std::expected<Summary, engine_core::Error> renderFile(const Options& options);
 
+/// Every key's partials' losses taken apart (`models::lossesTable`), with `settings` over the
+/// built-in ones, as JSON: an array of keys, `{"note": 21, "partials": [...]}`, each partial
+/// `{"number": 1, "hz": ..., "air": ..., "steel": ..., "heat": ..., "bridge": ..., "struck": ...}`,
+/// the losses in dB per second: one string's own, to the air, its steel's viscoelasticity, its
+/// heat and the bridge, and the struck unison's, its strings moving together. Returns an
+/// `Error` when the settings aren't valid.
+[[nodiscard]] std::expected<std::string, engine_core::Error>
+lossesJson(const GivenSettings& settings);
+
 } // namespace pianolab::render

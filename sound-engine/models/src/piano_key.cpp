@@ -173,4 +173,29 @@ PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
     return stringsOn(config, bridges, std::move(sound), Directly{.keys = &hearing});
 }
 
+std::vector<KeyLosses> lossesTable(const engine_core::Valid<PianoConfig>& config,
+                                   const BoardModes* modes) {
+    const KeyBridges bridges = keyBridges(config->soundboard, config->string, modes);
+    const auto pitches = stretchTuning(config->tuning, config->string, bridges);
+    std::vector<KeyLosses> table;
+    table.reserve(engine_core::keyCount);
+    for (std::size_t key = 0; key < engine_core::keyCount; ++key) {
+        const int note = engine_core::lowestNote + static_cast<int>(key);
+        const KeyBridge& bridge = bridges.at(key);
+        const double tuned = tunedOnBoard(config->string, note, pitches.at(key), bridge);
+        KeyLosses losses{.note = note, .partials = {}};
+        losses.partials.reserve(partialsTakenApart);
+        for (int number = 1; number <= partialsTakenApart; ++number) {
+            const Unison struck = unison(config->string, note, tuned, number, bridge);
+            losses.partials.push_back(
+                {.number = number,
+                 .frequency = struck.sharedFrequency,
+                 .ownString = lossesOf(config->string, note, tuned, number, bridge),
+                 .struck = struck.sharedDecayRate});
+        }
+        table.push_back(std::move(losses));
+    }
+    return table;
+}
+
 } // namespace pianolab::models

@@ -23,8 +23,6 @@ MOVED_BY_THE_BOARD = {
     "test_notes_start_when_they_are_played": "a chord note is named twice",
     "test_a_note_sounds_its_stiff_strings_partials[33]": "A1's second partial splits with a "
     "board mode",
-    "test_the_analysis_measures_each_strings_inharmonicity[41-0.05]": "F2's fitted B",
-    "test_the_analysis_measures_each_strings_inharmonicity[96-0.03]": "C7's B can't be fitted",
     "test_each_string_scale_plays_in_tune[upright]": "the upright's lowest keys are misnamed",
     "test_odd_strings_play_safely": "a note isn't found",
     "test_harmonic_strings_sound_as_before": "the partials' levels",
@@ -32,8 +30,6 @@ MOVED_BY_THE_BOARD = {
     "test_the_partials_are_as_loud_as_the_strike_leaves_them[33]": "the partials' levels",
     "test_the_partials_are_as_loud_as_the_strike_leaves_them[69]": "the partials' levels",
     "test_the_partials_are_as_loud_as_the_strike_leaves_them[96]": "the partials' levels",
-    "test_a_strike_cant_sound_the_partials_with_a_node_where_it_lands": "the board sounds the "
-    "partials the strike can't",
     "test_more_detail_adds_partials_and_changes_nothing_else": "a low detail is louder (step 6.5)",
     "test_each_partial_dies_at_its_own_pace[45]": "the highest partial outlasts the fundamental",
     "test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up[musicxml]": "the held "
@@ -60,11 +56,8 @@ MOVED_BY_THE_HAMMERS = {
     "test_stretched_octaves_line_up_where_equal_temperament_beats": "A4 isn't heard as a note",
     "test_a_held_note_dies_away_in_its_decay_time[69]": "A4 isn't heard as a note",
     "test_a_held_note_dies_away_in_its_decay_time[84]": "C6 isn't heard as a note",
-    "test_the_top_keys_have_no_dampers": "a top note's level is read in two pieces",
     "test_a_note_sounds_its_stiff_strings_partials[69]": "A4 isn't heard as a note",
     "test_a_note_sounds_its_stiff_strings_partials[108]": "C8's partials, numbered",
-    "test_the_analysis_measures_each_strings_inharmonicity[40-0.05]": "E2's fitted B, 6% high",
-    "test_the_built_in_strings_are_as_stiff_as_real_pianos": "E2's fitted B, 6% high",
     "test_each_string_scale_plays_in_tune[concertGrand]": "A4 isn't heard as a note",
     "test_each_string_scale_plays_in_tune[smallerGrand]": "A4 isn't heard as a note",
     "test_each_partial_dies_at_its_own_pace[69]": "A4 isn't heard as a note",

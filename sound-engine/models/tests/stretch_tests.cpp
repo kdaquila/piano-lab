@@ -170,7 +170,9 @@ TEST_CASE("a fortissimo starts sharp and settles as it fades; a pianissimo doesn
 
 TEST_CASE("a loud note's stretch is a few cents at most across the keyboard") {
     // With every partial, the hardest strike stretches each string by a few thousandths: a few
-    // cents at first, settling as it fades. A mezzo-forte stretches it far less.
+    // cents at first, settling as it fades (middle C's is about 5: its high partials, which lose
+    // little to their steel's heat (step 7.3), keep stretching it). A mezzo-forte stretches it far
+    // less.
     const auto keyboard = models::testing::makeTestKeyboard(models::testing::unisonConfig());
     for (const int note : {ec::lowestNote, e1, c4, 84}) {
         INFO("note " << note);
@@ -184,7 +186,7 @@ TEST_CASE("a loud note's stretch is a few cents at most across the keyboard") {
         const double late = cents(key.state.stretch);
         INFO("early " << early << " cents, late " << late);
         CHECK(early > 0.5);
-        CHECK(early < 5.0);
+        CHECK(early < 6.0);
         CHECK(late < early / 2.0);
 
         models::StringKey softly = models::strike(stringKey(keyboard, note), 0.5F);

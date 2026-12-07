@@ -494,3 +494,27 @@ TEST_CASE("a ringing unison takes a new number of strings without a click") {
     CHECK(steepest < 2.0 * limit);
     CHECK(keyboard.diagnostics.total == 0);
 }
+
+TEST_CASE("the losses table takes every key's partials apart, struck as the piano strikes them") {
+    const auto valid = models::validate(models::testing::unisonConfig());
+    const auto table = models::lossesTable(valid.config, &pianolab::testing::builtInBoard());
+    REQUIRE(table.size() == ec::keyCount);
+    for (const auto& key : table) {
+        INFO("note " << key.note);
+        REQUIRE(key.partials.size() == std::size_t{models::partialsTakenApart});
+        for (std::size_t n = 1; n < key.partials.size(); ++n) {
+            CHECK(key.partials.at(n).frequency > key.partials.at(n - 1).frequency);
+        }
+    }
+    CHECK(table.front().note == ec::lowestNote);
+    CHECK(table.back().note == ec::highestNote);
+    // A4's three strings, clear of the board's modes, struck together: each loses what it loses
+    // itself, and the bridge's share once for each string.
+    const auto& keyA4 = table.at(static_cast<std::size_t>(a4 - ec::lowestNote));
+    for (const std::size_t n : {0U, 1U}) {
+        INFO("partial " << n + 1);
+        const auto& own = keyA4.partials.at(n).ownString;
+        CHECK_THAT(keyA4.partials.at(n).struck,
+                   WithinRel(own.air + own.steel + own.heat + (3.0 * own.bridge), 0.05));
+    }
+}

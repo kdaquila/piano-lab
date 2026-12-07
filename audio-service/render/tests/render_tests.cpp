@@ -360,3 +360,22 @@ TEST_CASE("settings given that aren't valid are refused, and nothing is written"
           "the settings given aren't valid: string.gain: 2 is outside 0-1");
     CHECK_FALSE(fs::exists(folder / "a4.wav"));
 }
+
+TEST_CASE("the losses table has every key's partials, and refuses settings that aren't valid") {
+    const auto json = render::lossesJson({});
+    REQUIRE(json);
+    std::size_t keys = 0;
+    for (auto at = json->find("\"note\": "); at != std::string::npos;
+         at = json->find("\"note\": ", at + 1)) {
+        ++keys;
+    }
+    CHECK(keys == 88);
+    CHECK(json->starts_with("[\n{\"note\": 21, \"partials\": [{\"number\": 1, \"hz\": "));
+    CHECK(json->ends_with("]}\n]\n"));
+
+    const auto refused =
+        render::lossesJson({.source = "", .values = {{"string.gain", 2.0}}, .warnings = {}});
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().message ==
+          "the settings given aren't valid: string.gain: 2 is outside 0-1");
+}

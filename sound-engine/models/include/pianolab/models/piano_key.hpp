@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <span>
 #include <variant>
+#include <vector>
 
 /// The set of key models the engine can play, as one type the keyboard holds.
 namespace pianolab::models {
@@ -84,5 +85,29 @@ struct PianoConfig {
 /// in newtons, in both channels, with nothing of the board but its give to the strings.
 [[nodiscard]] StringKeyboard makeStringKeyboard(const engine_core::Valid<PianoConfig>& config,
                                                 const BoardModes* modes);
+
+/// How many of each key's partials `lossesTable` takes apart: as many as the comparison with the
+/// reference pianos measures (docs/rendering.md).
+inline constexpr int partialsTakenApart = 8;
+
+/// One partial's losses on the built piano, in nepers per second (step 7.3).
+struct PartialLosses {
+    int number = 1;         ///< 1 the fundamental
+    double frequency = 0.0; ///< Hz, as the struck unison sounds it on the board
+    Losses ownString;       ///< what one of its strings loses alone (`lossesOf`)
+    double struck = 0.0;    ///< the struck unison's decay, its strings moving together
+};
+
+/// One key's partials' losses.
+struct KeyLosses {
+    int note = 0;
+    std::vector<PartialLosses> partials;
+};
+
+/// Every key's first `partialsTakenApart` partials' losses, its strings tuned and on the board as
+/// `makePianoKeyboard` builds them: where each partial's energy goes, to set beside the decay
+/// measured on the reference pianos. Setup code: solving the unisons takes a moment.
+[[nodiscard]] std::vector<KeyLosses> lossesTable(const engine_core::Valid<PianoConfig>& config,
+                                                 const BoardModes* modes);
 
 } // namespace pianolab::models

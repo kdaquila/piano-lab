@@ -1,7 +1,8 @@
 // compare [-o <folder>] [--cache <folder>]: builds piano-lab, renders the compared notes with its
 // built-in settings, and measures them beside the real pianos' recordings that `npm run references`
-// fetched (step 7.1). Writes comparison.md and comparison.json. See docs/rendering.md. Paths are
-// relative to the folder npm was run from.
+// fetched (step 7.1). Writes comparison.md, comparison.json and losses.json (where each key's
+// partials lose their energy, step 7.3). See docs/rendering.md. Paths are relative to the folder
+// npm was run from.
 
 import { join } from 'node:path';
 import { uvRun } from './analysis/tools.ts';

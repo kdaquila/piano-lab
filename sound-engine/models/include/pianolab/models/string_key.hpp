@@ -302,12 +302,28 @@ inline constexpr double copperDensity = 8920.0;
 /// density (`airDensity`, key_hearing.hpp).
 inline constexpr double airViscosity = 1.8e-5;
 
-/// The steel's internal losses in Valette and Cuesta's model: its viscoelastic loss angle and its
-/// thermoelastic loss 1/Q, as Issanchou et al. fitted them to a steel string (JSV 393, 2017,
-/// section 4.2). Copper windings rub more, by an amount no source at hand gives, so wound strings
-/// get the steel's.
+/// The steel's viscoelastic loss angle in Valette and Cuesta's model, as Issanchou et al. fitted
+/// it to a steel string (JSV 393, 2017, section 4.2). Copper windings rub more, by an amount no
+/// source at hand gives, so wound strings get the steel's.
+///
+/// Issanchou et al. also fitted a constant thermoelastic 1/Q of 2.03e-4, on a 0.43 mm electric
+/// guitar string. Piano strings don't follow it: at 3 kHz it alone takes 17 dB/s, more than the
+/// 14 to 16 dB/s that the reference pianos' partials lose there in all (step 7.3). Zener's
+/// thermoelasticity of the bent wire (`steelDiffusivity`) takes its place.
 inline constexpr double viscoelasticLossAngle = 4.5e-3;
-inline constexpr double thermoelasticLoss = 2.03e-4;
+
+/// Piano wire's thermoelasticity, after Zener: a bent wire's stretched side cools and its
+/// squeezed side warms, and the heat flowing across it takes 1/Q = strength w t / (1 + (w t)^2)
+/// of the bending's share of the energy, with t = d^2 / (13.55 D) for a round wire of diameter d
+/// (its first thermal mode across, where J1' = 0 at 1.841 times the radius). The strength is
+/// E alpha^2 T / (rho c), with high-carbon steel's expansion alpha = 1.2e-5 /K, heat capacity
+/// c = 460 J/(kg K) and room temperature T = 293 K; its diffusivity D, from a thermal
+/// conductivity of 45 W/(m K), is 1.25e-5 m^2/s. The peak, near 30 Hz for a 1 mm core, sits far
+/// below the partials, so the heat is a small loss on a piano string.
+inline constexpr double steelExpansion = 1.2e-5;
+inline constexpr double steelHeatCapacity = 460.0;
+inline constexpr double roomTemperature = 293.0;
+inline constexpr double steelDiffusivity = 1.25e-5;
 
 /// The largest inharmonicity coefficient a string's design gives, before the `inharmonicity`
 /// scale: a string so stiff for its tension that half the force holding its pitch is its own
@@ -566,9 +582,24 @@ struct StringKey {
 ///     B n^2 / (1 + B n^2) with the string's own B. On a real string B n^2 is small, and this is
 ///     Issanchou et al.'s 4 pi^2 mu E I delta f^2 / T^2, which grows with the frequency squared;
 ///     on a string so stiff it's a bar, it stays below delta, where theirs would grow without end;
-///   - its thermoelasticity, a constant 1/Q.
+///   - its thermoelasticity: the heat flowing across the bent wire, after Zener
+///     (`steelDiffusivity`), a small loss at a piano's partials.
 [[nodiscard]] double decayRate(const StringConfig& config, int note, double pitch, int number,
                                const KeyBridge& bridge) noexcept;
+
+/// What a partial loses, taken apart (see `decayRate`), each in nepers per second.
+struct Losses {
+    double air = 0.0;    ///< to the air's drag
+    double steel = 0.0;  ///< to the steel's viscoelasticity
+    double heat = 0.0;   ///< to its thermoelasticity
+    double bridge = 0.0; ///< to the bridge, and the board beneath it
+    [[nodiscard]] double total() const noexcept { return air + steel + heat + bridge; }
+};
+
+/// `decayRate`'s losses for partial `number` of MIDI `note`'s string tuned to `pitch` hertz, one
+/// by one; they add up to it.
+[[nodiscard]] Losses lossesOf(const StringConfig& config, int note, double pitch, int number,
+                              const KeyBridge& bridge) noexcept;
 
 /// How many strings MIDI `note`'s key has: 1, 2 or 3, its `strings` curve there, rounded.
 [[nodiscard]] std::size_t stringCount(const StringConfig& config, int note) noexcept;

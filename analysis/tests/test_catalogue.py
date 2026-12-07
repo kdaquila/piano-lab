@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from pianolab_analysis.audio import read_aiff, read_audio
-from pianolab_analysis.compare import MARGIN_DB, Measures, checks
+from pianolab_analysis.compare import MARGIN_DB, Check, Measures, breakdown, checks, losses_of_ours
 from pianolab_analysis.references import (
     COMPARED,
     NOTES,
@@ -17,6 +17,8 @@ from pianolab_analysis.references import (
     find,
     note_name,
 )
+
+from .piano import available
 
 
 def test_every_minor_third_from_a0_to_c8() -> None:
@@ -100,3 +102,31 @@ def test_ours_is_judged_against_the_spread_widened_by_the_margin() -> None:
     assert [c.within for c in inside] == [True]
     assert [c.within for c in outside] == [False]
     assert outside[0].low == pytest.approx(-10.0 - MARGIN_DB)
+
+
+def test_the_breakdown_sets_each_partials_losses_beside_its_measured_decay() -> None:
+    partial = {"number": 2, "hz": 880.4, "air": 1.2, "steel": 0.3, "heat": 0.0, "bridge": 2.8}
+    table: list[dict[str, object]] = [
+        {"note": 69, "partials": [partial | {"struck": 9.8}]},
+        {"note": 70, "partials": []},
+    ]
+    found = [
+        Check(69, "mf", "decay 2", -12.5, {"iowa": -10.25, "pianobar": -17.5}, -22.0, -9.0),
+        Check(69, "ff", "decay 2", -30.0, {"iowa": -30.0}, -40.0, -20.0),
+    ]
+    report = breakdown(table, found)
+    assert report.splitlines()[0] == "## Where each partial's energy goes (mf)"
+    rows = [line for line in report.splitlines() if line.startswith("| A4")]
+    assert rows == ["| A4 | 2 | 880 | 1.2 | 0.3 | 0.0 | 2.8 | 9.8 | 12.5 | 10.2 | 17.5 |"]
+
+
+def test_piano_lab_takes_every_keys_partials_losses_apart(tmp_path: Path) -> None:
+    if not available():
+        pytest.skip("piano-lab isn't built here: run through `npm run test:analysis`")
+    table = losses_of_ours(tmp_path)
+    assert [key["note"] for key in table] == list(range(21, 109))
+    for key in table:
+        partials = key["partials"]
+        assert isinstance(partials, list)
+        assert [p["number"] for p in partials] == list(range(1, 9))
+        assert all(p[name] >= 0.0 for p in partials for name in ("air", "steel", "heat"))

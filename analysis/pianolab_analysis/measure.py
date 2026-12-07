@@ -393,9 +393,14 @@ def _line(times: Samples, db: Samples) -> tuple[float, float, float]:
     return float(slope), float(intercept), error
 
 
+#: The slowest fall, in dB/s, a decay stage tells from a held sound: a T60 of 600 s. Anything
+#: slower has no T60.
+STEADY_DB_PER_S = 0.1
+
+
 def _stage(times: Samples, db: Samples) -> DecayStage:
     slope, intercept, _ = _line(times, db)
-    falling = slope < -0.1
+    falling = slope < -STEADY_DB_PER_S
     return DecayStage(
         start=float(times[0]),
         end=float(times[-1]),

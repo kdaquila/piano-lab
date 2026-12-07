@@ -13,6 +13,7 @@ from scipy.signal.windows import blackmanharris
 
 from pianolab_analysis.audio import Audio
 from pianolab_analysis.measure import (
+    STEADY_DB_PER_S,
     DecayStage,
     Partial,
     beats,
@@ -295,10 +296,12 @@ def decays_on_board(midi: int, number: int, t60: float | None) -> bool:
     average takes (`MOST_GIVE`), or on one of its modes, where the string and the mode ring
     together, half the mode's own rate, eta omega / 4. Where between, the board's modes decide
     (step 6.4): unevenly from key to key and partial to partial, as on a real piano, which only
-    the engine solves."""
-    if t60 is None:
-        return False
+    the engine solves. A partial measured as holding steady (no T60) passes when the slowest it
+    may die is slower than the analysis tells from steady: A0's fundamental, which loses almost
+    nothing to the air and its steel (step 7.3), may take 20 minutes."""
     own = BUILT_IN.decay_rate(midi, tuned(midi), number, 0.0)
+    if t60 is None:
+        return math.log(1000.0) / own * 1.03 > 60.0 / STEADY_DB_PER_S
     given = BUILT_IN.decay_rate(midi, tuned(midi), number, MOST_GIVE) - own
     on_mode = board_loss_factor() * 2.0 * math.pi * partial_hz(midi, number) / 4.0
     fastest = math.log(1000.0) / (own + max(given, on_mode))

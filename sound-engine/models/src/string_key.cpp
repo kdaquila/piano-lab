@@ -42,6 +42,8 @@ struct StringPhysics {
     double diameter = 0.0;     ///< outside, the winding included, in m
     double bending = 0.0;      ///< the core's bending stiffness E I = E pi d^4 / 64, in N m^2
     double bendingForce = 0.0; ///< pi^2 E I / L^2 = pi^3 E d^4 / (64 L^2): B times the tension, N
+    double core = 0.0;         ///< the steel core's diameter, in m
+    double modulus = 0.0;      ///< the core's Young's modulus, in Pa
     /// The core's stretching stiffness E S, S its cross-section, in N: the winding, wrapped round
     /// it, adds weight but takes almost none of a stretch.
     double stretching = 0.0;
@@ -66,6 +68,8 @@ StringPhysics stringPhysics(const StringConfig& config, int note) noexcept {
             .diameter = diameter,
             .bending = bending,
             .bendingForce = pi * pi * bending / (length * length),
+            .core = core,
+            .modulus = modulus,
             .stretching = modulus * pi * core2 / 4.0};
 }
 
@@ -104,11 +108,11 @@ double inharmonicity(const StringConfig& config, int note, double pitch) noexcep
 
 namespace {
 
-/// The decay rate, in nepers per second, that mode `number`, sounding at `frequency` hertz, on
-/// `string` held at `stringTension` newtons, loses inside the string and to the air (see
-/// `decayRate`).
-double ownDecayRate(const StringPhysics& string, double stringTension, int number,
-                    double frequency) noexcept {
+/// What mode `number`, sounding at `frequency` hertz, on `string` held at `stringTension` newtons,
+/// loses inside the string and to the air, each in nepers per second (see `decayRate`); its
+/// `bridge` is left at 0.
+Losses ownLosses(const StringPhysics& string, double stringTension, int number,
+                 double frequency) noexcept {
     using std::numbers::pi;
     const double drag =
         (2.0 * pi * airViscosity) +
@@ -118,8 +122,24 @@ double ownDecayRate(const StringPhysics& string, double stringTension, int numbe
     // B n^2 / (1 + B n^2) with the string's own B.
     const double n = number;
     const double bent = string.bendingForce * n * n / stringTension;
-    const double viscoelastic = viscoelasticLossAngle * bent / (1.0 + bent);
-    return pi * frequency * (air + viscoelastic + thermoelasticLoss);
+    const double share = bent / (1.0 + bent);
+    const double viscoelastic = viscoelasticLossAngle * share;
+    const double strength = string.modulus * steelExpansion * steelExpansion * roomTemperature /
+                            (steelDensity * steelHeatCapacity);
+    const double wt = 2.0 * pi * frequency * string.core * string.core / (13.55 * steelDiffusivity);
+    const double thermoelastic = strength * share * wt / (1.0 + (wt * wt));
+    return {.air = pi * frequency * air,
+            .steel = pi * frequency * viscoelastic,
+            .heat = pi * frequency * thermoelastic,
+            .bridge = 0.0};
+}
+
+/// The decay rate, in nepers per second, that mode `number`, sounding at `frequency` hertz, on
+/// `string` held at `stringTension` newtons, loses inside the string and to the air (see
+/// `decayRate`).
+double ownDecayRate(const StringPhysics& string, double stringTension, int number,
+                    double frequency) noexcept {
+    return ownLosses(string, stringTension, number, frequency).total();
 }
 
 /// The bridge's share at `frequency` hertz (see `decayRate` and `unison`): the tension over the
@@ -384,19 +404,25 @@ Root together(std::span<const Complex> free, const Coupling& coupling) noexcept 
 
 } // namespace
 
-double decayRate(const StringConfig& config, int note, double pitch, int number,
-                 const KeyBridge& bridge) noexcept {
+Losses lossesOf(const StringConfig& config, int note, double pitch, int number,
+                const KeyBridge& bridge) noexcept {
     const double b = inharmonicity(config, note, pitch);
     const StringPhysics string = stringPhysics(config, note);
     const double stringTension = tension(config, note, pitch);
     const double frequency = pitch * partialRatio(number, b);
-    const double own = ownDecayRate(string, stringTension, number, frequency);
+    Losses losses = ownLosses(string, stringTension, number, frequency);
+    const double own = losses.total();
     const Coupling coupling = couplingAt(string, stringTension, bridge, frequency);
-    if (coupling.bridge == Complex{}) {
-        return own;
+    if (coupling.bridge != Complex{}) {
+        const std::array free{Complex{-own, 2.0 * std::numbers::pi * frequency}};
+        losses.bridge = -together(free, coupling).lambda.real() - own;
     }
-    const std::array free{Complex{-own, 2.0 * std::numbers::pi * frequency}};
-    return -together(free, coupling).lambda.real();
+    return losses;
+}
+
+double decayRate(const StringConfig& config, int note, double pitch, int number,
+                 const KeyBridge& bridge) noexcept {
+    return lossesOf(config, note, pitch, number, bridge).total();
 }
 
 std::size_t stringCount(const StringConfig& config, int note) noexcept {
@@ -725,7 +751,8 @@ void stretchString(StringCoeffs& coeffs, const StringPhysics& string, double str
     const double first = std::sqrt(stiffness / string.mu) / (2.0 * length);
     const double drive = stiffness * pi * pi * pi / (8.0 * length * length);
     const double response = 2.0 / (length * string.mu);
-    const double loss = pi * (viscoelasticLossAngle + thermoelasticLoss);
+    // A stretch strains the whole cross-section alike, so no heat flows across it.
+    const double loss = pi * viscoelasticLossAngle;
     std::size_t partials = 0;
     for (std::size_t k = 1; k <= maxLongModes; ++k) {
         const auto number = static_cast<double>(k);

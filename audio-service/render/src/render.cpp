@@ -16,6 +16,7 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <numbers>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -199,6 +200,46 @@ std::expected<Summary, Error> renderFile(const Options& options) {
     }
     summary.seconds = static_cast<double>(result.samples.size()) / sampleRate;
     return summary;
+}
+
+std::expected<std::string, Error> lossesJson(const GivenSettings& settings) {
+    const auto chosen = settings::withChanges(settings::Settings{}, settings.values);
+    if (!chosen) {
+        std::string reasons;
+        for (const auto& error : chosen.error()) {
+            reasons += (reasons.empty() ? "" : "; ") + error.message;
+        }
+        return std::unexpected(Error{std::format("the settings given aren't valid: {}", reasons)});
+    }
+    const auto piano = models::validate(chosen->piano);
+    const auto board = models::solveBoardModes(piano.config->soundboard, piano.config->string);
+    const auto table = models::lossesTable(piano.config, board ? &*board : nullptr);
+    // Nepers per second to decibels per second: 20 log10(e).
+    const double decibels = 20.0 / std::numbers::ln10;
+    // A number JSON can hold: null where it isn't finite, which JSON has no way to write.
+    const auto number = [](double value, int places) {
+        return std::isfinite(value) ? std::format("{:.{}f}", value, places) : std::string("null");
+    };
+    std::string json = "[";
+    for (const auto& key : table) {
+        json += std::format("{}\n{{\"note\": {}, \"partials\": [", json.size() > 1 ? "," : "",
+                            key.note);
+        bool first = true;
+        for (const auto& partial : key.partials) {
+            const auto& own = partial.ownString;
+            json += std::format(
+                "{}{{\"number\": {}, \"hz\": {}, \"air\": {}, \"steel\": {}, \"heat\": {}, "
+                "\"bridge\": {}, \"struck\": {}}}",
+                first ? "" : ", ", partial.number, number(partial.frequency, 2),
+                number(own.air * decibels, 3), number(own.steel * decibels, 3),
+                number(own.heat * decibels, 3), number(own.bridge * decibels, 3),
+                number(partial.struck * decibels, 3));
+            first = false;
+        }
+        json += "]}";
+    }
+    json += "\n]\n";
+    return json;
 }
 
 } // namespace pianolab::render

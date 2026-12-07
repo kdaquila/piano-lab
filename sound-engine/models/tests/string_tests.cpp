@@ -418,15 +418,14 @@ TEST_CASE("a held string decays by what it loses inside it, to the air and to th
     const models::StringConfig config;
     const auto pitch = [](int note) { return ec::equalTemperament(note, 440.0); };
     // On a bridge that doesn't give, what it loses itself, worked out apart from the engine (a
-    // script, from the concert grand's strings at equal temperament, with the tension of a
-    // flexible string): within a few percent, as the engine's tension allows for the string's
-    // stiffness.
+    // model in analysis/tests/strings.py, from the concert grand's strings at equal temperament):
+    // within a few percent.
     CHECK_THAT(t60(config, ec::lowestNote, pitch(ec::lowestNote), 1, rigid()),
-               WithinRel(294.0, 0.05));
-    CHECK_THAT(t60(config, 60, pitch(60), 1, rigid()), WithinRel(28.2, 0.05));
-    CHECK_THAT(t60(config, 60, pitch(60), 10, rigid()), WithinRel(2.25, 0.05));
+               WithinRel(1157.0, 0.05));
+    CHECK_THAT(t60(config, 60, pitch(60), 1, rigid()), WithinRel(88.8, 0.05));
+    CHECK_THAT(t60(config, 60, pitch(60), 10, rigid()), WithinRel(5.02, 0.05));
     CHECK_THAT(t60(config, ec::highestNote, pitch(ec::highestNote), 1, rigid()),
-               WithinRel(1.60, 0.05));
+               WithinRel(4.19, 0.05));
     // On the board, the bridge takes about T / L times the real part of the board's mobility there,
     // at the partial's frequency, on top.
     const auto share = [&](int note, int number) {
@@ -1189,4 +1188,23 @@ TEST_CASE("the pedal going down lifts the damper off a string still dying under 
     const double later = levelAt(0.8);
     const double held = std::exp(-decayOnBoard(models::StringConfig{}, a4, 440.0, 1) * 0.5);
     CHECK_THAT(later / caught, WithinRel(held, 1e-3));
+}
+
+TEST_CASE("a piano string's own losses stay under what real pianos' high partials lose") {
+    // The reference pianos' partials lose 14 to 16 dB/s over their first second from 1 to 4 kHz,
+    // all their losses together (step 7.3). A4's string alone, on a bridge that doesn't give,
+    // loses less than their most up to its 7th partial, at 3.1 kHz, and most of that is its steel's
+    // viscoelasticity: the heat flowing across the bent wire peaks far below the partials and
+    // takes little.
+    const models::StringConfig config;
+    const double decibels = 20.0 / std::numbers::ln10;
+    for (int number = 3; number <= 7; ++number) {
+        INFO("partial " << number);
+        const auto losses = models::lossesOf(config, a4, 440.0, number, rigid());
+        CHECK(losses.total() * decibels < 16.0);
+        CHECK(losses.heat < 0.05 * losses.steel);
+        CHECK(losses.bridge == 0.0);
+        CHECK_THAT(losses.total(),
+                   WithinRel(models::decayRate(config, a4, 440.0, number, rigid()), 1e-12));
+    }
 }
