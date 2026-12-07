@@ -15,6 +15,7 @@
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/string_key.hpp>
+#include <pianolab/testing/board.hpp>
 #include <pianolab/testing/cpu.hpp>
 
 #include <algorithm>
@@ -147,7 +148,8 @@ int run() {
                      validated.errors.front().message);
         return 1;
     }
-    const models::PianoKeyboard keyboard = models::makePianoKeyboard(validated.config);
+    const models::PianoKeyboard keyboard =
+        models::makePianoKeyboard(validated.config, &pianolab::testing::builtInBoard());
     constexpr int a4 = 69;
 
     // Each case against a reference doing the same number of mode-samples: one per partial.

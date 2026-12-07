@@ -2,7 +2,9 @@
 # hammer that sets its partials, and PianoKey, the variant of every model the keyboard can hold.
 
 add_library(pianolab_models
+    src/bridge_mobility.cpp
     src/hammer.cpp
+    src/key_bridge.cpp
     src/mode_kernel_avx2.cpp
     src/mode_kernel_plain.cpp
     src/piano_key.cpp
@@ -29,6 +31,7 @@ pianolab_add_tests(pianolab_models_tests
     SOURCES tests/string_tests.cpp tests/unison_tests.cpp tests/hammer_tests.cpp
             tests/stretch_tuning_tests.cpp tests/stretch_tests.cpp tests/vector_unit_tests.cpp
             tests/soundboard_tests.cpp tests/soundboard_modes_tests.cpp
+            tests/bridge_mobility_tests.cpp
     LINK pianolab::models
 )
 if(TARGET pianolab_models_tests)

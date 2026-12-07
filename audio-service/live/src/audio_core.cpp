@@ -232,8 +232,9 @@ void releaseKeys(AudioLinks& links, std::size_t input, HeldKeys& held,
     held = {};
 }
 
-AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config) {
-    return AudioState{.keyboard = models::makePianoKeyboard(config),
+AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config,
+                          const models::BoardModes* modes) {
+    return AudioState{.keyboard = models::makePianoKeyboard(config, modes),
                       .arrived = std::vector<LiveEvent>(maxEventsPerBlock),
                       .blockEvents = std::vector<engine_core::TimedEvent>(maxEventsPerBlock),
                       .eventCount = 0,

@@ -5,6 +5,7 @@
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/models/hammer.hpp>
+#include <pianolab/models/key_bridge.hpp>
 #include <pianolab/models/string_key.hpp>
 
 #include <algorithm>
@@ -103,12 +104,12 @@ double inharmonicity(const StringConfig& config, int note, double pitch) noexcep
 
 namespace {
 
-/// The decay rate, in nepers per second, of mode `number`, sounding at `frequency` hertz, on
-/// `string` held at `stringTension` newtons (see `decayRate`).
-double modeDecayRate(const StringPhysics& string, double stringTension, int number,
-                     double frequency) noexcept {
+/// The decay rate, in nepers per second, that mode `number`, sounding at `frequency` hertz, on
+/// `string` held at `stringTension` newtons, loses inside the string and to the air (see
+/// `decayRate`).
+double ownDecayRate(const StringPhysics& string, double stringTension, int number,
+                    double frequency) noexcept {
     using std::numbers::pi;
-    const double bridge = stringTension / (string.length * bridgeImpedance);
     const double drag =
         (2.0 * pi * airViscosity) +
         (2.0 * pi * string.diameter * std::sqrt(pi * airViscosity * airDensity * frequency));
@@ -118,25 +119,17 @@ double modeDecayRate(const StringPhysics& string, double stringTension, int numb
     const double n = number;
     const double bent = string.bendingForce * n * n / stringTension;
     const double viscoelastic = viscoelasticLossAngle * bent / (1.0 + bent);
-    return bridge + (pi * frequency * (air + viscoelastic + thermoelasticLoss));
+    return pi * frequency * (air + viscoelastic + thermoelasticLoss);
+}
+
+/// The bridge's share at `frequency` hertz (see `decayRate` and `unison`): the tension over the
+/// length, times the board's mobility there, in 1/s.
+std::complex<double> bridgeShare(const StringPhysics& string, double stringTension,
+                                 const KeyBridge& bridge, double frequency) noexcept {
+    return stringTension / string.length * mobility(bridge, frequency);
 }
 
 } // namespace
-
-double decayRate(const StringConfig& config, int note, double pitch, int number) noexcept {
-    const double b = inharmonicity(config, note, pitch);
-    return modeDecayRate(stringPhysics(config, note), tension(config, note, pitch), number,
-                         pitch * partialRatio(number, b));
-}
-
-std::size_t stringCount(const StringConfig& config, int note) noexcept {
-    const double strings = std::round(engine_core::curveAt(config.strings, note));
-    return std::clamp(static_cast<std::size_t>(strings), std::size_t{1}, maxStrings);
-}
-
-double stringOffset(std::size_t strings, std::size_t index, double detune) noexcept {
-    return (static_cast<double>(index) - (static_cast<double>(strings - 1) / 2.0)) * detune;
-}
 
 namespace {
 
@@ -146,51 +139,108 @@ using Complex = std::complex<double>;
 /// `unison`).
 constexpr double maxShare = 8.0;
 
+/// How the bridge couples a partial's strings (see `unison`): the bridge's share b at the
+/// partial's frequency, and, near one of the board's modes, that mode as a pole of b,
+/// strength / (s - pole), the rest of b, rest, taken as it is at the partial's frequency.
+struct Coupling {
+    Complex bridge;
+    bool resonant = false;
+    Complex pole;
+    Complex strength;
+    Complex rest;
+};
+
+/// The coupling of partial `number` of a string with `string`'s physics, at `stringTension`, at
+/// `frequency` hertz, on `bridge`.
+Coupling couplingAt(const StringPhysics& string, double stringTension, const KeyBridge& bridge,
+                    double frequency) noexcept {
+    using std::numbers::pi;
+    Coupling coupling;
+    coupling.bridge = bridgeShare(string, stringTension, bridge, frequency);
+    if (const auto mode = resonance(bridge, frequency)) {
+        coupling.resonant = true;
+        coupling.pole = mode->pole;
+        coupling.strength = stringTension / string.length * mode->residue;
+        coupling.rest = coupling.bridge -
+                        (coupling.strength / (Complex{0.0, 2.0 * pi * frequency} - mode->pole));
+    }
+    return coupling;
+}
+
+/// The most roots a partial's system has: one a string, and the board's mode.
+constexpr std::size_t maxRoots = maxStrings + 1;
+
 /// A unison's modes in the units the solver uses: each string's free partial d_i, less their
-/// average, over the bridge's share b, so the eigenvalues lambda = average + b mu solve
-/// 1 = sum m_g / (x_g - mu) over the distinct x_g, m_g strings tuned to each.
+/// average c, over the bridge's share b, so the eigenvalues lambda = c + b mu solve
+/// 1 + beta(mu) sum m_g / (mu - x_g) = 0 over the distinct x_g, m_g strings tuned to each, with
+/// beta = b(lambda) / b: 1 alone, rest + strength / (mu - pole) near a mode of the board.
 struct Scaled {
     std::array<Complex, maxStrings> x{};
     std::array<double, maxStrings> m{};
     std::size_t groups = 0;
+    bool resonant = false;
+    Complex rest{1.0, 0.0};
+    Complex pole{};
+    Complex strength{};
 };
 
-/// The roots mu of 1 = sum m_g / (x_g - mu), as the eigenvalues of the monic polynomial
-/// prod (mu - x_g) + sum m_g prod_{h != g} (mu - x_h), by Durand and Kerner's iteration (all
-/// roots at once; it settles even where two coincide, if more slowly).
-std::array<Complex, maxStrings> secularRoots(const Scaled& s) noexcept {
-    const auto p = [&](Complex mu) {
+/// beta (see `Scaled`) at `mu`, and its derivative.
+Complex betaAt(const Scaled& s, Complex mu) noexcept {
+    return s.resonant ? s.rest + (s.strength / (mu - s.pole)) : Complex{1.0, 0.0};
+}
+
+Complex betaSlope(const Scaled& s, Complex mu) noexcept {
+    if (!s.resonant) {
+        return {};
+    }
+    const Complex apart = mu - s.pole;
+    return -s.strength / (apart * apart);
+}
+
+/// The roots mu of 1 + beta(mu) sum m_g / (mu - x_g) = 0, as the roots of the monic polynomial
+/// q prod (mu - x_g) + (rest q + strength) sum m_g prod_{h != g} (mu - x_h), q = mu - pole near a
+/// mode of the board (1 and 0 otherwise), by Durand and Kerner's iteration (all roots at once;
+/// it settles even where two coincide, if more slowly). Returns how many there are.
+std::size_t secularRoots(const Scaled& s, std::array<Complex, maxRoots>& mu) noexcept {
+    const std::size_t count = s.groups + (s.resonant ? 1 : 0);
+    const auto p = [&](Complex at) {
         Complex all{1.0, 0.0};
         Complex sum{0.0, 0.0};
         for (std::size_t g = 0; g < s.groups; ++g) {
             Complex others{1.0, 0.0};
             for (std::size_t h = 0; h < s.groups; ++h) {
                 if (h != g) {
-                    others *= mu - s.x.at(h);
+                    others *= at - s.x.at(h);
                 }
             }
-            all *= mu - s.x.at(g);
+            all *= at - s.x.at(g);
             sum += s.m.at(g) * others;
         }
-        return all + sum;
+        if (!s.resonant) {
+            return all + sum;
+        }
+        const Complex q = at - s.pole;
+        return (q * all) + (((s.rest * q) + s.strength) * sum);
     };
-    std::array<Complex, maxStrings> mu{};
     double reach = 1.0;
     for (std::size_t g = 0; g < s.groups; ++g) {
-        reach += std::abs(s.x.at(g)) + s.m.at(g);
+        reach += std::abs(s.x.at(g)) + (std::abs(s.rest) * s.m.at(g));
+    }
+    if (s.resonant) {
+        reach += std::abs(s.pole) + std::sqrt(std::abs(s.strength) * static_cast<double>(s.groups));
     }
     const Complex seed{0.4, 0.9};
     Complex start = reach * seed;
-    for (std::size_t g = 0; g < s.groups; ++g) {
-        mu.at(g) = start;
+    for (std::size_t r = 0; r < count; ++r) {
+        mu.at(r) = start;
         start *= seed;
     }
     constexpr int maxRounds = 2000;
     for (int round = 0; round < maxRounds; ++round) {
         double moved = 0.0;
-        for (std::size_t i = 0; i < s.groups; ++i) {
+        for (std::size_t i = 0; i < count; ++i) {
             Complex apart{1.0, 0.0};
-            for (std::size_t j = 0; j < s.groups; ++j) {
+            for (std::size_t j = 0; j < count; ++j) {
                 if (j != i) {
                     apart *= mu.at(i) - mu.at(j);
                 }
@@ -206,23 +256,31 @@ std::array<Complex, maxStrings> secularRoots(const Scaled& s) noexcept {
             break;
         }
     }
-    return mu;
+    return count;
 }
 
-/// The unison of strings whose free partials are `free` (each -decay + i omega), coupled by the
-/// bridge's share `bridge` (see `unison`). Sets `amplification` to the sum of the shares' sizes:
-/// 1 at best, large where two modes nearly cancel.
-Unison solveUnison(std::span<const Complex> free, double bridge, double& amplification) noexcept {
-    using std::numbers::pi;
+/// A mode of the system, and its share of a push on the strings' average.
+struct Root {
+    Complex lambda;
+    Complex share;
+};
+
+/// The modes of strings whose free partials are `free` (each -decay + i omega), coupled by
+/// `coupling` (see `unison`), the `free.size()` (distinct) ones a push on the strings moves most;
+/// sets `amplification` to the sum of their shares' sizes: 1 at best, large where two modes
+/// nearly cancel. Returns how many there are.
+std::size_t coupledModes(std::span<const Complex> free, const Coupling& coupling,
+                         std::array<Root, maxRoots>& modes, double& amplification) noexcept {
     const auto strings = static_cast<double>(free.size());
     Complex centre{};
     for (const Complex d : free) {
         centre += d;
     }
     centre /= strings;
+    const Complex b = coupling.bridge;
     Scaled s;
     for (const Complex d : free) {
-        const Complex x = (d - centre) / bridge;
+        const Complex x = (d - centre) / b;
         std::size_t g = 0;
         while (g < s.groups && s.x.at(g) != x) {
             ++g;
@@ -233,67 +291,186 @@ Unison solveUnison(std::span<const Complex> free, double bridge, double& amplifi
         }
         s.m.at(g) += 1.0;
     }
-    Unison result;
-    // Moving together, the strings lose the bridge's share once for each string.
-    const Complex together = centre - (strings * bridge);
-    result.sharedFrequency = together.imag() / (2.0 * pi);
-    result.sharedDecayRate = -together.real();
-    const auto roots = secularRoots(s);
+    if (coupling.resonant) {
+        s.resonant = true;
+        s.rest = coupling.rest / b;
+        s.pole = (coupling.pole - centre) / b;
+        s.strength = coupling.strength / (b * b);
+    }
+    std::array<Complex, maxRoots> mu{};
+    const std::size_t count = secularRoots(s, mu);
     amplification = 0.0;
-    for (std::size_t e = 0; e < s.groups; ++e) {
+    for (std::size_t r = 0; r < count; ++r) {
         Complex squares{};
         for (std::size_t g = 0; g < s.groups; ++g) {
-            const Complex apart = s.x.at(g) - roots.at(e);
+            const Complex apart = mu.at(r) - s.x.at(g);
             squares += s.m.at(g) / (apart * apart);
         }
-        // A push of the strings' average by 1 moves every string by 1, which the left
-        // eigenvector m_g / (x_g - mu) takes into this mode as (1 / b) / sum m_g / (x_g - mu)^2;
-        // the mode's own share of the average is 1 / (k b) of that, which in these units is:
-        const Complex share = 1.0 / (strings * squares);
+        // A push on the strings' average, observed there, is S / (k (1 + b S)) with
+        // S = sum 1 / (s - d_i) (Sherman and Morrison): each mode's share is its residue,
+        // 1 / (k (b' + b^2 sum 1 / (lambda - d_i)^2)), which in these units is:
+        const Complex beta = betaAt(s, mu.at(r));
+        const Complex share = 1.0 / (strings * (betaSlope(s, mu.at(r)) + (beta * beta * squares)));
         if (!std::isfinite(share.real()) || !std::isfinite(share.imag())) {
             amplification = std::numeric_limits<double>::infinity();
-            return result;
+            return 0;
         }
-        amplification += std::abs(share);
-        const Complex lambda = centre + (bridge * roots.at(e));
-        result.modes.at(e) = {.frequency = lambda.imag() / (2.0 * pi),
-                              .decayRate = -lambda.real(),
-                              .shareRe = share.real(),
-                              .shareIm = share.imag()};
+        modes.at(r) = {.lambda = centre + (b * mu.at(r)), .share = share};
     }
-    result.count = s.groups;
-    return result;
+    // Near a mode of the board, the system has one more mode than there are strings: the one
+    // nearest the board's own is mostly the board's, which isn't rendered on its own. It's folded
+    // into the strings' mode nearest it, their shares added and its frequency and decay their
+    // average weighted by what each carries over its life, its share squared over its decay: a
+    // push still moves the strings as far as it pushes them (their shares sum to 1), and where a
+    // string and the mode ring as one, as two modes a hair apart that beat, the partial sounds
+    // where the pair does, between them. Far from the mode, the board's share is a few
+    // ten-thousandths and dies thousands of times faster, and folding it in changes nothing heard.
+    const std::size_t kept = s.groups;
+    if (count > kept) {
+        std::size_t boardRoot = 0;
+        for (std::size_t r = 1; r < count; ++r) {
+            if (std::abs(mu.at(r) - s.pole) < std::abs(mu.at(boardRoot) - s.pole)) {
+                boardRoot = r;
+            }
+        }
+        std::swap(modes.at(boardRoot), modes.at(kept));
+        const Root& board = modes.at(kept);
+        std::size_t nearest = 0;
+        for (std::size_t r = 1; r < kept; ++r) {
+            if (std::abs(modes.at(r).lambda - board.lambda) <
+                std::abs(modes.at(nearest).lambda - board.lambda)) {
+                nearest = r;
+            }
+        }
+        Root& into = modes.at(nearest);
+        const auto carried = [](const Root& root) {
+            return std::norm(root.share) / std::max(-root.lambda.real(), 1e-12);
+        };
+        const double weight = carried(into);
+        const double boardWeight = carried(board);
+        into.lambda =
+            ((weight * into.lambda) + (boardWeight * board.lambda)) / (weight + boardWeight);
+        into.share += board.share;
+    }
+    for (std::size_t r = 0; r < kept; ++r) {
+        amplification += std::abs(modes.at(r).share);
+    }
+    if (!std::isfinite(amplification)) {
+        amplification = std::numeric_limits<double>::infinity();
+        return 0;
+    }
+    return kept;
+}
+
+/// The mode a push on strings tuned alike, `free`'s average, moves most: the strings moving
+/// together (see `Unison::sharedFrequency`).
+Root together(std::span<const Complex> free, const Coupling& coupling) noexcept {
+    Complex centre{};
+    for (const Complex d : free) {
+        centre += d;
+    }
+    centre /= static_cast<double>(free.size());
+    std::array<Complex, maxStrings> alike{};
+    std::ranges::fill(alike, centre);
+    std::array<Root, maxRoots> modes{};
+    double amplification = 0.0;
+    if (coupledModes(std::span(alike).first(free.size()), coupling, modes, amplification) == 0) {
+        // Never expected: the bridge's share once for each string.
+        return {.lambda = centre - (static_cast<double>(free.size()) * coupling.bridge),
+                .share = 1.0};
+    }
+    return modes[0];
 }
 
 } // namespace
 
-Unison unison(const StringConfig& config, int note, double pitch, int number) noexcept {
+double decayRate(const StringConfig& config, int note, double pitch, int number,
+                 const KeyBridge& bridge) noexcept {
+    const double b = inharmonicity(config, note, pitch);
+    const StringPhysics string = stringPhysics(config, note);
+    const double stringTension = tension(config, note, pitch);
+    const double frequency = pitch * partialRatio(number, b);
+    const double own = ownDecayRate(string, stringTension, number, frequency);
+    const Coupling coupling = couplingAt(string, stringTension, bridge, frequency);
+    if (coupling.bridge == Complex{}) {
+        return own;
+    }
+    const std::array free{Complex{-own, 2.0 * std::numbers::pi * frequency}};
+    return -together(free, coupling).lambda.real();
+}
+
+std::size_t stringCount(const StringConfig& config, int note) noexcept {
+    const double strings = std::round(engine_core::curveAt(config.strings, note));
+    return std::clamp(static_cast<std::size_t>(strings), std::size_t{1}, maxStrings);
+}
+
+double stringOffset(std::size_t strings, std::size_t index, double detune) noexcept {
+    return (static_cast<double>(index) - (static_cast<double>(strings - 1) / 2.0)) * detune;
+}
+
+Unison unison(const StringConfig& config, int note, double pitch, int number,
+              const KeyBridge& keyBridge) noexcept {
     using std::numbers::pi;
     const StringPhysics string = stringPhysics(config, note);
     const double stringTension = tension(config, note, pitch);
     const double b = inharmonicity(config, note, pitch);
-    const double bridge = stringTension / (string.length * bridgeImpedance);
+    const Coupling coupling =
+        couplingAt(string, stringTension, keyBridge, pitch * partialRatio(number, b));
     const std::size_t strings = stringCount(config, note);
     const double detune = engine_core::curveAt(config.unisonDetune, note);
-    const auto solve = [&](double cents, double& amplification) {
+    const auto freeAt = [&](double cents) {
         std::array<Complex, maxStrings> free{};
         for (std::size_t i = 0; i < strings; ++i) {
             const double frequency = pitch * std::exp2(stringOffset(strings, i, cents) / 1200.0) *
                                      partialRatio(number, b);
-            const double own = modeDecayRate(string, stringTension, number, frequency) - bridge;
+            const double own = ownDecayRate(string, stringTension, number, frequency);
             free.at(i) = {-own, 2.0 * pi * frequency};
         }
-        return solveUnison(std::span(free).first(strings), bridge, amplification);
+        return free;
     };
+    Unison found;
+    const auto solve = [&](double cents, double& amplification) {
+        const auto free = freeAt(cents);
+        const auto span = std::span(free).first(strings);
+        if (coupling.bridge == Complex{}) {
+            // A bridge that doesn't give: each string alone.
+            amplification = 1.0;
+            found.count = strings;
+            for (std::size_t i = 0; i < strings; ++i) {
+                found.modes.at(i) = {.frequency = span[i].imag() / (2.0 * pi),
+                                     .decayRate = -span[i].real(),
+                                     .shareRe = 1.0 / static_cast<double>(strings),
+                                     .shareIm = 0.0};
+            }
+            return;
+        }
+        std::array<Root, maxRoots> modes{};
+        found.count = coupledModes(span, coupling, modes, amplification);
+        for (std::size_t e = 0; e < found.count; ++e) {
+            found.modes.at(e) = {.frequency = modes.at(e).lambda.imag() / (2.0 * pi),
+                                 .decayRate = -modes.at(e).lambda.real(),
+                                 .shareRe = modes.at(e).share.real(),
+                                 .shareIm = modes.at(e).share.imag()};
+        }
+    };
+    // Moving together, the strings tuned as the key is.
+    {
+        const auto free = freeAt(detune);
+        const Root shared = coupling.bridge == Complex{}
+                                ? Root{.lambda = free[0], .share = 1.0}
+                                : together(std::span(free).first(strings), coupling);
+        found.sharedFrequency = shared.lambda.imag() / (2.0 * pi);
+        found.sharedDecayRate = -shared.lambda.real();
+    }
     double amplification = 0.0;
-    Unison found = solve(detune, amplification);
+    solve(detune, amplification);
     // Near an exceptional point, the least move of the detune that keeps the shares in hand.
     constexpr int maxTries = 400;
     for (int t = 1; t <= maxTries && amplification > maxShare; ++t) {
         // Up 0.5%, down 0.5%, up 1%, down 1%, ...
         const int steps = (t + 1) / 2;
         const double move = 0.005 * static_cast<double>(steps) * (t % 2 == 1 ? 1.0 : -1.0);
-        found = solve(detune * (1.0 + move), amplification);
+        solve(detune * (1.0 + move), amplification);
     }
     if (amplification > maxShare) {
         // Never expected: the strings move as one.
@@ -304,6 +481,33 @@ Unison unison(const StringConfig& config, int note, double pitch, int number) no
                              .shareIm = 0.0};
     }
     return found;
+}
+
+double tunedOnBoard(const StringConfig& config, int note, double pitch,
+                    const KeyBridge& bridge) noexcept {
+    // Away from the board's modes the bridge's share hardly changes over the few cents it moves
+    // the strings, and a step or two settle it. On one, the sound moves less (or more) than the
+    // strings as they're tuned, so each step is a secant's: by how far the last one moved it.
+    const auto off = [&](double tuned) {
+        return unison(config, note, tuned, 1, bridge).sharedFrequency - pitch;
+    };
+    double before = pitch;
+    double offBefore = off(before);
+    double tuned = pitch - offBefore;
+    constexpr int mostSteps = 32;
+    constexpr double settled = 1e-10;
+    for (int step = 0; step < mostSteps; ++step) {
+        const double now = off(tuned);
+        if (std::abs(now) <= settled * pitch) {
+            break;
+        }
+        const double slope = (now - offBefore) / (tuned - before);
+        before = tuned;
+        offBefore = now;
+        // A slope far from the strings' own (1) only near a mode; never flat or backwards.
+        tuned -= now / (std::isfinite(slope) && slope > 0.05 ? slope : 1.0);
+    }
+    return tuned;
 }
 
 double partialRatio(int number, double b) noexcept {
@@ -583,7 +787,8 @@ void stretchString(StringCoeffs& coeffs, const StringPhysics& string, double str
 
 StringKey makeStringKey(int note, double frequency, const engine_core::Valid<StringConfig>& config,
                         const engine_core::Valid<HammerConfig>& hammer,
-                        const engine_core::Valid<TouchConfig>& touch, double sampleRate) noexcept {
+                        const engine_core::Valid<TouchConfig>& touch, double sampleRate,
+                        const KeyBridge& bridge) noexcept {
     using std::numbers::pi;
     const bool damped = std::cmp_less_equal(note, config->highestDamper);
     const double b = inharmonicity(*config, note, frequency);
@@ -638,7 +843,7 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
 
     for (std::size_t n = 0; n < modeCount; ++n) {
         const double number = static_cast<double>(n) + 1.0;
-        const Unison modes = unison(*config, note, frequency, static_cast<int>(n) + 1);
+        const Unison modes = unison(*config, note, frequency, static_cast<int>(n) + 1, bridge);
         // The bridge force per metre of each string's mode: the tension times its slope at the
         // bridge, the far end from the hammer (whose strike position is measured from the near
         // end), which is n pi / L, alternating in sign as sin(n pi x / L) ends rising or falling.

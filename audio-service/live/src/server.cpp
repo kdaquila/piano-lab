@@ -78,25 +78,30 @@ juce::String juceText(const std::string& text) {
 class AudioCallback final : public juce::AudioIODeviceCallback {
 public:
     /// An adapter for the audio core whose shared side is `links`, playing the piano `piano`
-    /// (the user's settings, validated once the device's sample rate is known) and logging
-    /// device changes.
-    AudioCallback(AudioLinks& links, models::PianoConfig piano, const logging::Log& log)
-        : links(links), piano(piano), log(log) {}
+    /// (the user's settings, validated once the device's sample rate is known) on the board
+    /// `board` (its modes, solved; nothing if it can't be) and logging device changes.
+    AudioCallback(AudioLinks& links, models::PianoConfig piano,
+                  std::shared_ptr<const models::BoardModes> board, const logging::Log& log)
+        : links(links), piano(piano), board(std::move(board)), log(log) {}
 
-    /// The piano to build the next time the device starts. On the main thread; the piano
-    /// already playing takes new settings through `AudioLinks::keyboards`.
-    void setPiano(const models::PianoConfig& newPiano) {
+    /// The piano, and its board, to build the next time the device starts. On the main thread;
+    /// the piano already playing takes new settings through `AudioLinks::keyboards`.
+    void setPiano(const models::PianoConfig& newPiano,
+                  std::shared_ptr<const models::BoardModes> newBoard) {
         const std::scoped_lock lock(pianoMutex);
         piano = newPiano;
+        board = std::move(newBoard);
     }
 
     /// Before audio starts (not on the audio thread): builds the piano for the device's sample
     /// rate and scratch space for its block size. May allocate.
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override {
         models::PianoConfig config;
+        std::shared_ptr<const models::BoardModes> modes;
         {
             const std::scoped_lock lock(pianoMutex);
             config = piano;
+            modes = board;
         }
         config.render.sampleRate = device->getCurrentSampleRate();
         config.render.vectorUnit = cpuVectorUnit();
@@ -104,7 +109,7 @@ public:
         for (const auto& problem : validated.errors) {
             logging::warning(log, "{}", problem.message);
         }
-        state.emplace(makeAudioState(validated.config));
+        state.emplace(makeAudioState(validated.config, modes.get()));
         sampleRate = device->getCurrentSampleRate();
         mono.assign(static_cast<std::size_t>(std::max(device->getCurrentBufferSizeSamples(), 1)),
                     0.0F);
@@ -150,8 +155,9 @@ public:
 
 private:
     AudioLinks& links;
-    std::mutex pianoMutex;     ///< guards `piano`: the device may restart on another thread
+    std::mutex pianoMutex; ///< guards `piano` and `board`: the device may restart on another thread
     models::PianoConfig piano; ///< the user's piano; its sample rate comes from the device
+    std::shared_ptr<const models::BoardModes> board; ///< its board's modes
     const logging::Log& log;
     std::optional<AudioState> state; ///< built when the device starts
     std::vector<float> mono;         ///< the engine's mono output for one block
@@ -391,6 +397,7 @@ bool updateMidiInputs(Rig& rig, const std::vector<MidiInputInfo>& available,
 /// scratch, with no MIDI inputs open yet (`updateMidiInputs` opens them). Sets `scanned` to the
 /// audio device types found, and `problems` to the audio problems (see `openAudio`).
 std::unique_ptr<Rig> startRig(juce::AudioDeviceManager& manager, const settings::Settings& settings,
+                              std::shared_ptr<const models::BoardModes> board,
                               const logging::Log& log, std::vector<AudioDeviceType>& scanned,
                               std::vector<Problem>& problems) {
     auto rig = std::make_unique<Rig>();
@@ -398,7 +405,8 @@ std::unique_ptr<Rig> startRig(juce::AudioDeviceManager& manager, const settings:
     rig->links = makeAudioLinks(maxMidiInputs + 1);
     rig->recorder = std::make_unique<Recorder>(*rig->links);
     rig->recorder->startThread(log);
-    rig->callback = std::make_unique<AudioCallback>(*rig->links, settings.piano, log);
+    rig->callback =
+        std::make_unique<AudioCallback>(*rig->links, settings.piano, std::move(board), log);
     problems.clear();
     if (openAudio(manager, settings.audio, log, scanned, problems)) {
         manager.addAudioCallback(rig->callback.get());
@@ -460,6 +468,10 @@ struct Live {
     juce::MidiDeviceListConnection midiWatch;
     /// Solves the soundboard's modes off the main thread (step 6.3).
     BoardSolver boardSolver;
+    /// The piano playing, as last given, and its board's modes, as last solved (nothing for a
+    /// board that can't be): a changed board keeps the old one playing until it's solved.
+    models::PianoConfig piano;
+    std::shared_ptr<const models::BoardModes> board;
 };
 
 /// The `soundboardModes` event for a board solved.
@@ -482,6 +494,32 @@ pipe::SoundboardModes modesEvent(const SolvedBoard& solved) {
                        frequencies.begin() +
                            static_cast<std::ptrdiff_t>(std::min(lowestShown, frequencies.size()))},
             .seconds = solved.seconds};
+}
+
+/// Logs what solving the board found, as `event` says.
+void logSolved(const Live& live, const pipe::SoundboardModes& event) {
+    if (event.state == "solved") {
+        logging::info(live.log,
+                      "soundboard solved: {} modes up to {:.0f} Hz (the rib cutoff {:.0f} Hz), in "
+                      "{:.1f} s",
+                      event.count, event.upTo, event.cutoff, event.seconds);
+    } else {
+        logging::warning(live.log,
+                         "the soundboard can't be solved (its outline crosses itself or leaves no "
+                         "board inside), so its strings end on its plain spruce");
+    }
+}
+
+/// See `ServiceHooks::solveBoardNow`.
+pipe::SoundboardModes solveBoardNow(Live& live, const settings::Settings& settings) {
+    const auto start = std::chrono::steady_clock::now();
+    auto modes = models::solveBoardModes(settings.piano.soundboard, settings.piano.string);
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+    live.board = modes ? std::make_shared<const models::BoardModes>(std::move(*modes)) : nullptr;
+    const auto event =
+        modesEvent(SolvedBoard{.request = 0, .modes = live.board, .seconds = took.count()});
+    logSolved(live, event);
+    return event;
 }
 
 /// The pipe's name for a problem's level.
@@ -514,8 +552,9 @@ void playNote(Live& live, const engine_core::NoteEvent& event) {
 
 /// See `ServiceHooks::changePiano`.
 void changePiano(Live& live, const models::PianoConfig& piano) {
+    live.piano = piano;
     Rig& rig = *live.rig;
-    rig.callback->setPiano(piano);
+    rig.callback->setPiano(piano, live.board);
     auto* device = live.manager.getCurrentAudioDevice();
     if (device == nullptr) {
         return; // nothing playing; the next device built uses the new settings
@@ -527,7 +566,7 @@ void changePiano(Live& live, const models::PianoConfig& piano) {
     for (const auto& problem : validated.errors) {
         logging::warning(live.log, "{}", problem.message);
     }
-    rig.pendingKeyboard = models::makePianoKeyboard(validated.config);
+    rig.pendingKeyboard = models::makePianoKeyboard(validated.config, live.board.get());
     flushKeyboard(rig);
 }
 
@@ -574,7 +613,9 @@ void restartDevices(Live& live, const settings::Settings& settings) {
         closeRig(live);
     }
     std::vector<Problem> audioProblems;
-    live.rig = startRig(live.manager, settings, live.log, live.audioTypes, audioProblems);
+    live.piano = settings.piano;
+    live.rig =
+        startRig(live.manager, settings, live.board, live.log, live.audioTypes, audioProblems);
     setProblems(live, ProblemSource::Audio, std::move(audioProblems));
     live.midiRetryDelay = firstMidiRetrySeconds;
     syncMidiInputs(live, availableMidiInputs());
@@ -721,15 +762,11 @@ public:
         serve();
         if (auto solved = live.boardSolver.take()) {
             const auto event = modesEvent(*solved);
-            if (solved->modes) {
-                logging::info(live.log,
-                              "soundboard solved: {} modes up to {:.0f} Hz (the rib cutoff "
-                              "{:.0f} Hz), in {:.1f} s",
-                              event.count, event.upTo, event.cutoff, event.seconds);
-            } else {
-                logging::warning(live.log,
-                                 "the soundboard can't be solved: its outline crosses itself or "
-                                 "leaves no board inside");
+            logSolved(live, event);
+            // The new board reaches the piano playing (step 6.4).
+            live.board = solved->modes;
+            if (live.rig) {
+                changePiano(live, live.piano);
             }
             static_cast<void>(writeLine(pipe::eventLine(event)));
         }
@@ -788,6 +825,10 @@ void runService(const ServiceOptions& options, const ServiceLogs& logs,
             .status = [&live] { return status(live); },
             .startRecording = [&live] { return startRecording(live); },
             .stopRecording = [&live] { return stopRecording(live); },
+            .solveBoardNow =
+                [&live](const settings::Settings& settings) {
+                    return solveBoardNow(live, settings);
+                },
             .solveBoard =
                 [&live](const settings::Settings& settings) {
                     live.boardSolver.solve(settings.piano.soundboard, settings.piano.string);

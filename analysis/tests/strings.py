@@ -20,14 +20,20 @@ _SCHEMA = Path(__file__).parents[2] / "web-server" / "tests" / "fixtures" / "set
 #: The materials, as the engine has them: steel's density and Young's modulus is a setting.
 STEEL_DENSITY = 7850.0
 COPPER_DENSITY = 8920.0
-#: What the strings lose (step 5.1), as the engine has it: the bridge's impedance (kg/s), the
+#: What the strings lose inside themselves and to the air (step 5.1), as the engine has it: the
 #: air's viscosity (kg/(m s)) and density (kg/m^3), and the steel's viscoelastic loss angle and
-#: thermoelastic 1/Q.
-BRIDGE_IMPEDANCE = 2e3
+#: thermoelastic 1/Q. What they lose to the board (step 6.4) follows its modes, which only the
+#: engine solves; the tests bound it instead, with `MOST_GIVE`.
 AIR_VISCOSITY = 1.8e-5
 AIR_DENSITY = 1.2
 LOSS_ANGLE = 4.5e-3
 THERMOELASTIC_LOSS = 2.03e-4
+#: The most a real board gives at its bridges on average, in s/kg: three times what Wogram
+#: measured on a grand's between 100 Hz and 1 kHz, about 1/1000 s/kg ("Akustische Untersuchungen
+#: an Klavieren", 1981), as the engine's own tests bound its board's average there
+#: (bridge_mobility_tests.cpp). A ceiling on what the board takes away from its modes only: on one,
+#: its give peaks far higher, and the tests allow for that separately (`decays_on_board`).
+MOST_GIVE = 3e-3
 #: The largest B a string's design gives, before the `inharmonicity` scale.
 MAX_STRING_B = 1.0
 #: The most an octave is tuned wider or narrower than 2:1, in cents.
@@ -109,9 +115,10 @@ class Strings:
         stiffness = modulus * math.pi * core * core / 4
         return number / (2 * length) * math.sqrt(stiffness / self.mu(midi))
 
-    def decay_rate(self, midi: int, pitch: float, number: int) -> float:
+    def decay_rate(self, midi: int, pitch: float, number: int, give: float) -> float:
         """How fast partial `number` of `midi`'s string, tuned to `pitch`, decays while held, in
-        nepers per second (its T60 is ln(1000) over it): what it loses to the bridge, T / (L Z),
+        nepers per second (its T60 is ln(1000) over it), on a bridge that gives `give` s/kg (the
+        real part of its mobility, 0 for a rigid one): what it loses to the bridge, T / L give,
         plus pi f / Q at its frequency f, with Valette and Cuesta's air drag, viscoelasticity and
         thermoelasticity (Issanchou et al., JSV 393, 2017, eq. 12, and their values for steel)."""
         length = self._curve("length", midi) / 1000
@@ -127,7 +134,7 @@ class Strings:
         bending = modulus * math.pi * core**4 / 64
         b = self.b(midi, pitch)
         f = pitch * number * math.sqrt((1 + b * number * number) / (1 + b))
-        bridge = tension / (length * BRIDGE_IMPEDANCE)
+        bridge = tension / length * give
         drag = 2 * math.pi * AIR_VISCOSITY + 2 * math.pi * outside * math.sqrt(
             math.pi * AIR_VISCOSITY * AIR_DENSITY * f
         )
@@ -201,6 +208,14 @@ def _built_in() -> dict[str, object]:
     """Every setting's built-in value, by full name."""
     schema = json.loads(_SCHEMA.read_text(encoding="utf-8"))
     return {setting["name"]: setting["defaultValue"] for setting in schema["settings"]}
+
+
+def board_loss_factor() -> float:
+    """The built-in board's loss factor: the share of a mode's energy it loses each cycle, over
+    2 pi (step 6.4)."""
+    value = _built_in()["soundboard.lossFactor"]
+    assert isinstance(value, (int, float))
+    return float(value)
 
 
 def hammer_speed(velocity: float) -> float:

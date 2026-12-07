@@ -3,6 +3,7 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/bridge_mobility.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/soundboard.hpp>
@@ -98,16 +99,21 @@ engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
     return {.config = engine_core::detail::makeValid(checked), .errors = std::move(errors)};
 }
 
-PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config) {
+PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
+                                const BoardModes* modes) {
     const auto render = engine_core::validPart(config, &PianoConfig::render);
     const auto string = engine_core::validPart(config, &PianoConfig::string);
     const auto hammer = engine_core::validPart(config, &PianoConfig::hammer);
     const auto touch = engine_core::validPart(config, &PianoConfig::touch);
-    const auto pitches = stretchTuning(config->tuning, config->string);
     const double sampleRate = render->sampleRate;
+    const KeyBridges bridges = keyBridges(config->soundboard, config->string, modes);
+    const auto pitches = stretchTuning(config->tuning, config->string, bridges);
     return engine_core::makeKeyboard<PianoKey>(render, [&](int note) -> PianoKey {
         const double pitch = pitches.at(static_cast<std::size_t>(note - engine_core::lowestNote));
-        StringKey key = makeStringKey(note, pitch, string, hammer, touch, sampleRate);
+        const KeyBridge& bridge =
+            bridges.at(static_cast<std::size_t>(note - engine_core::lowestNote));
+        const double tuned = tunedOnBoard(*string, note, pitch, bridge);
+        StringKey key = makeStringKey(note, tuned, string, hammer, touch, sampleRate, bridge);
         key.coeffs.vectorUnit = render->vectorUnit;
         return key;
     });

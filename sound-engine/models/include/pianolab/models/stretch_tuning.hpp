@@ -2,6 +2,7 @@
 
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/bridge_mobility.hpp>
 #include <pianolab/models/string_key.hpp>
 
 #include <array>
@@ -54,8 +55,23 @@ inline constexpr double octaveTypeSpread = 25.0;
 
 /// Every key's pitch (its first partial) in hertz, A0 first: stretch-tuned from A4 at
 /// `tuning.a4Hz` for strings set by `string`, and `tuning.stretch` of the way from equal
-/// temperament to that.
+/// temperament to that, on a bridge that doesn't give: the model's own octaves.
 [[nodiscard]] std::array<double, engine_core::keyCount>
-stretchTuning(const engine_core::TuningConfig& tuning, const StringConfig& string) noexcept;
+stretchTuning(const engine_core::TuningConfig& tuning, const StringConfig& string);
+
+/// The same, the strings on `bridges` (step 6.4): the board moves each partial a little, by its
+/// give at the partial's frequency (see `unison`), so the tuner lines up the partials as they
+/// sound on it, each octave widened by the cents the board moves its lower note's partial 2 rho
+/// and its upper note's pitch up, less those it moves the upper note's partial rho and the lower
+/// note's pitch (a partial between two whole numbers moved as between theirs). As a tuner, who
+/// checks each octave against the intervals within it, hears a partial one of the board's modes
+/// pulls as a wolf and doesn't tune the octave to it, the widening the board adds is averaged
+/// over an octave of neighbouring octaves (six keys each side, the outer two half-weighted), so
+/// one resonance doesn't carry the octaves below it. Each pitch here
+/// is the struck unison's, `Unison::sharedFrequency`; the strings are tuned to sound there
+/// (`tunedOnBoard`).
+[[nodiscard]] std::array<double, engine_core::keyCount>
+stretchTuning(const engine_core::TuningConfig& tuning, const StringConfig& string,
+              const KeyBridges& bridges);
 
 } // namespace pianolab::models

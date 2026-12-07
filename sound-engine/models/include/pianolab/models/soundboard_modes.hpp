@@ -41,6 +41,12 @@ struct BoardModes {
     std::vector<std::array<std::size_t, 4>> elements;
     /// Each mode's deflection at each node, mass-normalised (0 at the clamped rim).
     std::vector<std::vector<double>> shapes;
+    /// Metres: the farthest any part of the board lies from its rim, which sets how it thins.
+    double deepest = 0.0;
+    /// The board they were solved for. The strings meet it where its design lays them out
+    /// (`keyBridges`), whatever the board's settings are by now: a new board is heard once it's
+    /// solved, and until then the piano plays on this one.
+    SoundboardConfig board;
 };
 
 /// The rib cutoff of `board` (see `BoardModes::cutoff`), in Hz.
