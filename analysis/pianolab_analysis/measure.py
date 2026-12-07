@@ -342,8 +342,8 @@ def pitches(
     of where the law puts them for that B, so a harmonic note's are near whole multiples. B is
     reported when at least two overtones fit it; a note with one overtone (the top keys) still
     takes it as its own. A pitch whose first three partials are all more than `NAMED_DB`
-    under the strongest is a resonance, not named. The lowest strong partial left is the next
-    pitch, and so on. A note an octave or a twelfth above another is heard as its overtone, as a
+    under the strongest is a resonance, not named, and takes no overtones. The lowest strong partial
+    left is the next pitch, and so on. A note an octave or a twelfth above another is heard as its overtone, as a
     quick listen would.
     """
     if not found:
@@ -360,8 +360,13 @@ def pitches(
         lowest = np.append(strengths[1:][which][numbers <= 3], strengths[0])
         if float(lowest.max()) >= loudest - NAMED_DB:
             result.append(name_pitch(fundamental, b if measured else None))
-        unexplained = np.delete(others, which)
-        strengths = np.delete(strengths[1:], which)
+            unexplained = np.delete(others, which)
+            strengths = np.delete(strengths[1:], which)
+        else:
+            # A resonance explains nothing above it: a faint board mode under a note mustn't
+            # take the note's partials as its own overtones.
+            unexplained = others
+            strengths = strengths[1:]
     return result
 
 

@@ -158,6 +158,13 @@ class TestPitch:
         found = pitches(partials(audio(tone(chord, seconds=1)), 0, 1))
         assert [p.note for p in found] == ["C4", "E4", "G4"]
 
+    def test_a_faint_resonance_under_a_note_takes_none_of_its_partials(self) -> None:
+        """A dark A4, three partials, over two faint low resonances (a board's lowest modes): the
+        resonances aren't named, and A4 still is, its partials not taken as their overtones."""
+        note = [(82.4, 0.0001), (108.3, 0.0001), (440.0, 0.003), (880.0, 0.004), (1320.0, 0.0015)]
+        found = pitches(partials(audio(tone(note, seconds=1)), 0, 1))
+        assert [p.note for p in found] == ["A4"]
+
     def test_a_harmonic_tone_has_no_inharmonicity(self) -> None:
         note = [(110 * n, 0.3 / n) for n in range(1, 9)]
         (found,) = pitches(partials(audio(tone(note, seconds=1)), 0, 1))
