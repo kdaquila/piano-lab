@@ -309,7 +309,7 @@ describe('curves in the file', () => {
             const loaded = parse(`[hammer]\nmass = ${given}\n`);
             const builtInText = problem.startsWith('expected')
                 ? ''
-                : ' [[36, 4.9], [60, 2.97], [96, 2.2]]';
+                : ' [[21, 11.14], [60, 8.71], [108, 5.71]]';
             expect(messages(loaded), given).toEqual([
                 `settings.toml:2: hammer.mass: ${problem}; using the built-in value${builtInText}`,
             ]);
@@ -368,7 +368,7 @@ describe('curves in the file', () => {
         // A curve the file sets but that isn't valid wins too: it's the built-in one, as it says.
         const refused = parse('[hammer]\nmass = [[21, 0]]\nmassLow = 12\n');
         expect(messages(refused)).toEqual([
-            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 0.5-50 g; using the built-in value [[36, 4.9], [60, 2.97], [96, 2.2]]",
+            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 0.5-50 g; using the built-in value [[21, 11.14], [60, 8.71], [108, 5.71]]",
             'settings.toml:3: hammer.massLow is now part of the curve hammer.mass, which this file sets; ignored',
         ]);
         expect(refused.values.get('hammer.mass')).toEqual(builtIn.get('hammer.mass'));
@@ -390,7 +390,9 @@ describe('curves in the file', () => {
         expect(written).toContain(
             '# Mass of each hammer: heavier stays on the string longer, darker (0.5-50 g; [key, value] points, keys 21-108)\nmass = [[40, 9], [80, 4.25]]\n',
         );
-        expect(written).toContain('\n# feltExponent = [[36, 2.3], [60, 2.5], [96, 3]]\n');
+        expect(written).toContain(
+            '\n# feltExponent = [[21, 2.33], [36, 2.276], [60, 2.418], [84, 2.839], [108, 3.54]]\n',
+        );
     });
 });
 

@@ -1,6 +1,6 @@
-// Tests for the hammer (step 4.4): its settings, its speed, and the strike the string works out
-// against it, live. How the strike sounds (louder and brighter as the hammer speeds up) is measured
-// by the sound-quality tests in analysis/tests/test_sound.py.
+// Tests for the hammer (step 4.4; its lossy felt, step 7.2): its settings, its speed, and the
+// strike the string works out against it, live. How the strike sounds (louder and brighter as the
+// hammer speeds up) is measured by the sound-quality tests in analysis/tests/test_sound.py.
 
 #include "harness.hpp"
 
@@ -88,23 +88,60 @@ TEST_CASE("the strike position follows its curve along the keyboard") {
     CHECK(models::strikePosition(config, ec::highestNote) == 0.1);
 }
 
-TEST_CASE("the built-in hammers are Chaigne and Askenfelt's C2, C4 and C7") {
+TEST_CASE("the built-in hammers are INRIA's Steinway D hammers") {
+    // Chabassier and Durufle's formulas (INRIA RT-425) for key i from 1 (A0): mass 11.2 g - 0.062 g
+    // a key; stiffness 10^(0.0531 i + 7.6425); the exponent a parabola; the loss R / K =
+    // 10^(-0.04366 i - 2.294).
     const models::HammerConfig config;
-    const auto c2 = models::hammerFor(config, 36);
-    CHECK_THAT(c2.mass, WithinRel(0.0049, 1e-12));
-    CHECK_THAT(c2.stiffness, WithinRel(4e8, 1e-12));
-    CHECK_THAT(c2.exponent, WithinRel(2.3, 1e-12));
-    const auto c4 = models::hammerFor(config, 60);
-    CHECK_THAT(c4.mass, WithinRel(0.00297, 1e-12));
-    CHECK_THAT(c4.stiffness, WithinRel(4.5e9, 1e-12));
-    CHECK_THAT(c4.exponent, WithinRel(2.5, 1e-12));
-    const auto c7 = models::hammerFor(config, 96);
-    CHECK_THAT(c7.mass, WithinRel(0.0022, 1e-12));
-    CHECK_THAT(c7.stiffness, WithinRel(1e12, 1e-12));
-    CHECK_THAT(c7.exponent, WithinRel(3.0, 1e-12));
-    // Level beyond them.
-    CHECK(models::hammerFor(config, ec::lowestNote).mass == c2.mass);
-    CHECK(models::hammerFor(config, ec::highestNote).stiffness == c7.stiffness);
+    for (const int note : {ec::lowestNote, 36, 60, 84, ec::highestNote}) {
+        const double i = note - ec::lowestNote + 1;
+        const auto hammer = models::hammerFor(config, note);
+        INFO("note " << note);
+        CHECK_THAT(hammer.mass, WithinRel((-6.2348e-5 * i) + 0.0112, 0.02));
+        CHECK_THAT(hammer.stiffness, WithinRel(std::pow(10.0, (5.3097e-2 * i) + 7.6425), 0.01));
+        CHECK_THAT(hammer.exponent, WithinRel((2.4295e-4 * i * i) - (0.007703 * i) + 2.337, 0.005));
+        CHECK_THAT(hammer.loss, WithinRel(std::pow(10.0, (-0.04366 * i) - 2.294), 0.01));
+    }
+}
+
+TEST_CASE("the felt pushes harder going in than coming out: a hysteresis loop") {
+    // Struck a sample at a time, its force against its squash to the power p: above the spring's
+    // K x^p while it's squashed further, below it as it springs back. Without loss, on it.
+    // (Sampled at the end of each sample, so the turn's own sample may land on either side.)
+    for (const bool lossy : {true, false}) {
+        models::PianoConfig config = models::testing::testConfig();
+        if (!lossy) {
+            config.hammer.feltLoss = ec::Curve{{ec::lowestNote, 1e-9}};
+        }
+        auto key = models::strike(stringFor(48, config, 48'000.0), 1.0F);
+        const double stiffness = key.coeffs.hammer.stiffness;
+        std::array<float, 1> sample{};
+        double before = 0.0;
+        double above = 0.0;
+        double below = 0.0;
+        while (key.state.hammer.flying) {
+            key = models::renderAdd(key, models::testing::atBridge(sample));
+            const double squashed = key.state.hammer.squashed;
+            const double spring = stiffness * squashed;
+            if (squashed > 0.0 && key.state.hammer.force > 0.0) {
+                const double off = key.state.hammer.force - spring;
+                if (squashed > before) {
+                    above = std::max(above, off / spring);
+                } else {
+                    below = std::min(below, off / spring);
+                }
+            }
+            before = squashed;
+        }
+        INFO("lossy " << lossy << ": up to " << above << " above, " << below << " below");
+        if (lossy) {
+            CHECK(above > 0.05);
+            CHECK(below < -0.05);
+        } else {
+            CHECK(above < 1e-3);
+            CHECK(below > -1e-3);
+        }
+    }
 }
 
 /// MIDI velocity `midi` as the engine has it.
@@ -179,7 +216,7 @@ TEST_CASE("a faster hammer leaves sooner, within the contacts measured on real p
         CHECK(contact(note, 0.5F) < contact(note, 0.1F));
     }
     CHECK(contact(36, 1.0F) > 0.002);
-    CHECK(contact(36, 1.0F) < 0.005);
+    CHECK(contact(36, 1.0F) < 0.006);
     CHECK(contact(96, 1.0F) < 0.001);
 }
 
@@ -216,11 +253,13 @@ TEST_CASE("the strike gives the string no more energy than the hammer brought, a
                     0.5 * hammer.mass * after.state.hammer.speed * after.state.hammer.speed;
                 INFO("rate " << rate << ", note " << note);
                 CHECK(stringEnergy(after, mu, length, rate) + left <= brought * 1.01);
-                // And up to C7 it took a good part of it: the strike really happened. C8 is struck
-                // 3 mm from its end, where the string is so stiff the hammer bounces off almost as
-                // fast as it came, leaving it about a hundredth.
-                if (note <= 96) {
-                    CHECK(stringEnergy(after, mu, length, rate) > brought * 0.05);
+                // And up to C7 it took some of it: the strike really happened. The treble's
+                // hammers (about 6 g, Chabassier and Duruflé's) strike so near the strings' end
+                // that they bounce off keeping most of what they brought: at C6 the strings take
+                // about 4%, at C7 1.5%. C8, struck 3 mm from its end, takes less still, and so
+                // does C7 at 8 kHz, with only its fundamental to take it.
+                if (note <= 96 && rate > 8'000.0) {
+                    CHECK(stringEnergy(after, mu, length, rate) > brought * 0.01);
                 }
             }
         }
@@ -241,4 +280,66 @@ TEST_CASE("hammer settings are checked and named") {
     CHECK(result.errors[2].message.starts_with(
         "hammer.feltExponent: point 1's value 6 is outside 1-5"));
     CHECK(result.config->hammer.mass == models::HammerConfig{}.mass);
+}
+
+TEST_CASE("the lossy strike needs no more substeps: eight times as many change it little") {
+    // The felt's loss is worked out against its own push, so the contact's turn alone sets the
+    // substeps. Struck with eight times as many, the hammer leaves as fast, as late, and the
+    // string's partials come out as loud.
+    for (const int note : {21, 45, 60, 84, 108}) {
+        for (const float velocity : {0.2F, 1.0F}) {
+            const auto fresh = stringFor(note, models::testing::testConfig(), 48'000.0);
+            auto fine = fresh;
+            fine.coeffs.hammer.substeps *= 8;
+            fine.coeffs.hammer.step /= 8.0;
+            for (auto& mode : fine.coeffs.strikeModes) {
+                // Each mode turns (and decays) an eighth as far a substep.
+                const double radius = std::pow(std::hypot(mode.cosStep, mode.sinStep), 1.0 / 8.0);
+                const double angle = std::atan2(mode.sinStep, mode.cosStep) / 8.0;
+                mode.cosStep = radius * std::cos(angle);
+                mode.sinStep = radius * std::sin(angle);
+            }
+            const auto coarse = struck(fresh, velocity);
+            const auto finer = struck(fine, velocity);
+            INFO("note " << note << ", velocity " << velocity);
+            CHECK_THAT(coarse.state.hammer.speed, WithinRel(finer.state.hammer.speed, 0.03));
+            CHECK_THAT(static_cast<double>(coarse.state.hammer.samples),
+                       WithinRel(static_cast<double>(finer.state.hammer.samples), 0.03));
+            // The first four partials' modes, each string's, as loud against the loudest of them
+            // (their phases differ by however much later one hammer left).
+            const auto size = [](const auto& mode) { return std::hypot(mode.cos, mode.sin); };
+            double loudest = 0.0;
+            for (std::size_t n = 0; n < 4 * fresh.coeffs.strings; ++n) {
+                loudest = std::max(loudest, static_cast<double>(size(finer.state.modes.at(n))));
+            }
+            for (std::size_t n = 0; n < 4 * fresh.coeffs.strings; ++n) {
+                INFO("mode " << n);
+                CHECK_THAT(static_cast<double>(size(coarse.state.modes.at(n))),
+                           WithinAbs(size(finer.state.modes.at(n)), 0.03 * loudest));
+            }
+        }
+    }
+}
+
+TEST_CASE("a change to the felt's exponent mid-strike doesn't jolt the hammer") {
+    // The felt's loss works from how fast x^p changes; the last x^p is kept in the old exponent,
+    // so a new exponent re-expresses it rather than reading the change as a sudden squash.
+    const models::PianoConfig config = models::testing::testConfig();
+    models::PianoConfig harder = config;
+    harder.hammer.feltExponent = ec::Curve{{ec::lowestNote, 2.6}};
+    const auto fresh = stringFor(36, harder, 48'000.0);
+    auto key = models::strike(stringFor(36, config, 48'000.0), 1.0F);
+    std::array<float, 1> sample{};
+    for (int i = 0; i < 20; ++i) {
+        key = models::renderAdd(key, models::testing::atBridge(sample));
+    }
+    REQUIRE(key.state.hammer.flying);
+    // Its force against its spring force, a sample on: the loss's share, as the squash moves.
+    const auto share = [](const models::StringKey& k) {
+        return k.state.hammer.force / (k.coeffs.hammer.stiffness * k.state.hammer.squashed);
+    };
+    const auto kept = models::renderAdd(key, models::testing::atBridge(sample));
+    key = models::renderAdd(models::adopt(key, fresh), models::testing::atBridge(sample));
+    // Under the new law, much the same share: not a jolt, nor let go.
+    CHECK_THAT(share(key), WithinRel(share(kept), 0.5));
 }

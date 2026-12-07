@@ -1,6 +1,6 @@
 # piano-lab
 
-A physically modelled grand piano. Strings, hammers, bridge and soundboard are simulated in real time rather than played back from samples, and the instrument is voiced by ear through A/B and ABX listening tests instead of being fitted to recordings.
+A physically modelled grand piano. Strings, hammers, bridge and soundboard are simulated in real time rather than played back from samples, and its physical settings are fitted to real pianos' recordings, which are measured, never played, then voiced by ear through A/B and ABX listening tests.
 
 The goal is a high-quality piano that's **free, for a large audience, with low friction**. A local program runs the physics, audio and MIDI, and serves a touch-first web UI on the same computer, or, if you turn on network mode, to a paired phone on your local network. See [docs/vision.md](docs/vision.md).
 

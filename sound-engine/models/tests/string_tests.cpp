@@ -77,7 +77,7 @@ models::StringKeyboard makeKeyboard() {
 /// A velocity soft enough that the stretch's glide (step 5.3) is far below what the pitch tests
 /// measure, a sine's pitch moving by under a millionth, yet loud enough to ring through the
 /// measurement: a piano, whose strings swing too little to stretch.
-constexpr float softly = 0.15F;
+constexpr float softly = 1.0F / 127.0F;
 
 /// The test configuration with one mode per string: each key a pure sine, for the tests that
 /// measure a sine (its zero crossings, its steepest step, its peak).
@@ -887,10 +887,11 @@ TEST_CASE("a ringing key bends to new stiffness without a click") {
 
 TEST_CASE("the strike needs the partials its contact covers") {
     // Each partial's force on the bridge comes from its own physics, but while the hammer is on
-    // the string it feels them all: a string with fewer gives less under it, so the hammer stays
-    // on longer and pushes the fundamental harder. Once the partials reach past what the felt's
-    // short contact excites, about 3.5 kHz, more change nothing: a low `detail` is louder, not
-    // only duller.
+    // the string it feels them all: a string with fewer gives differently under it, so the hammer
+    // pushes the fundamental differently. Once the partials reach past what the contact feels,
+    // more change nothing; a single partial strikes quite unlike the whole string. The heavy
+    // hammers (Chabassier and Duruflé's, step 7.2) feel high partials: A2's strike settles by its
+    // 16th partial (about 1.8 kHz), A4's by its 32nd (about 14 kHz), A5's only with all it has.
     const auto fundamental = [](int note, std::size_t detail) {
         models::PianoConfig config = models::testing::testConfig();
         config.string.detail = detail;
@@ -903,16 +904,17 @@ TEST_CASE("the strike needs the partials its contact covers") {
     };
     struct Case {
         int note;
-        std::size_t enough; ///< partials to about 3.5 kHz
+        std::size_t enough; ///< partials where the strike has settled
     };
-    for (const Case& each : {Case{.note = 45, .enough = 32}, Case{.note = a4, .enough = 8},
-                             Case{.note = 81, .enough = 16}}) {
+    for (const Case& each : {Case{.note = 45, .enough = 16}, Case{.note = a4, .enough = 32},
+                             Case{.note = 81, .enough = 24}}) {
         INFO("note " << each.note);
         const double full = fundamental(each.note, models::maxModes);
         CHECK_THAT(fundamental(each.note, each.enough), WithinRel(full, 0.015));
-        CHECK(fundamental(each.note, 1) > 1.2 * full);
+        CHECK(std::abs(std::log(fundamental(each.note, 1) / full)) > std::log(1.15));
     }
-    CHECK(fundamental(ec::highestNote, 1) > 10.0 * fundamental(ec::highestNote, models::maxModes));
+    const double top = fundamental(ec::highestNote, models::maxModes);
+    CHECK(std::abs(std::log(fundamental(ec::highestNote, 1) / top)) > std::log(1.15));
 }
 
 TEST_CASE("a faster hammer is louder") {

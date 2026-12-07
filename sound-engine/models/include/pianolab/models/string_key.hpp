@@ -411,6 +411,10 @@ struct HammerCoeffs {
     double mass = 1.0;      ///< kg
     double stiffness = 0.0; ///< the felt's K, in N/m^p
     double exponent = 1.0;  ///< the felt's p
+    double loss = 0.0;      ///< the felt's tau, in seconds (see `HammerConfig::feltLoss`)
+    /// How far the hammer and the strings at the strike point give to a push together: 1 / m plus
+    /// the strings' modes' share, in 1/kg. The felt's loss is worked out against it.
+    double give = 0.0;
     /// How many times a sample the felt's force is worked out while the hammer touches the string:
     /// enough that the stiffest contact the fastest hammer makes stays stable.
     std::size_t substeps = 1;
@@ -486,6 +490,7 @@ struct HammerState {
     double position = 0.0;   ///< m, in the direction it strikes
     double speed = 0.0;      ///< m/s
     double force = 0.0;      ///< the felt's, in newtons, as of the last substep
+    double squashed = 0.0;   ///< the felt's compression to the power p, as of the last substep
     std::size_t samples = 0; ///< since the strike
     bool flying = false;     ///< true until it has bounced off
 };

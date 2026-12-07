@@ -91,6 +91,7 @@ function Voicing(): ReactNode {
             <CurveSetting name="hammer.mass" label="Hammer mass" />
             <CurveSetting name="hammer.feltStiffness" label="Felt stiffness" />
             <CurveSetting name="hammer.feltExponent" label="Felt hardening (exponent)" />
+            <CurveSetting name="hammer.feltLoss" label="Felt loss" />
         </Stack>
     );
 }

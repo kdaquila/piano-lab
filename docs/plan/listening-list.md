@@ -15,3 +15,11 @@ npm run render -- <file> --settings <an empty file>
 - **Beside it:** bitKlavier's binaural head at the pianist's seat (`bitklavier-binaural/C4v8.wav`), for the width and the knock.
 - **Measured instead:** each note's level in the two ears (middle C 4 dB louder on the left, C8 10 dB louder on the right, C2 even); the knock 14 to 23 dB under each note's peak from C4 up, and 38 dB under it at C2.
 - **Still known to be off** (milestone 7's work): the brassy "waah" the owner has heard since milestone 2, a weak fundamental under loud 2nd to 5th partials in the middle, and high partials that die too fast.
+
+## 7.2 Hysteretic felt
+
+- **Listen for:** the middle and the treble a little darker and rounder at the attack, the bass darker too (maybe too dark); soft and loud notes differing more in colour.
+- **Render:** single notes A1, A2, A3, C4, A4, A5, A6 at pp, mf and ff (velocities 28, 60 and 108), each held 3 s.
+- **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.C4.aiff` and the like) and bitKlavier's Piano Bar (`bitklavier-pianobar/C4v8.wav`).
+- **Measured instead:** the comparison (`npm run compare`): 16 gaps closed, mostly in the treble, and 23 opened, mostly the bass's upper partials now too quiet. Middle C is still about three times as bright as the Steinways at the attack.
+- **Still known to be off:** the middle register's weak fundamental, the high partials dying too fast (7.3), the bass's fundamentals too strong against the board's (7.4).

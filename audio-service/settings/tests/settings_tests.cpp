@@ -48,7 +48,7 @@ TEST_CASE("out-of-range values are replaced by validation, which names the setti
 
 TEST_CASE("every setting is described, in the file's order") {
     const auto infos = settings::describeSettings();
-    REQUIRE(infos.size() == 64);
+    REQUIRE(infos.size() == 65);
     CHECK(infos.front().name == "audio.type");
     CHECK(infos.back().name == "render.maxBlock");
 
@@ -92,7 +92,7 @@ TEST_CASE("every setting is described, in the file's order") {
     CHECK(mass.max == 50.0);
     CHECK(mass.unit == "g");
     CHECK(std::get<settings::CurvePoints>(mass.defaultValue) ==
-          settings::CurvePoints{{36.0, 4.9}, {60.0, 2.97}, {96.0, 2.2}});
+          settings::CurvePoints{{21.0, 11.14}, {60.0, 8.71}, {108.0, 5.71}});
     CHECK(mass.replaces == std::vector<std::string>{"hammer.massLow", "hammer.massHigh"});
     CHECK(gain.replaces.empty());
 }

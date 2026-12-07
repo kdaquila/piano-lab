@@ -541,8 +541,9 @@ using Motion = std::array<std::array<float, chunkSize>, maxModes>;
 constexpr std::size_t maxSubsteps = 256;
 
 /// How far the stiffest contact may turn in one substep, in radians: well inside the 2 at which
-/// the felt's force, updated a step at a time, would start feeding the strike energy.
-constexpr double maxContactTurn = 0.25;
+/// the felt's force, updated a step at a time, would start feeding the strike energy, and close
+/// enough that eight times the substeps change the strike by under 3% (the hammer tests).
+constexpr double maxContactTurn = 0.4;
 
 /// The longest the hammer is followed after a strike, in seconds.
 constexpr double maxFlight = 0.05;
@@ -555,14 +556,16 @@ constexpr double silentModeShare = 1e-3;
 /// contact is at the fastest hammer's deepest squash, which is deepest against a string that
 /// doesn't give: x = ((p + 1) m v^2 / (2 K))^(1 / (p + 1)), where the felt's stiffness is
 /// p K x^(p - 1). It works between the hammer's mass and the string's at the strike point, which
-/// gets all the modes' pushes at once: 1 / m + sum of 2 shape^2 / (mu L).
+/// gets all the modes' pushes at once: 1 / m + sum of 2 shape^2 / (mu L). The felt's loss damps
+/// it as a dashpot, which `renderStrike` works out against its own push, so it needs no more.
 std::size_t strikeSubsteps(const Hammer& hammer, double speed, double stringGive,
                            double sampleRate) noexcept {
     const double p = hammer.exponent;
     const double squash = std::pow(
         (p + 1.0) * hammer.mass * speed * speed / (2.0 * hammer.stiffness), 1.0 / (p + 1.0));
     const double felt = p * hammer.stiffness * std::pow(squash, p - 1.0);
-    const double turn = std::sqrt(felt * ((1.0 / hammer.mass) + stringGive)) / sampleRate;
+    const double give = (1.0 / hammer.mass) + stringGive;
+    const double turn = std::sqrt(felt * give) / sampleRate;
     const double substeps = std::ceil(turn / maxContactTurn);
     return std::clamp(static_cast<std::size_t>(substeps), std::size_t{1}, maxSubsteps);
 }
@@ -627,6 +630,7 @@ StringKey strikeAt(StringKey key, double speed) noexcept {
     state.hammer = {.position = where,
                     .speed = speed,
                     .force = 0.0,
+                    .squashed = 0.0,
                     .samples = 0,
                     .flying = coeffs.modeCount > 0};
     state.released = false;
@@ -821,6 +825,8 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
     coeffs.hammer = {.mass = struck.mass,
                      .stiffness = struck.stiffness,
                      .exponent = struck.exponent,
+                     .loss = struck.loss,
+                     .give = (1.0 / struck.mass) + stringGive,
                      .substeps = substeps,
                      .step = step,
                      .maxSamples = static_cast<std::size_t>(maxFlight * sampleRate),
@@ -1034,8 +1040,10 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
 /// felt and the string trade from drifting): the felt's force F = K x^p pushes each mode as its
 /// shape allows and slows the hammer for half the substep; the modes turn and the hammer moves;
 /// the force is worked out again from the felt's new compression x, the hammer's position less the
-/// string's at the strike point, and pushes for the other half. The hammer has left once it's no
-/// longer squashing the felt and is moving back, or after `HammerCoeffs::maxSamples`.
+/// string's at the strike point, and pushes for the other half. Within a sample, one substep's
+/// last half push and the next one's first are given together, so each substep pushes, turns and
+/// finds the string's position in one pass over the modes. The hammer has left once it's no longer
+/// squashing the felt and is moving back, or after `HammerCoeffs::maxSamples`.
 ///
 /// The modes are worked in double precision within a sample and kept in single between samples,
 /// as the rest of the time, so the sound doesn't depend on where the blocks split.
@@ -1044,22 +1052,23 @@ std::size_t renderStrike(StringState& state, const StringCoeffs& coeffs, std::sp
     const HammerCoeffs& felt = coeffs.hammer;
     const double half = felt.step / 2.0;
     HammerState& hammer = state.hammer;
-    std::array<double, maxModes> real{};
-    std::array<double, maxModes> imag{};
-    const auto push = [&](double impulse) {
-        for (std::size_t n = 0; n < modes.size(); ++n) {
-            real.at(n) += coeffs.strikeModes.at(n).push * impulse;
-        }
-        hammer.speed -= impulse / felt.mass;
-    };
+    std::array<double, maxModes> realValues{};
+    std::array<double, maxModes> imagValues{};
+    // The hot loop's arrays, unchecked: each holds `modes.size()`.
+    const std::span<double> real = std::span(realValues).first(modes.size());
+    const std::span<double> imag = std::span(imagValues).first(modes.size());
+    const std::span<const StrikeModeCoeffs> each =
+        std::span(coeffs.strikeModes).first(modes.size());
+    const std::size_t count = modes.size();
+    const std::size_t fours = count - (count % 4);
     std::size_t rendered = 0;
     while (rendered < out.body.size() && hammer.flying) {
         float sum = 0.0F;
         float left = 0.0F;
         float right = 0.0F;
-        for (std::size_t n = 0; n < modes.size(); ++n) {
-            real.at(n) = modes[n].cos;
-            imag.at(n) = modes[n].sin;
+        for (std::size_t n = 0; n < count; ++n) {
+            real[n] = modes[n].cos;
+            imag[n] = modes[n].sin;
             sum += modes[n].weight * modes[n].sin;
             left += modes[n].left * modes[n].sin;
             right += modes[n].right * modes[n].sin;
@@ -1073,24 +1082,56 @@ std::size_t renderStrike(StringState& state, const StringCoeffs& coeffs, std::sp
             }
         }
         double squash = 0.0;
+        // The push not yet given: the first substep's first half.
+        double impulse = hammer.force * half;
+        // One mode pushed by `impulse` and turned a substep; returns its part of the position.
+        const auto step = [&](std::size_t n) {
+            const StrikeModeCoeffs& mode = each[n];
+            const double pushed = real[n] + (mode.push * impulse);
+            const double turned = (pushed * mode.cosStep) - (imag[n] * mode.sinStep);
+            imag[n] = (imag[n] * mode.cosStep) + (pushed * mode.sinStep);
+            real[n] = turned;
+            return mode.shape * imag[n];
+        };
         for (std::size_t s = 0; s < felt.substeps; ++s) {
-            push(hammer.force * half);
-            double where = 0.0;
-            for (std::size_t n = 0; n < modes.size(); ++n) {
-                const StrikeModeCoeffs& mode = coeffs.strikeModes.at(n);
-                const double turned = (real.at(n) * mode.cosStep) - (imag.at(n) * mode.sinStep);
-                imag.at(n) = (imag.at(n) * mode.cosStep) + (real.at(n) * mode.sinStep);
-                real.at(n) = turned;
-                where += mode.shape * imag.at(n);
+            hammer.speed -= impulse / felt.mass;
+            // Four sums side by side, so no add waits on the one before it.
+            double where0 = 0.0;
+            double where1 = 0.0;
+            double where2 = 0.0;
+            double where3 = 0.0;
+            for (std::size_t n = 0; n < fours; n += 4) {
+                where0 += step(n);
+                where1 += step(n + 1);
+                where2 += step(n + 2);
+                where3 += step(n + 3);
             }
+            for (std::size_t n = fours; n < count; ++n) {
+                where0 += step(n);
+            }
+            const double where = (where0 + where1) + (where2 + where3);
             hammer.position += hammer.speed * felt.step;
             squash = hammer.position - where;
-            hammer.force = squash > 0.0 ? felt.stiffness * std::pow(squash, felt.exponent) : 0.0;
-            push(hammer.force * half);
+            // Hysteretic: harder going in than coming out, by the felt's loss; never pulling. The
+            // loss is a dashpot of c = K tau p x^(p - 1), worked out against the motion its own
+            // push leaves (the hammer and the strings giving `give` to it): c v / (1 + c give dt).
+            // So it stays stable however stiff the felt, where a step at a time it would ring once
+            // c give dt passes 2, and converges to c v as the substeps shrink.
+            const double squashed = squash > 0.0 ? std::pow(squash, felt.exponent) : 0.0;
+            const double rate = (squashed - hammer.squashed) / felt.step;
+            const double dashpot = squash > 0.0 ? felt.loss * felt.stiffness * felt.exponent *
+                                                      (squashed / squash) * felt.give * felt.step
+                                                : 0.0;
+            hammer.force =
+                std::max(0.0, felt.stiffness * (squashed + (felt.loss * rate / (1.0 + dashpot))));
+            hammer.squashed = squashed;
+            // This substep's last half, with the next one's first if there is one.
+            impulse = hammer.force * (s + 1 < felt.substeps ? felt.step : half);
         }
-        for (std::size_t n = 0; n < modes.size(); ++n) {
-            modes[n].cos = static_cast<float>(real.at(n));
-            modes[n].sin = static_cast<float>(imag.at(n));
+        hammer.speed -= impulse / felt.mass;
+        for (std::size_t n = 0; n < count; ++n) {
+            modes[n].cos = static_cast<float>(real[n] + (each[n].push * impulse));
+            modes[n].sin = static_cast<float>(imag[n]);
         }
         ++rendered;
         ++hammer.samples;
@@ -1461,6 +1502,13 @@ StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
         kept.cosStep = shrink * std::cos(angle);
         kept.sinStep = shrink * std::sin(angle);
         live.coeffs.strikeModes.at(n) = kept;
+    }
+    // A hammer on the string keeps its last x^p for the felt's loss: under a new exponent, the
+    // same squash x to the new power, or the loss would read the change as a sudden squash.
+    if (state.hammer.flying && state.hammer.squashed > 0.0 &&
+        fresh.coeffs.hammer.exponent != before.hammer.exponent) {
+        state.hammer.squashed =
+            std::pow(state.hammer.squashed, fresh.coeffs.hammer.exponent / before.hammer.exponent);
     }
     // If the modes' decay changed, it did so partway to the next boundary.
     for (std::size_t i = 0; i < state.soundingModes; ++i) {

@@ -11,10 +11,16 @@
 /// itself (see `string_key.hpp`) works out the strike, sample by sample, against the moving string;
 /// this file holds the hammers' settings.
 ///
-/// - **The felt** pushes back harder the more it's squashed: force = K x^p, x its compression, K
-///   its stiffness and p its exponent (Hall and Askenfelt measured p from about 1.5 to 3.5; bass
-///   felt is thicker and softer, with a lower p). So a faster hammer squashes it further, where
-///   it's stiffer: the contact gets shorter and the tone brighter, as well as louder.
+/// - **The felt** pushes back harder the more it's squashed: force = K (x^p + tau d(x^p)/dt), x
+///   its compression, K its stiffness, p its exponent (Hall and Askenfelt measured p from about
+///   1.5 to 3.5; bass felt is thicker and softer, with a lower p) and tau its loss (step 7.2). So a
+///   faster hammer squashes it further, where it's stiffer: the contact gets shorter and the tone
+///   brighter, as well as louder. The loss makes the felt hysteretic, as real felt is: it pushes
+///   harder going in than coming out, and takes some of the strike's energy. It doesn't round
+///   off the strike, though: the extra force going in steepens its rise (step 7.2 measured it
+///   brightening the tone); the softer bass felt and the heavier hammers are what darken it. It's
+///   Stulov's hysteretic felt (JASA 97(4), 1995) for a memory short against the contact, as
+///   Chabassier and Duruflé use it. The felt never pulls: the force stops at zero.
 /// - **The strike position:** a string struck at a fraction b of its length can't sound the
 ///   partials with a node there (struck at 1/8, the 8th, 16th, ... vanish), and those near them are
 ///   weak.
@@ -23,28 +29,41 @@
 ///   velocity adds the same number of decibels, as a note's peak rises in proportion to the
 ///   hammer's speed. Its weight bends that curve, lighter or heavier.
 ///
-/// Sources: the felt's law, its exponents and the hammers' masses and stiffnesses, Chaigne and
-/// Askenfelt, "Numerical simulations of piano strings. I and II", JASA 95(2) and 95(3), 1994 (their
-/// C2, C4 and C7 hammers, from Hall and Askenfelt's measurements, JASA 83(4), 1988); hammer speeds
+/// Sources: the felt's law, Chaigne and Askenfelt, "Numerical simulations of piano strings. I and
+/// II", JASA 95(2) and 95(3), 1994, and its losses, Stulov, JASA 97(4), 1995; each key's hammer
+/// (mass, stiffness, exponent, loss), Chabassier and Duruflé, "Physical parameters for piano
+/// modeling", INRIA RT-425, 2012, fitted to a Steinway D (their formula for the loss has a sign
+/// slip: their tables give R/K = 10^(-0.04366 i - 2.294), i the key from 1); hammer speeds
 /// of about 0.1 m/s (pianissimo) to 7 m/s (fortissimo), Boutillon, JASA 83(2), 1988; the strike
 /// position, Fletcher and Rossing, "The Physics of Musical Instruments", 2nd ed., ch. 12; a note's
 /// peak in proportion to the hammer's speed, Goebl, Bresin and Galembo, JASA 118(2), 2005.
 namespace pianolab::models {
 
 /// The hammers' settings. Each is a curve along the keyboard (see `engine_core::Curve`). The
-/// defaults are the built-in settings: Chaigne and Askenfelt's hammers at C2, C4 and C7, level
-/// beyond them.
+/// defaults are the built-in settings: Chabassier and Duruflé's Steinway D hammers (step 7.2;
+/// before it, Chaigne and Askenfelt's at C2, C4 and C7, about a third as heavy and without loss).
 struct HammerConfig {
     /// Where the hammer strikes, as a fraction of the string's speaking length from its end.
     engine_core::Curve strikePosition{{engine_core::lowestNote, 0.125},
                                       {engine_core::highestNote, 0.0625}};
-    /// The hammer's mass, in grams.
-    engine_core::Curve mass{{36, 4.9}, {60, 2.97}, {96, 2.2}};
+    /// The hammer's mass, in grams: falling evenly from 11.1 g at A0 to 5.7 g at C8.
+    engine_core::Curve mass{
+        {engine_core::lowestNote, 11.14}, {60, 8.71}, {engine_core::highestNote, 5.71}};
     /// The felt's stiffness K, in newtons per metre to the power p: its force at a compression x
-    /// is K x^p.
-    engine_core::Curve feltStiffness{{36, 4e8}, {60, 4.5e9}, {96, 1e12}};
+    /// is K x^p. Rising by the same ratio each key.
+    engine_core::Curve feltStiffness{{engine_core::lowestNote, 4.96e7},
+                                     {engine_core::highestNote, 2.07e12}};
     /// The felt's exponent p: how much stiffer it gets as it's squashed. 1 is a plain spring.
-    engine_core::Curve feltExponent{{36, 2.3}, {60, 2.5}, {96, 3.0}};
+    engine_core::Curve feltExponent{{engine_core::lowestNote, 2.33},
+                                    {36, 2.276},
+                                    {60, 2.418},
+                                    {84, 2.839},
+                                    {engine_core::highestNote, 3.54}};
+    /// The felt's loss tau, in seconds: how much harder it pushes going in than coming out
+    /// (Chabassier and Duruflé's R over K). Falling by the same ratio each key: the bass's thick
+    /// felt is the lossiest.
+    engine_core::Curve feltLoss{{engine_core::lowestNote, 4.59e-3},
+                                {engine_core::highestNote, 7.31e-7}};
 };
 
 /// Every `HammerConfig` setting, declared once: name, range, unit and description.
@@ -89,6 +108,18 @@ inline constexpr std::tuple hammerConfigFields{
         .max = 5.0,
         .unit = "",
         .description = "Exponent p of each hammer's felt: higher brightens loud notes more",
+        .replacesLow = {},
+        .replacesHigh = {},
+        .integer = false,
+    },
+    engine_core::CurveField<HammerConfig>{
+        .name = "feltLoss",
+        .member = &HammerConfig::feltLoss,
+        .min = 1e-9,
+        .max = 0.1,
+        .unit = "s",
+        .description = "Loss tau of each hammer's felt (force K (x^p + tau d(x^p)/dt)): more takes "
+                       "more of the strike's energy",
         .replacesLow = {},
         .replacesHigh = {},
         .integer = false,
@@ -159,6 +190,7 @@ struct Hammer {
     double mass = 0.0;      ///< kg
     double stiffness = 0.0; ///< the felt's K, in N/m^p
     double exponent = 1.0;  ///< the felt's p
+    double loss = 0.0;      ///< the felt's tau, in seconds
 };
 
 /// MIDI `note`'s hammer.

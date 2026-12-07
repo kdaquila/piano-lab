@@ -95,14 +95,14 @@ double timeReference(std::size_t modes, std::size_t samples = renderSamples) {
 }
 
 /// Renders `samples` (one second by default) of the keys from `lowest` to `highest` (MIDI notes)
-/// struck at full velocity and held, from a fresh `keyboard`. Returns the time the rendering
-/// took, in seconds.
+/// struck at `velocity` (full by default) and held, from a fresh `keyboard`. Returns the time the
+/// rendering took, in seconds.
 double timeStrings(const models::PianoKeyboard& fresh, int lowest, int highest,
-                   std::size_t samples = renderSamples) {
+                   std::size_t samples = renderSamples, float velocity = 1.0F) {
     models::PianoKeyboard keyboard = fresh;
     std::vector<ec::TimedEvent> strikes;
     for (int note = lowest; note <= highest; ++note) {
-        strikes.push_back(ec::noteOn(0, note, 1.0F));
+        strikes.push_back(ec::noteOn(0, note, velocity));
     }
     std::vector<float> left(blockSize);
     std::vector<float> right(blockSize);
@@ -162,11 +162,14 @@ int run() {
     const Timing allStrings =
         fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote); },
                 [&] { return timeReference(allModes); });
-    // The worst block: every hammer on its string at once. The fastest hammers leave within 3 ms,
-    // so the first 10 ms block holds every contact.
-    const Timing allStrikes =
-        fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote, blockSize); },
-                [&] { return timeReference(allModes, blockSize); });
+    // The worst block: every hammer on its string at once, struck as softly as can be. Each key's
+    // substeps are set by its fastest hammer, and the slowest stays on longest, so it costs most:
+    // through the first 10 ms block most hammers are still on their strings.
+    const Timing allStrikes = fastest(
+        [&] {
+            return timeStrings(keyboard, ec::lowestNote, ec::highestNote, blockSize, 1.0F / 127.0F);
+        },
+        [&] { return timeReference(allModes, blockSize); });
 
     std::println("{{");
     std::println(
