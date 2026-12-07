@@ -6,6 +6,7 @@
 #include <pianolab/engine_core/tuning.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/soundboard.hpp>
+#include <pianolab/models/soundboard_modes.hpp>
 #include <pianolab/models/string_key.hpp>
 
 #include <cstddef>
@@ -61,8 +62,11 @@ struct PianoConfig {
 /// e.g. "string.releaseT60: ...".
 [[nodiscard]] engine_core::Validated<PianoConfig> validate(const PianoConfig& config);
 
-/// A keyboard of stretch-tuned modal strings, built from a validated configuration. Setup
-/// code: call before audio starts. Can't fail, because the configuration is already valid.
-[[nodiscard]] PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config);
+/// A keyboard of stretch-tuned modal strings on the soundboard, built from a validated
+/// configuration and the board's `modes`, solved from it (`solveBoardModes`; nothing for a board
+/// that can't be solved, whose strings then end on its plain plate and its strips). Setup code:
+/// call before audio starts. Can't fail, because the configuration is already valid.
+[[nodiscard]] PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
+                                              const BoardModes* modes);
 
 } // namespace pianolab::models

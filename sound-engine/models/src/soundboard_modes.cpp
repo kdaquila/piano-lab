@@ -1,3 +1,5 @@
+#include "board_geometry.hpp"
+
 #include <pianolab/fem/plate.hpp>
 #include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/soundboard_modes.hpp>
@@ -18,22 +20,17 @@ namespace pianolab::models {
 
 namespace {
 
-constexpr double metresPerMillimetre = 0.001;
-constexpr double pascalsPerGigapascal = 1e9;
-
-/// Spruce's shear through its thickness, which the settings leave alone: along the grain (G_LT)
-/// and the weak rolling shear across it (G_RT). Chabassier and Duruflé, INRIA RT-0425.
-constexpr double spruceShearAlongThickness = 0.72e9;
-constexpr double spruceRollingShear = 0.039e9;
-
-/// The bridges' beech (Chabassier and Duruflé, INRIA RT-0425).
-constexpr fem::Wood beech{.density = 750.0,
-                          .alongGrain = 13.7e9,
-                          .acrossGrain = 2.24e9,
-                          .shear = 1.61e9,
-                          .poisson = 0.3,
-                          .shearAlongThickness = 1.06e9,
-                          .shearAcrossThickness = 0.46e9};
+using detail::beech;
+using detail::distanceToEdge;
+using detail::dot;
+using detail::inside;
+using detail::metresPerMillimetre;
+using detail::Nearest;
+using detail::nearestOnSegment;
+using detail::plainPlate;
+using detail::PlainPlate;
+using detail::spruceOf;
+using detail::thicknessAt;
 
 /// Elements per bending wavelength at the highest frequency solved, across the grain (the
 /// shortest waves).
@@ -41,77 +38,6 @@ constexpr double elementsPerWavelength = 8.0;
 
 /// The most modes solved, whatever the board.
 constexpr std::size_t mostModes = 3000;
-
-fem::Wood spruceOf(const SoundboardConfig& board) {
-    return {.density = board.spruceDensity,
-            .alongGrain = board.spruceAlongGrain * pascalsPerGigapascal,
-            .acrossGrain = board.spruceAcrossGrain * pascalsPerGigapascal,
-            .shear = board.spruceShear * pascalsPerGigapascal,
-            .poisson = board.sprucePoisson,
-            .shearAlongThickness = spruceShearAlongThickness,
-            .shearAcrossThickness = spruceRollingShear};
-}
-
-/// The bending stiffness along (D1) and across (D2) the grain of a spruce plate `h` thick, and its
-/// mass per area.
-struct PlainPlate {
-    double alongGrain = 0.0;
-    double acrossGrain = 0.0;
-    double mass = 0.0;
-};
-
-PlainPlate plainPlate(const SoundboardConfig& board, double h) {
-    const fem::Wood wood = spruceOf(board);
-    const double nu21 = wood.poisson * wood.acrossGrain / wood.alongGrain;
-    const double d = h * h * h / (12.0 * (1.0 - (wood.poisson * nu21)));
-    return {.alongGrain = wood.alongGrain * d,
-            .acrossGrain = wood.acrossGrain * d,
-            .mass = wood.density * h};
-}
-
-double dot(BoardPoint a, BoardPoint b) noexcept {
-    return (a.x * b.x) + (a.y * b.y);
-}
-
-/// The distance from `p` to the segment a-b, and how far along it (0..1) the nearest point is.
-struct Nearest {
-    double distance = std::numeric_limits<double>::infinity();
-    double along = 0.0;
-};
-
-Nearest nearestOnSegment(BoardPoint p, BoardPoint a, BoardPoint b) noexcept {
-    const BoardPoint ab{.x = b.x - a.x, .y = b.y - a.y};
-    const BoardPoint ap{.x = p.x - a.x, .y = p.y - a.y};
-    const double length2 = dot(ab, ab);
-    const double t = length2 > 0.0 ? std::clamp(dot(ap, ab) / length2, 0.0, 1.0) : 0.0;
-    const double dx = ap.x - (t * ab.x);
-    const double dy = ap.y - (t * ab.y);
-    return {.distance = std::hypot(dx, dy), .along = t};
-}
-
-/// The distance from `p` to the closed polygon `outline`'s edge.
-double distanceToEdge(const std::vector<BoardPoint>& outline, BoardPoint p) noexcept {
-    double best = std::numeric_limits<double>::infinity();
-    for (std::size_t i = 0; i < outline.size(); ++i) {
-        best = std::min(
-            best, nearestOnSegment(p, outline[i], outline[(i + 1) % outline.size()]).distance);
-    }
-    return best;
-}
-
-/// True when `p` is inside the closed polygon `outline` (even-odd rule).
-bool inside(const std::vector<BoardPoint>& outline, BoardPoint p) noexcept {
-    bool in = false;
-    const std::size_t n = outline.size();
-    for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
-        const BoardPoint a = outline[i];
-        const BoardPoint b = outline[j];
-        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + ((p.y - a.y) * (b.x - a.x) / (b.y - a.y))) {
-            in = !in;
-        }
-    }
-    return in;
-}
 
 /// A bridge: the polyline through its keys' bridge points that lie on the board.
 struct Bridge {
@@ -317,14 +243,12 @@ std::optional<BoardModes> solveBoardModes(const SoundboardConfig& board,
         }
     }
     const fem::Wood spruce = spruceOf(board);
-    const double edge = board.edgeThickness * metresPerMillimetre;
     const double ribHeight = board.ribHeight * metresPerMillimetre;
     const double halfBridge = board.bridgeWidth * metresPerMillimetre / 2.0;
     plate.section = [&](fem::Point point) {
         const BoardPoint p{.x = point.x, .y = point.y};
         const double depth = distanceToEdge(layout.outline, p);
-        const double share = deepest > 0.0 ? std::min(1.0, 2.0 * depth / deepest) : 1.0;
-        const double h = edge + ((thickness - edge) * share);
+        const double h = thicknessAt(board, depth, deepest);
         std::array<fem::Layer, 3> layers{};
         std::size_t count = 0;
         layers[count++] = {.wood = spruce,
@@ -360,6 +284,8 @@ std::optional<BoardModes> solveBoardModes(const SoundboardConfig& board,
         modes.nodes.push_back({.x = p.x, .y = p.y});
     }
     modes.elements = std::move(plate.elements);
+    modes.deepest = deepest;
+    modes.board = board;
     return modes;
 }
 

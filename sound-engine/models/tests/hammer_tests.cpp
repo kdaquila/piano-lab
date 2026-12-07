@@ -11,6 +11,7 @@
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/stretch_tuning.hpp>
 #include <pianolab/models/string_key.hpp>
+#include <pianolab/testing/board.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -33,12 +34,16 @@ models::StringKey stringFor(int note, const models::PianoConfig& config, double 
     rated.render.sampleRate = sampleRate;
     const auto valid = models::validate(rated);
     REQUIRE(valid.errors.empty());
-    const auto pitches = models::stretchTuning(valid.config->tuning, valid.config->string);
-    return models::makeStringKey(note, pitches.at(static_cast<std::size_t>(note - ec::lowestNote)),
-                                 ec::validPart(valid.config, &models::PianoConfig::string),
-                                 ec::validPart(valid.config, &models::PianoConfig::hammer),
-                                 ec::validPart(valid.config, &models::PianoConfig::touch),
-                                 sampleRate);
+    // As the keyboard has it: stretch-tuned on the board, its strings tuned to sound there.
+    const auto bridges = pianolab::testing::builtInBridges(valid.config->string);
+    const auto key = static_cast<std::size_t>(note - ec::lowestNote);
+    const auto pitches = models::stretchTuning(valid.config->tuning, valid.config->string, bridges);
+    const double tuned =
+        models::tunedOnBoard(valid.config->string, note, pitches.at(key), bridges.at(key));
+    return models::makeStringKey(
+        note, tuned, ec::validPart(valid.config, &models::PianoConfig::string),
+        ec::validPart(valid.config, &models::PianoConfig::hammer),
+        ec::validPart(valid.config, &models::PianoConfig::touch), sampleRate, bridges.at(key));
 }
 
 /// `key` struck at `velocity`, rendered until its hammer has left the string.

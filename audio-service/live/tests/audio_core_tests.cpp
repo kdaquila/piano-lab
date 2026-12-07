@@ -9,6 +9,7 @@
 #include <pianolab/logging/log.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/music_io/files.hpp>
+#include <pianolab/testing/board.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -80,7 +81,7 @@ std::vector<float> play(live::AudioState& state, live::AudioLinks& links, std::s
 /// device blocks: the reference the live pipeline must match.
 std::vector<float> reference(const std::vector<ec::TimedEvent>& firstBlockEvents,
                              std::size_t blocks) {
-    auto keyboard = models::makePianoKeyboard(testConfig());
+    auto keyboard = models::makePianoKeyboard(testConfig(), &pianolab::testing::builtInBoard());
     std::vector<float> output;
     std::vector<float> block(blockSize);
     for (std::size_t index = 0; index < blocks; ++index) {
@@ -154,7 +155,7 @@ std::vector<float> readWav(const std::filesystem::path& path) {
 
 TEST_CASE("a live note plays from the start of the next block, exactly as the engine renders it") {
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
 
     live::receiveMidi(*links, 0, noteOnBytes(69, 100), 1.0);
     const auto output = play(state, *links, 40);
@@ -166,13 +167,13 @@ TEST_CASE("a live note plays from the start of the next block, exactly as the en
 
 TEST_CASE("with no notes, the output is silent") {
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     CHECK_FALSE(hasSound(play(state, *links, 10)));
 }
 
 TEST_CASE("notes from several inputs are applied in the order they arrived") {
     auto links = live::makeAudioLinks(2);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
 
     // Queued in the opposite order to their arrival: input 0's soft press arrived after input 1's
     // loud one, so the key ends up struck softly.
@@ -187,7 +188,7 @@ TEST_CASE("notes from several inputs are applied in the order they arrived") {
 
 TEST_CASE("a device block longer than the keyboard's maxBlock is rendered without complaint") {
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
 
     live::receiveMidi(*links, 0, noteOnBytes(57, 90), 0.0);
     const auto output = play(state, *links, 3, maxBlock * 4 + 13);
@@ -199,7 +200,7 @@ TEST_CASE("a device block longer than the keyboard's maxBlock is rendered withou
 TEST_CASE("notes past the per-block limit wait for the next block") {
     // Two inputs, so more notes wait than one block takes without either queue overflowing.
     auto links = live::makeAudioLinks(2);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     const std::size_t perInput = live::maxEventsPerBlock / 2 + 10;
     for (std::size_t index = 0; index < perInput; ++index) {
         live::receiveMidi(*links, 0, noteOnBytes(60, 64), static_cast<double>(index));
@@ -217,7 +218,7 @@ TEST_CASE("a recording holds exactly what was played") {
     const TempFolder folder("piano-lab-recording-exact");
     const auto path = folder.path / "take.wav";
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     live::Recorder recorder(*links);
 
     REQUIRE(recorder.start(path, sampleRate));
@@ -241,7 +242,7 @@ TEST_CASE("a recording holds exactly what was played") {
 TEST_CASE("nothing is recorded before a recording starts or after it stops") {
     const TempFolder folder("piano-lab-recording-bounds");
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     live::Recorder recorder(*links);
 
     live::receiveMidi(*links, 0, noteOnBytes(64, 80), 0.0);
@@ -257,7 +258,7 @@ TEST_CASE("nothing is recorded before a recording starts or after it stops") {
 TEST_CASE("audio from a stopped recording never ends up in the next one") {
     const TempFolder folder("piano-lab-recording-sessions");
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     live::Recorder recorder(*links);
 
     REQUIRE(recorder.start(folder.path / "first.wav", sampleRate));
@@ -291,7 +292,7 @@ TEST_CASE("starting a second recording at once, or stopping when idle, is an err
 TEST_CASE("when the recorder falls behind, the missing samples are counted and logged") {
     const TempFolder folder("piano-lab-recording-behind");
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     live::Recorder recorder(*links);
     REQUIRE(recorder.start(folder.path / "take.wav", sampleRate));
 
@@ -311,7 +312,7 @@ TEST_CASE("when the recorder falls behind, the missing samples are counted and l
 
 TEST_CASE("the engine's problems reach the monitor and are logged once") {
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     std::vector<Logged> logged;
     const auto log = collectingLog(logged);
     live::MonitorState monitor;
@@ -372,7 +373,7 @@ TEST_CASE("MIDI for an input that doesn't exist is ignored") {
 TEST_CASE("the recorder's own thread writes the recording in the background") {
     const TempFolder folder("piano-lab-recording-thread");
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     std::vector<float> played;
     {
         live::Recorder recorder(*links);
@@ -387,7 +388,7 @@ TEST_CASE("the recorder's own thread writes the recording in the background") {
 
 TEST_CASE("a new keyboard's settings reach the ringing piano at the next block") {
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     live::receiveMidi(*links, 0, noteOnBytes(69, 100), 0.0);
     static_cast<void>(play(state, *links, 10));
 
@@ -396,16 +397,18 @@ TEST_CASE("a new keyboard's settings reach the ringing piano at the next block")
     changed.render.maxBlock = 64;
     const auto validated = models::validate(changed);
     REQUIRE(validated.errors.empty());
-    REQUIRE(links->keyboards.tryPush(models::makePianoKeyboard(validated.config)));
+    REQUIRE(links->keyboards.tryPush(
+        models::makePianoKeyboard(validated.config, &pianolab::testing::builtInBoard())));
 
     const auto& a4 = std::get<models::StringKey>(state.keyboard.keys.at(69 - ec::lowestNote));
     const double before = a4.state.loudness;
     const double stepBefore = std::asin(static_cast<double>(a4.coeffs.modes[0].sinStep));
     static_cast<void>(play(state, *links, 1));
     // A4's strings sit a little apart (their unison), so its first mode isn't exactly at A4, but
-    // the whole key moves up with the tuning.
+    // the whole key moves up with the tuning, within the tenth of a cent the board's give,
+    // which isn't quite the same at 442 Hz, moves that mode differently (step 6.4).
     const double stepAfter = std::asin(static_cast<double>(a4.coeffs.modes[0].sinStep));
-    CHECK_THAT(stepAfter / stepBefore, Catch::Matchers::WithinRel(442.0 / 440.0, 1e-5));
+    CHECK_THAT(stepAfter / stepBefore, Catch::Matchers::WithinRel(442.0 / 440.0, 1e-4));
     CHECK(state.keyboard.maxBlock == 64);
     CHECK(a4.state.loudness > before * 0.9); // still ringing
     CHECK_FALSE(links->keyboards.tryPop().has_value());
@@ -415,7 +418,7 @@ TEST_CASE("a new keyboard's settings reach the ringing piano at the next block")
 
 TEST_CASE("the keys held down are published as they change") {
     auto links = live::makeAudioLinks(2);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     CHECK(live::heldKeys(*links) == live::HeldKeys{});
 
     live::receiveMidi(*links, 0, noteOnBytes(21, 100), 0.0);  // A0: key 0
@@ -435,7 +438,7 @@ TEST_CASE("the keys held down are published as they change") {
 
 TEST_CASE("the notes played are passed on with their velocities, in the order played") {
     auto links = live::makeAudioLinks(2);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     CHECK(live::takePlayed(*links).empty());
 
     live::receiveMidi(*links, 0, noteOnBytes(60, 127), 0.0);
@@ -454,7 +457,7 @@ TEST_CASE("the notes played are passed on with their velocities, in the order pl
 
 TEST_CASE("an input that goes away lets go of the keys it held, and only those") {
     auto links = live::makeAudioLinks(2);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     live::HeldKeys unplugged{};
     live::HeldKeys other{};
     live::receiveMidi(*links, 0, unplugged, noteOnBytes(60, 100), 0.0);
@@ -472,7 +475,7 @@ TEST_CASE("an input that goes away lets go of the keys it held, and only those")
 
 TEST_CASE("a key held on two inputs sounds until both let go") {
     auto links = live::makeAudioLinks(2);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     const auto c4 = [&] { return std::get<models::StringKey>(state.keyboard.keys.at(39)).state; };
     live::receiveMidi(*links, 0, noteOnBytes(60, 100), 0.0);
     live::receiveMidi(*links, 1, noteOnBytes(60, 100), 0.1);
@@ -491,7 +494,7 @@ TEST_CASE("a key held on two inputs sounds until both let go") {
 
 TEST_CASE("the sustain pedal holds a released key, and is down while any input holds it") {
     auto links = live::makeAudioLinks(2);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     const auto c4 = [&] { return std::get<models::StringKey>(state.keyboard.keys.at(39)).state; };
     const std::array<std::uint8_t, 3> pedalDown{0xB0, 64, 127};
     const std::array<std::uint8_t, 3> pedalUp{0xB0, 64, 0};
@@ -517,7 +520,7 @@ TEST_CASE("the sustain pedal holds a released key, and is down while any input h
 
 TEST_CASE("an input that goes away lifts the sustain pedal it held") {
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     live::HeldKeys held{};
     const std::array<std::uint8_t, 3> pedalDown{0xB0, 64, 127};
     live::receiveMidi(*links, 0, held, pedalDown, 0.0);
@@ -532,7 +535,7 @@ TEST_CASE("an input that goes away lifts the sustain pedal it held") {
 
 TEST_CASE("the peak is the loudest sample since it was last taken") {
     auto links = live::makeAudioLinks(1);
-    auto state = live::makeAudioState(testConfig());
+    auto state = live::makeAudioState(testConfig(), &pianolab::testing::builtInBoard());
     static_cast<void>(play(state, *links, 2));
     CHECK(live::takePeak(*links) == 0.0F);
 

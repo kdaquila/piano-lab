@@ -44,7 +44,8 @@ struct Calls {
     std::vector<ec::NoteEvent> notes;
     std::vector<pianolab::models::PianoConfig> pianos;
     std::vector<settings::Settings> restarts;
-    std::vector<settings::Settings> boards; ///< the boards asked to be solved
+    std::vector<settings::Settings> boards;    ///< the boards asked to be solved
+    std::vector<settings::Settings> solvedNow; ///< the boards solved before the piano plays
     bool recording = false;
 };
 
@@ -81,6 +82,17 @@ live::ServiceHooks fakeHooks(Calls& calls) {
             calls.recording = false;
             return live::RecordingSummary{.file = "take.wav", .seconds = 2.5};
         },
+        .solveBoardNow =
+            [&calls](const settings::Settings& asked) {
+                CHECK(calls.restarts.empty()); // before the devices open: the piano waits for it
+                calls.solvedNow.push_back(asked);
+                return pipe::SoundboardModes{.state = "solved",
+                                             .cutoff = 1500.0,
+                                             .upTo = 1500.0,
+                                             .count = 2,
+                                             .lowest = {80.0, 110.0},
+                                             .seconds = 2.0};
+            },
         .solveBoard = [&calls](const settings::Settings& asked) { calls.boards.push_back(asked); },
     };
 }
@@ -171,9 +183,11 @@ TEST_CASE("settings.init starts with the settings given, and opens the devices")
     CHECK(lines[1].starts_with(R"({"jsonrpc":"2.0","method":"settings","params":{"values":{)"));
     CHECK(lines[2].starts_with(R"({"jsonrpc":"2.0","method":"soundboard","params":{"outline":[)"));
     CHECK(lines[3] ==
-          R"({"jsonrpc":"2.0","method":"soundboardModes","params":{"state":"solving","cutoff":0,)"
-          R"("upTo":0,"count":0,"lowest":[],"seconds":0}})");
-    CHECK(service.calls.boards.size() == 1);
+          R"({"jsonrpc":"2.0","method":"soundboardModes","params":{"state":"solved","cutoff":1500,)"
+          R"("upTo":1500,"count":2,"lowest":[80,110],"seconds":2}})");
+    REQUIRE(service.calls.solvedNow.size() == 1);
+    CHECK(service.calls.solvedNow[0].piano.string.gain == 0.5);
+    CHECK(service.calls.boards.empty()); // solved already
     REQUIRE(service.calls.restarts.size() == 1);
     CHECK(service.calls.restarts[0].piano.string.gain == 0.5);
     CHECK(service.calls.restarts[0].midi.inputs == std::vector<std::string>{"Pads"});
@@ -249,12 +263,24 @@ TEST_CASE("a change to the board or the strings' lengths lays the soundboard out
     }
 }
 
-TEST_CASE("the board's own settings leave the playing piano alone, as it isn't heard yet") {
+TEST_CASE("the board's own settings leave the playing piano as it is until the board is solved") {
     Service service;
     const auto lines = service.send(
         R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"soundboard.width":1300}})");
     REQUIRE(lines.size() == 4);
     CHECK(service.calls.pianos.empty());
+    CHECK(service.calls.restarts.empty());
+}
+
+TEST_CASE("the board's loss factor changes the playing piano at once, without solving the board") {
+    // Its modes don't depend on how fast they die.
+    Service service;
+    const auto lines = service.send(
+        R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"soundboard.lossFactor":0.05}})");
+    CHECK(lines.size() == 2); // the reply and the settings
+    REQUIRE(service.calls.pianos.size() == 1);
+    CHECK(service.calls.pianos[0].soundboard.lossFactor == 0.05);
+    CHECK(service.calls.boards.empty());
     CHECK(service.calls.restarts.empty());
 }
 

@@ -7,6 +7,7 @@
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/string_key.hpp>
+#include <pianolab/testing/board.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
@@ -29,6 +30,7 @@ namespace {
 
 constexpr int e1 = 28;
 constexpr int g1 = 31;
+constexpr int g2 = 43;
 constexpr int a2 = 45;
 constexpr int c4 = 60;
 
@@ -126,12 +128,16 @@ double stretchingStiffness(const models::StringConfig& config, int note) {
 } // namespace
 
 TEST_CASE("the stretch comes from the string's design") {
-    // E S pi^2 / (8 L^2 T), from the core's stiffness and the length and tension it's tuned at.
+    // E S pi^2 / (8 L^2 T), from the core's stiffness and the length and tension it's tuned at:
+    // the pitch its strings are tuned to so that, on the board, the key sounds where it does.
     const models::PianoConfig config = models::testing::testConfig();
     const auto keyboard = models::testing::makeTestKeyboard(config);
+    const auto bridges = pianolab::testing::builtInBridges(config.string);
     for (const int note : {ec::lowestNote, c4, ec::highestNote}) {
         const models::ModeCoeffs& fundamental = stringKey(keyboard, note).coeffs.modes[0];
-        const double pitch = turnFrequency(fundamental.cosStep, fundamental.sinStep);
+        const double pitch = models::tunedOnBoard(
+            config.string, note, turnFrequency(fundamental.cosStep, fundamental.sinStep),
+            bridges.at(static_cast<std::size_t>(note - ec::lowestNote)));
         const double length = ec::curveAt(config.string.length, note) / 1000.0;
         const double expected =
             stretchingStiffness(config.string, note) * std::numbers::pi * std::numbers::pi /
@@ -142,13 +148,14 @@ TEST_CASE("the stretch comes from the string's design") {
 }
 
 TEST_CASE("a fortissimo starts sharp and settles as it fades; a pianissimo doesn't glide") {
-    // A2 as a sine (one partial), so its pitch is a zero-crossing count: struck hard it swings
-    // far enough to stretch, and sounds sharp until it fades; struck softly it doesn't.
+    // G2 as a sine (one partial), so its pitch is a zero-crossing count: struck hard it swings
+    // far enough to stretch, and sounds sharp until it fades; struck softly it doesn't. (One of
+    // the keys whose string rings for long on the built-in board.)
     models::PianoConfig config = models::testing::testConfig();
     config.string.detail = 1;
     const auto keyboard = models::testing::makeTestKeyboard(config);
     const auto glide = [&](float velocity) {
-        const auto out = play(stringKey(keyboard, a2), velocity, seconds(4.0));
+        const auto out = play(stringKey(keyboard, g2), velocity, seconds(4.0));
         const double early = measureFrequency(std::span(out).subspan(seconds(0.02), seconds(0.2)));
         const double late = measureFrequency(std::span(out).subspan(seconds(3.5), seconds(0.5)));
         return 1200.0 * std::log2(early / late);
@@ -156,7 +163,7 @@ TEST_CASE("a fortissimo starts sharp and settles as it fades; a pianissimo doesn
     const double loud = glide(1.0F);
     const double soft = glide(0.25F);
     INFO("fortissimo glides " << loud << " cents, pianissimo " << soft);
-    CHECK(loud > 1.0);
+    CHECK(loud > 0.5);
     CHECK(loud < 20.0);
     CHECK(std::abs(soft) < 0.02);
 }

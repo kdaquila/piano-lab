@@ -5,6 +5,7 @@
 #include <pianolab/engine_core/keys.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/models/hammer.hpp>
+#include <pianolab/models/key_bridge.hpp>
 #include <pianolab/models/string_scales.hpp>
 
 #include <array>
@@ -55,9 +56,13 @@
 /// the strings get longer, and rises toward C8 as they get short, as measured on real pianos.
 ///
 /// **Each mode decays by what it loses** (see `decayRate`): to the bridge, which gives a little
-/// under the string, and inside the string and to the air, from its design. Nothing about it is a
-/// setting. A heavy, short string loses most to the bridge, so the top keys die fastest; the
-/// steel's own losses grow with frequency, so high partials die before low ones.
+/// under the string as the soundboard gives there at the mode's frequency (key_bridge.hpp, step
+/// 6.4), and inside the string and to the air, from its design. Nothing about it is a setting. A
+/// heavy, short string loses most to the bridge, so the top keys die fastest; the steel's own
+/// losses grow with frequency, so high partials die before low ones. A partial near one of the
+/// board's modes loses more, and its pitch moves a little: the board is springy under a partial
+/// below its mode and heavy above it. The tuner sets each key's strings so their struck unison
+/// sounds at its pitch on the board (`tunedOnBoard`).
 ///
 /// Sources: the modal approach (a string as a sum of exponentially decaying partials) follows
 /// Bank, Zambon and Fontana, "A modal-based real-time piano synthesizer", IEEE Trans. Audio,
@@ -282,26 +287,6 @@ inline constexpr std::tuple stringConfigFields{
 /// the copper winding. Densities in kg/m^3.
 inline constexpr double steelDensity = 7850.0;
 inline constexpr double copperDensity = 8920.0;
-
-/// The bridge's impedance, in kg/s: the force it takes to move it at 1 m/s. Measured bridges sit
-/// near 10^3 kg/s from 100 Hz to 1 kHz (Wogram, an upright's F#4; Giordano, JASA 1998, an
-/// upright's C4, 0.6 to 2 x 10^3 between and near the soundboard's ribs), as reviewed by Ege and
-/// Boutillon ("Synthetic description of the piano soundboard mechanical mobility", ISMA 2010,
-/// arXiv:1210.5688): about 100 times a string's own (5 to 10 kg/s). It's taken as a pure
-/// resistance, the same at every key and frequency: the measured fall above a few kHz is in doubt
-/// (Ege and Boutillon put Wogram's down to the measurement), and milestone 6's soundboard replaces
-/// this stand-in.
-///
-/// Within that measured range, 2 x 10^3 (step 5.2): what a string loses is the bridge's
-/// resistance, which a bridge moving partly out of step with the force (as one between its
-/// resonances does) puts above the size of its impedance. That's set by decays measured with the
-/// strings as they sound: one Eb4 string alone, its partners muted, falls at about 8 dB/s
-/// (Weinreich, "The coupled motions of piano strings", Scientific American 240(1), 1979), which
-/// this gives; and a struck unison's first fall, which loses the bridge's share once for each
-/// string, whose fundamental comes within a quarter of Martin's measured at F2 and F3 ("Decay rates
-/// of piano tones", JASA 19(4), 1947). From F4 up it falls faster than Martin's (by about 40% at
-/// F4): a real bridge stiffens toward the treble, which a single value can't follow.
-inline constexpr double bridgeImpedance = 2e3;
 
 /// The air's viscosity (kg/(m s)) and density (kg/m^3), as Issanchou et al. take them for a
 /// string's air drag.
@@ -537,11 +522,13 @@ struct StringKey {
 /// How fast partial `number` (1 the fundamental) of MIDI `note`'s string tuned to `pitch` hertz
 /// decays while its key is held, in nepers per second: its amplitude falls as exp(-rate t), so its
 /// T60 is ln(1000) / rate. It's the sum of what the mode loses:
-/// - **to the bridge:** T / (L Z), with T the tension, L the length and Z the `bridgeImpedance`.
-///   The mode pushes on the bridge with T n pi / L times its size, which moves the bridge at that
-///   force over Z and does work on it; over the mode's energy, mu L omega^2 / 4 times its size
-///   squared, that's 2 T / (L Z) for the energy, half that for the amplitude. It's the same for
-///   every mode, and equals 2 f0 Z0 / Z, Z0 = sqrt(T mu) the string's own impedance.
+/// - **to the bridge:** about T / L times the real part of the board's mobility Y at `bridge` at
+///   the partial's frequency, T the tension and L the length. The mode pushes on the bridge with
+///   T n pi / L times its size, which moves the bridge at that force times Y and does work on it;
+///   over the mode's energy, mu L omega^2 / 4 times its size squared, that's 2 T Re(Y) / L for
+///   the energy, half that for the amplitude. Y's imaginary part moves the partial's pitch
+///   instead. Near one of the board's modes the string and the mode are solved together, as
+///   `unison` solves them, and this is the string's mode alone there.
 /// - **inside the string and to the air:** pi f / Q at the partial's frequency f, 1/Q the sum of
 ///   Valette and Cuesta's three losses ("Mécanique de la corde vibrante", 1993), as written by
 ///   Issanchou, Bilbao, Le Carrou, Touzé and Doaré (JSV 393, 2017, eq. 12):
@@ -553,8 +540,8 @@ struct StringKey {
 ///     Issanchou et al.'s 4 pi^2 mu E I delta f^2 / T^2, which grows with the frequency squared;
 ///     on a string so stiff it's a bar, it stays below delta, where theirs would grow without end;
 ///   - its thermoelasticity, a constant 1/Q.
-[[nodiscard]] double decayRate(const StringConfig& config, int note, double pitch,
-                               int number) noexcept;
+[[nodiscard]] double decayRate(const StringConfig& config, int note, double pitch, int number,
+                               const KeyBridge& bridge) noexcept;
 
 /// How many strings MIDI `note`'s key has: 1, 2 or 3, its `strings` curve there, rounded.
 [[nodiscard]] std::size_t stringCount(const StringConfig& config, int note) noexcept;
@@ -588,22 +575,40 @@ struct Unison {
 /// tuned to `pitch` hertz.
 ///
 /// Each string's partial alone would turn at its own frequency and lose what it loses inside the
-/// string and to the air at its own rate, and the bridge's share (see `decayRate`). Together, each
-/// string's displacement x_i obeys x_i' = (-a_i + i w_i) x_i - b (x_1 + ... + x_k), in each mode's
-/// complex amplitude, with b the bridge's share: the bridge, which is pure resistance, moves with
-/// the sum of the strings' forces and takes energy from each string in proportion to its own
-/// motion (Weinreich 1977, whose bridge also has a reactance; this one has none, as
-/// `bridgeImpedance` says). The modes are that system's eigenvectors: a diagonal matrix less b
-/// times a matrix of ones, whose eigenvalues solve 1 = b sum 1 / (d_i - lambda), d_i = -a_i + i w_i
-/// (Golub, "Some modified matrix eigenvalue problems", SIAM Review 15(2), 1973).
+/// string and to the air at its own rate. Together, each string's displacement x_i obeys
+/// x_i' = (-a_i + i w_i) x_i - b (x_1 + ... + x_k), in each mode's complex amplitude, with b the
+/// bridge's share, T / L times the board's mobility at `bridge` at the partial's frequency, a
+/// complex number: the bridge moves with the sum of the strings' forces, and moves each string's
+/// end with it (Weinreich 1977, whose bridge has a resistance and a reactance, as this one does).
+/// The modes are that system's eigenvectors: a diagonal matrix less b times a matrix of ones,
+/// whose eigenvalues solve 1 = b sum 1 / (d_i - lambda), d_i = -a_i + i w_i (Golub, "Some
+/// modified matrix eigenvalue problems", SIAM Review 15(2), 1973).
+///
+/// b is the board's give at the partial's frequency, a small correction to the strings away from
+/// the board's modes; on one, the strings and the mode ring as one, and the correction would have
+/// them lose far more than the mode itself can take. So the board's mode the partial's give owes
+/// most to (`resonance`) is solved with the strings: b becomes rest + g / (lambda - p), p the
+/// mode's pole and g the strings' T / L times its residue, the rest of the board taken as it is
+/// at the partial's frequency, and the eigenvalues are the roots of the polynomial that gives, one
+/// more than there are strings. The one nearest the board's pole is mostly the board's; it isn't
+/// rendered on its own, but folded into the strings' mode nearest it, their shares added and
+/// their frequency and decay averaged by what each carries over its life (its share squared over
+/// its decay). Far from the mode that changes nothing heard; on it, the pair of modes a hair apart
+/// that would beat sounds as one, between them.
 ///
 /// Where two of a partial's modes nearly coincide (an exceptional point, where the strings' detune
 /// matches what the bridge takes), they nearly cancel each other, which single precision can't
 /// render faithfully. There the strings' detune for that partial alone is moved by the least that
 /// keeps every share's size below 8 times what it'd be alone, a percent or so of the detune:
 /// hundredths of a cent.
-[[nodiscard]] Unison unison(const StringConfig& config, int note, double pitch,
-                            int number) noexcept;
+[[nodiscard]] Unison unison(const StringConfig& config, int note, double pitch, int number,
+                            const KeyBridge& bridge) noexcept;
+
+/// The pitch MIDI `note`'s strings are tuned to so that, on `bridge`, their struck unison's first
+/// partial (their shared motion, `Unison::sharedFrequency`) sounds at `pitch` hertz, as a tuner
+/// tunes a piano with its board in place.
+[[nodiscard]] double tunedOnBoard(const StringConfig& config, int note, double pitch,
+                                  const KeyBridge& bridge) noexcept;
 
 /// The weight per metre of MIDI `note`'s string, in kg/m: its steel core, and its copper
 /// winding if it's wound. Close-wound round wire weighs pi/4 of a solid tube its size:
@@ -629,14 +634,14 @@ struct Unison {
 [[nodiscard]] std::size_t partialCount(std::size_t detail, double frequency, double b,
                                        double sampleRate) noexcept;
 
-/// A silent string for MIDI `note`, sounding at `frequency` hertz, struck by `hammer` at the
-/// speeds `touch` gives, prepared for `sampleRate`. It's scaled so the fastest hammer the touch
-/// throws makes it peak at `gain`, whatever its detail.
+/// A silent string for MIDI `note`, tuned to `frequency` hertz, struck by `hammer` at the
+/// speeds `touch` gives, ending on the board at `bridge`, prepared for `sampleRate`. It's scaled so
+/// the fastest hammer the touch throws makes it peak at `gain`, whatever its detail.
 [[nodiscard]] StringKey makeStringKey(int note, double frequency,
                                       const engine_core::Valid<StringConfig>& config,
                                       const engine_core::Valid<HammerConfig>& hammer,
                                       const engine_core::Valid<TouchConfig>& touch,
-                                      double sampleRate) noexcept;
+                                      double sampleRate, const KeyBridge& bridge) noexcept;
 
 /// The key is pressed: its hammer flies at the string at the speed `velocity` (0-1) gives it
 /// through the key's touch,

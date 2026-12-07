@@ -187,8 +187,10 @@ struct AudioState {
     std::array<bool, maxMidiInputs + 1> sustainBy{};
 };
 
-/// The audio thread's state for a piano built from `config`. Setup code: allocates.
-[[nodiscard]] AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config);
+/// The audio thread's state for a piano built from `config` on its board's `modes` (see
+/// `models::makePianoKeyboard`). Setup code: allocates.
+[[nodiscard]] AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config,
+                                        const models::BoardModes* modes);
 
 /// Renders one block of output into `out` (overwriting it). The audio callback's whole job:
 ///   1. gives the keys the settings of any new keyboard waiting (the newest last), so ringing

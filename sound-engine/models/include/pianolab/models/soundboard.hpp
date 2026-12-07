@@ -62,6 +62,7 @@ struct SoundboardConfig {
     double spruceAcrossGrain = 0.9;  ///< GPa: across the grain
     double spruceShear = 0.75;       ///< GPa: its shear modulus in the board's plane
     double sprucePoisson = 0.37;     ///< its Poisson ratio, across from along the grain
+    double lossFactor = 0.02;        ///< how much of its energy each mode loses a cycle, over 2 pi
     double stringStart = -275.0;     ///< mm: where the strings' front-end line crosses the spine
     double stringStartAngle = 10.8;  ///< degrees the front-end line rises toward the treble
     double bassFirst = -146.0;       ///< mm: x of the lowest key's front end
@@ -255,6 +256,15 @@ inline constexpr std::tuple soundboardConfigFields{
             "The spruce's Poisson ratio: how it narrows across the grain when stretched along it",
     },
     engine_core::Field<SoundboardConfig, double>{
+        .name = "lossFactor",
+        .member = &SoundboardConfig::lossFactor,
+        .min = 0.001,
+        .max = 0.2,
+        .unit = "",
+        .description = "How fast the board's modes die: the share of a mode's energy lost each "
+                       "cycle, over 2 pi (real boards about 0.02, Ege and Boutillon)",
+    },
+    engine_core::Field<SoundboardConfig, double>{
         .name = "stringStart",
         .member = &SoundboardConfig::stringStart,
         .min = -2000.0,
@@ -418,6 +428,7 @@ inline constexpr SoundboardConfig smallerGrandBoard{
     .spruceAcrossGrain = 0.9,
     .spruceShear = 0.75,
     .sprucePoisson = 0.37,
+    .lossFactor = 0.02,
     .stringStart = -275.0,
     .stringStartAngle = 10.8,
     .bassFirst = -146.0,
@@ -458,6 +469,7 @@ inline constexpr SoundboardConfig uprightBoard{
     .spruceAcrossGrain = 0.9,
     .spruceShear = 0.75,
     .sprucePoisson = 0.37,
+    .lossFactor = 0.02,
     .stringStart = -167.0,
     .stringStartAngle = 6.2,
     .bassFirst = 50.0,

@@ -5,6 +5,7 @@
 // and make the keyboard. Tests use the same entry points the audio service will.
 
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/testing/board.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -36,12 +37,12 @@ inline PianoConfig unisonConfig() {
     return config;
 }
 
-/// A keyboard built from `config` (by default `testConfig()`). Fails the test if the
-/// configuration needed any fixing, so tests can't silently run on replaced values.
+/// A keyboard built from `config` (by default `testConfig()`), on the built-in board. Fails the
+/// test if the configuration needed any fixing, so tests can't silently run on replaced values.
 inline PianoKeyboard makeTestKeyboard(const PianoConfig& config = testConfig()) {
     const auto validated = validate(config);
     REQUIRE(validated.errors.empty());
-    return makePianoKeyboard(validated.config);
+    return makePianoKeyboard(validated.config, &pianolab::testing::builtInBoard());
 }
 
 } // namespace pianolab::models::testing

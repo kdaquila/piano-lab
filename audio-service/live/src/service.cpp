@@ -134,18 +134,24 @@ Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const loggi
     }
     state.settings = std::move(initial);
     state.started = true;
+    // The board first: the strings end on it, so the piano waits for it (a second or a few).
+    const pipe::SoundboardModes modes = hooks.solveBoardNow(state.settings);
     hooks.restartDevices(state.settings);
     settings::Values after = settings::valuesOf(state.settings);
     lines.push_back(pipe::eventLine(pipe::SettingsChanged{.values = after}));
     lines.push_back(soundboardLine(state.settings));
-    solveBoard(state, hooks, lines);
+    lines.push_back(pipe::eventLine(modes));
     return after;
 }
 
-/// True when setting `name` is one the soundboard's layout comes from: the board's own, and the
-/// strings' lengths.
+/// The board's one setting its modes don't depend on: how fast they die. It reaches the piano at
+/// once, on the board as it's solved.
+constexpr std::string_view boardLoss = "soundboard.lossFactor";
+
+/// True when setting `name` is one the soundboard's layout and modes come from: the board's own
+/// (but its loss factor), and the strings' lengths.
 bool laysOutSoundboard(std::string_view name) {
-    return name.starts_with("soundboard.") || name == "string.length";
+    return (name.starts_with("soundboard.") && name != boardLoss) || name == "string.length";
 }
 
 /// Applies `changes` (see `handleLine`), adding a `settings` event to `lines` when anything
@@ -167,9 +173,9 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
     for (const auto& info : settings::describeSettings()) {
         if (before.at(info.name) != after.at(info.name)) {
             soundboard = soundboard || laysOutSoundboard(info.name);
-            // The board isn't heard yet (step 6.4), so its own settings leave the piano playing
-            // as it is.
-            if (!info.name.starts_with("soundboard.")) {
+            // The board's own settings reach the piano playing once the new board is solved
+            // (see `ServiceHooks::solveBoard`); until then it plays on the old one.
+            if (!info.name.starts_with("soundboard.") || info.name == boardLoss) {
                 (info.restartsDevices ? devices : piano) = true;
             }
         }

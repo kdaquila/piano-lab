@@ -3,6 +3,7 @@
 #include <pianolab/engine_core/performance.hpp>
 #include <pianolab/engine_core/render_offline.hpp>
 #include <pianolab/models/piano_key.hpp>
+#include <pianolab/models/soundboard_modes.hpp>
 #include <pianolab/music_io/files.hpp>
 #include <pianolab/music_io/wav.hpp>
 #include <pianolab/render/render.hpp>
@@ -148,7 +149,14 @@ std::expected<Summary, Error> renderFile(const Options& options) {
     auto piano = models::validate(config);
     append(summary.warnings, std::move(piano.errors));
 
-    auto keyboard = models::makePianoKeyboard(piano.config);
+    // The board first: its strings end on it (step 6.4). Solving takes a second or a few.
+    const auto board = models::solveBoardModes(piano.config->soundboard, piano.config->string);
+    if (!board) {
+        summary.warnings.push_back(Error{"the soundboard can't be solved (its outline crosses "
+                                         "itself or leaves no board inside), "
+                                         "so its strings end on its plain spruce"});
+    }
+    auto keyboard = models::makePianoKeyboard(piano.config, board ? &*board : nullptr);
     const auto render = engine_core::validPart(piano.config, &models::PianoConfig::render);
     const double sampleRate = render->sampleRate;
 

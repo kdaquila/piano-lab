@@ -9,10 +9,12 @@
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/stretch_tuning.hpp>
 #include <pianolab/models/string_key.hpp>
+#include <pianolab/testing/board.hpp>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -166,15 +168,61 @@ TEST_CASE("the tuning follows the strings and the octave type") {
     }
 }
 
-TEST_CASE("the keyboard plays the stretched pitches") {
+TEST_CASE("the keyboard plays the pitches stretch-tuned on its board") {
     const auto keyboard = models::testing::makeTestKeyboard();
-    const auto pitches = models::stretchTuning(ec::TuningConfig{}, models::StringConfig{});
+    const models::StringConfig strings = models::testing::testConfig().string;
+    const auto pitches = models::stretchTuning(ec::TuningConfig{}, strings,
+                                               pianolab::testing::builtInBridges(strings));
     for (const int note : {ec::lowestNote, a4, ec::highestNote}) {
         const auto& key = std::get<models::StringKey>(keyboard.keys.at(index(note)));
         const double step = std::atan2(key.coeffs.modes[0].sinStep, key.coeffs.modes[0].cosStep);
         CHECK_THAT(step * models::testing::sampleRate / (2.0 * std::numbers::pi),
                    WithinRel(pitches.at(index(note)), 1e-5));
     }
+}
+
+TEST_CASE("on the board, the tuner lines up the partials as they sound there") {
+    // Each octave from A0 to C7, by the whole partials nearest its octave type (A3-A4's 6:3, A3's
+    // 6th partial and A4's 3rd), as the struck unisons sound them on the board. Tuned for the
+    // strings alone, the board's give moves them apart; tuned on the board, they come closer on
+    // average. Not every octave: the tuner follows the board's pull on the keys around each,
+    // not a partial a single mode of the board pulls (see `stretchTuning`), and the pitches move
+    // from key to key by no more than a couple of cents, as tuners' own tunings scatter.
+    const models::StringConfig strings;
+    const ec::TuningConfig tuning;
+    const auto bridges = pianolab::testing::builtInBridges(strings);
+    const auto sounds = [&](const std::array<double, ec::keyCount>& pitches, int note, int number) {
+        const auto& bridge = bridges.at(index(note));
+        const double tuned = models::tunedOnBoard(strings, note, pitches.at(index(note)), bridge);
+        return models::unison(strings, note, tuned, number, bridge).sharedFrequency;
+    };
+    const auto meanMismatch = [&](const std::array<double, ec::keyCount>& pitches) {
+        double sum = 0.0;
+        double count = 0.0;
+        for (int lower = ec::lowestNote; lower + 12 <= ec::highestNote; ++lower) {
+            const int pair =
+                std::max(1, static_cast<int>(std::lround(models::octaveType(tuning, lower))));
+            sum += std::abs(1200.0 * std::log2(sounds(pitches, lower, 2 * pair) /
+                                               sounds(pitches, lower + 12, pair)));
+            count += 1.0;
+        }
+        return sum / count;
+    };
+    const auto aloneTuned = models::stretchTuning(tuning, strings);
+    const auto boardTuned = models::stretchTuning(tuning, strings, bridges);
+    const double alone = meanMismatch(aloneTuned);
+    const double onBoard = meanMismatch(boardTuned);
+    INFO("tuned for the strings alone " << alone << " cents apart on average, on the board "
+                                        << onBoard);
+    CHECK(onBoard < alone);
+    double steepest = 0.0;
+    for (std::size_t key = 1; key < ec::keyCount; ++key) {
+        const double moved = 1200.0 * std::log2(boardTuned.at(key) / aloneTuned.at(key));
+        const double before = 1200.0 * std::log2(boardTuned.at(key - 1) / aloneTuned.at(key - 1));
+        steepest = std::max(steepest, std::abs(moved - before));
+    }
+    INFO("the board moves neighbouring keys at most " << steepest << " cents apart");
+    CHECK(steepest < 3.0);
 }
 
 TEST_CASE("the tuning settings are checked") {

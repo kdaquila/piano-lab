@@ -1,0 +1,119 @@
+#pragma once
+
+#include <pianolab/fem/plate.hpp>
+#include <pianolab/models/soundboard.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+/// What the board's modes (soundboard_modes.cpp) and its give at the bridges
+/// (bridge_mobility.cpp) both need of its geometry and its wood. Private to the models library.
+namespace pianolab::models::detail {
+
+inline constexpr double metresPerMillimetre = 0.001;
+inline constexpr double pascalsPerGigapascal = 1e9;
+
+/// Spruce's shear through its thickness, which the settings leave alone: along the grain (G_LT)
+/// and the weak rolling shear across it (G_RT). Chabassier and Duruflé, INRIA RT-0425.
+inline constexpr double spruceShearAlongThickness = 0.72e9;
+inline constexpr double spruceRollingShear = 0.039e9;
+
+/// The bridges' beech (Chabassier and Duruflé, INRIA RT-0425).
+inline constexpr fem::Wood beech{.density = 750.0,
+                                 .alongGrain = 13.7e9,
+                                 .acrossGrain = 2.24e9,
+                                 .shear = 1.61e9,
+                                 .poisson = 0.3,
+                                 .shearAlongThickness = 1.06e9,
+                                 .shearAcrossThickness = 0.46e9};
+
+/// The board's spruce, from its settings.
+inline fem::Wood spruceOf(const SoundboardConfig& board) {
+    return {.density = board.spruceDensity,
+            .alongGrain = board.spruceAlongGrain * pascalsPerGigapascal,
+            .acrossGrain = board.spruceAcrossGrain * pascalsPerGigapascal,
+            .shear = board.spruceShear * pascalsPerGigapascal,
+            .poisson = board.sprucePoisson,
+            .shearAlongThickness = spruceShearAlongThickness,
+            .shearAcrossThickness = spruceRollingShear};
+}
+
+/// The bending stiffnesses of a plain spruce plate (N m), along the grain (D1), across it (D2),
+/// and the two that join them, D1 nu21 + 2 D66 (D3, Boutillon and Ege's D_xy); and its mass per
+/// area (kg/m^2).
+struct PlainPlate {
+    double alongGrain = 0.0;
+    double acrossGrain = 0.0;
+    double joined = 0.0;
+    double mass = 0.0;
+};
+
+/// The board's spruce, `h` metres thick, as a plain plate.
+inline PlainPlate plainPlate(const SoundboardConfig& board, double h) {
+    const fem::Wood wood = spruceOf(board);
+    const double nu21 = wood.poisson * wood.acrossGrain / wood.alongGrain;
+    const double d = h * h * h / (12.0 * (1.0 - (wood.poisson * nu21)));
+    const double twist = wood.shear * h * h * h / 12.0;
+    return {.alongGrain = wood.alongGrain * d,
+            .acrossGrain = wood.acrossGrain * d,
+            .joined = (wood.alongGrain * nu21 * d) + (2.0 * twist),
+            .mass = wood.density * h};
+}
+
+/// The board's thickness (metres) at `depth` metres in from its rim, the deepest any part of it
+/// lies being `deepest`: `edgeThickness` at the rim, thickening to `thickness` halfway in.
+inline double thicknessAt(const SoundboardConfig& board, double depth, double deepest) {
+    const double middle = board.thickness * metresPerMillimetre;
+    const double edge = board.edgeThickness * metresPerMillimetre;
+    const double share = deepest > 0.0 ? std::min(1.0, 2.0 * depth / deepest) : 1.0;
+    return edge + ((middle - edge) * share);
+}
+
+inline double dot(BoardPoint a, BoardPoint b) noexcept {
+    return (a.x * b.x) + (a.y * b.y);
+}
+
+/// The distance from a point to a segment, and how far along it (0..1) the nearest point is.
+struct Nearest {
+    double distance = std::numeric_limits<double>::infinity();
+    double along = 0.0;
+};
+
+/// The point of segment a-b nearest `p`.
+inline Nearest nearestOnSegment(BoardPoint p, BoardPoint a, BoardPoint b) noexcept {
+    const BoardPoint ab{.x = b.x - a.x, .y = b.y - a.y};
+    const BoardPoint ap{.x = p.x - a.x, .y = p.y - a.y};
+    const double length2 = dot(ab, ab);
+    const double t = length2 > 0.0 ? std::clamp(dot(ap, ab) / length2, 0.0, 1.0) : 0.0;
+    const double dx = ap.x - (t * ab.x);
+    const double dy = ap.y - (t * ab.y);
+    return {.distance = std::hypot(dx, dy), .along = t};
+}
+
+/// The distance from `p` to the closed polygon `outline`'s edge.
+inline double distanceToEdge(const std::vector<BoardPoint>& outline, BoardPoint p) noexcept {
+    double best = std::numeric_limits<double>::infinity();
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        best = std::min(
+            best, nearestOnSegment(p, outline[i], outline[(i + 1) % outline.size()]).distance);
+    }
+    return best;
+}
+
+/// True when `p` is inside the closed polygon `outline` (even-odd rule).
+inline bool inside(const std::vector<BoardPoint>& outline, BoardPoint p) noexcept {
+    bool in = false;
+    const std::size_t n = outline.size();
+    for (std::size_t i = 0, j = n - 1; i < n; j = i++) {
+        const BoardPoint a = outline[i];
+        const BoardPoint b = outline[j];
+        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + ((p.y - a.y) * (b.x - a.x) / (b.y - a.y))) {
+            in = !in;
+        }
+    }
+    return in;
+}
+
+} // namespace pianolab::models::detail

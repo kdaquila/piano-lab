@@ -40,6 +40,9 @@ pianolab_add_tests(pianolab_live_tests
 # The web server's tests read the settings schema from a copy of what `piano-lab-audio schema`
 # prints; this checks the copy still matches. (Presets that build no tests have no such target.)
 if(TARGET pianolab_live_tests)
+    # The built-in board, solved once (test-support/pianolab/testing/board.hpp).
+    target_include_directories(pianolab_live_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/sound-engine/test-support")
     target_compile_definitions(pianolab_live_tests PRIVATE
         PIANOLAB_SETTINGS_SCHEMA_FIXTURE="${PROJECT_SOURCE_DIR}/web-server/tests/fixtures/settings-schema.json"
     )
