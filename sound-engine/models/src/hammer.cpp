@@ -25,7 +25,8 @@ Hammer hammerFor(const HammerConfig& config, int note) noexcept {
     constexpr double kilogramsPerGram = 0.001;
     return {.mass = engine_core::curveAt(config.mass, note) * kilogramsPerGram,
             .stiffness = engine_core::curveAt(config.feltStiffness, note),
-            .exponent = engine_core::curveAt(config.feltExponent, note)};
+            .exponent = engine_core::curveAt(config.feltExponent, note),
+            .loss = engine_core::curveAt(config.feltLoss, note)};
 }
 
 engine_core::Validated<TouchConfig> validate(const TouchConfig& config, std::string_view prefix) {

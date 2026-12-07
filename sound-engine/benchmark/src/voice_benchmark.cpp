@@ -162,8 +162,8 @@ int run() {
     const Timing allStrings =
         fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote); },
                 [&] { return timeReference(allModes); });
-    // The worst block: every hammer on its string at once. The fastest hammers leave within 3 ms,
-    // so the first 10 ms block holds every contact.
+    // The worst block: every hammer on its string at once. The fastest hammers leave within 7 ms
+    // (A0's, the longest), so the first 10 ms block holds every contact.
     const Timing allStrikes =
         fastest([&] { return timeStrings(keyboard, ec::lowestNote, ec::highestNote, blockSize); },
                 [&] { return timeReference(allModes, blockSize); });

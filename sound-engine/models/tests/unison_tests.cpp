@@ -436,8 +436,9 @@ TEST_CASE("a perfect unison doesn't beat and dies sooner; a detuned one beats an
     const auto perfect = envelope(held(sineUnisons(0.01), d4, 4.0), window);
     const auto tuned = envelope(held(sineUnisons(1.0), d4, 4.0), window);
     const auto honkyTonk = envelope(held(sineUnisons(8.0), a4, 4.0), window);
-    // Perfectly in tune, the strings never drift apart: the envelope only falls.
-    for (std::size_t i = 10; i < perfect.size(); ++i) {
+    // Perfectly in tune, the strings never drift apart: the envelope only falls, over its first
+    // 100 dB. (Below that, about to fall silent, the hundredth of a cent between them shows.)
+    for (std::size_t i = 10; i < perfect.size() && perfect[i - 1] > 1e-5 * perfect[0]; ++i) {
         INFO("at " << static_cast<double>(i) * window << " s");
         CHECK(perfect[i] <= perfect[i - 1] * 1.001);
     }
