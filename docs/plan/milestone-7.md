@@ -1,0 +1,111 @@
+# Milestone 7: Real pianos as the reference
+
+**Goal:** a piano that sounds like a piano, not only one built like a piano. Through milestones 2 to 6 the model gained a piano's physics part by part, each derived from how the instrument is built, and the owner expected the sound to land close to a real piano with voicing left only for taste. It didn't. Ever since the first partials (milestone 2), notes ring with a brassy, synthesizer-like "waah" where a piano says "duh". Measured against a real Steinway B (step 6.5's check-in), the middle register's fundamental is weak under loud 2nd to 5th partials, the bass is too dark, and the high partials die three to eight times too fast.
+
+So this milestone takes real recordings as the reference. The engine keeps defining a physical parameter space, and the recordings show where in it a real piano sits. Each mismatch that no physical setting can close points at physics that's missing. The recordings are **measured, never played**, and the output is never filtered to match them. The aim is a realistic regime, not a copy of one particular piano.
+
+**Done when:**
+- Open recordings of real pianos are fetched into a local cache by one command, never committed, and a second command renders the same notes on our piano and measures both the same way: partial levels over time, decay per partial, brightness, the attack, the stereo picture.
+- The sound-quality tests take their expectations from the references: a note passes when it lands within the spread between real pianos (with a margin), not near a number picked by hand.
+- The hammer's felt is hysteretic, as real felt is, and the high partials lose energy at rates measured on real pianos.
+- The board radiates from both faces, so the bass's fundamentals are as weak, against their upper partials, as on a real grand.
+- The built-in piano's physical settings are fitted to the references within physical ranges, and what still disagrees is written up as clues to missing physics.
+- Everything ringing still fits in half the time budget.
+
+**What it won't sound like yet.** The piano should sound like a real one heard close up, dry. Later milestones still have to add this:
+- Sympathy between the strings (6.6, which follows this milestone).
+- The rim and the lid, and how the piano throws its sound around (milestone 8).
+- The room (milestone 9).
+
+## Steps
+
+| Step | What | Status |
+|---|---|---|
+| [7.1](#71-references-and-comparison) | References and comparison: fetch real recordings, measure ours against them, and the sound tests built on them | Not started |
+| [7.2](#72-hysteretic-felt) | Hysteretic felt: the hammer's felt pushes harder as it's squashed than as it recovers | Not started |
+| [7.3](#73-where-the-high-partials-lose-their-energy) | Where the high partials lose their energy: each partial's losses taken apart and measured against real pianos | Not started |
+| [7.4](#74-the-board-radiates-from-both-faces) | The board radiates from both faces: its top and its underside, which cancel in the bass | Not started |
+| [7.5](#75-fitting-the-built-in-piano) | Fitting the built-in piano: its physical settings fitted to the references within physical ranges | Not started |
+| [7.6](#76-what-still-disagrees) | What still disagrees: the mismatches no setting closes, as clues to missing physics | Not started |
+
+**Decided before building it** (for the whole milestone):
+- **Recordings are the reference, measured, never played** (the owner's choice). A piano has too many parameters to land on a realistic sound from first principles alone: felt, damping and radiation are values only a real instrument can tell. So the model's physical settings are fitted to recordings, and a mismatch no setting closes is a sign of physics that's missing. The output is never filtered or equalised toward a recording, which would hide that sign and break [derive, don't add knobs](../vision.md#the-pianos-settings-describe-the-piano-derive-the-rest).
+- **Before the slow reference model.** An offline finite-element model (after the MVP) would answer "is our shortcut accurate?" but not "are our inputs real?": it shares the engine's unknown felt, damping and radiation. Recordings answer the second, which is the one that's been wrong.
+- **The references** (licences checked 2026-12-07), kept in a local cache outside the repository, like the online pictures:
+  - **University of Iowa MIS piano:** a Steinway B, every key at pp, mf and ff, two microphones 8 inches above the strings in a small studio. Free to use "without restrictions".
+  - **bitKlavier Grand (Princeton):** a new Steinway D, 16 velocity layers at every minor third, from nine microphone pairs. Two are used: the Piano Bar inside the piano (close, no room) and a binaural dummy head at the pianist's seat, which is what 6.5's two ears are meant to hear. CC BY 4.0. Its samples were denoised and have 5 ms fade-ins, so their first 5 ms aren't measured.
+  - **Felt parameters:** Chabassier and Duruflé, "Physical parameters for piano modeling" (INRIA RT-425, 2012), per-key hammer mass, felt stiffness, exponent and losses; and Stulov's hysteretic felt (JASA 97(4), 1995; Stulov and Kartofelev, 2009).
+- **Close and dry first.** The references closest to the strings (Iowa, the Piano Bar) judge the tone; the binaural head judges the stereo picture. Rooms and lids differ between recordings, so they're compared after the body (milestone 8), never fitted into the strings.
+- **Built during the owner's unattended run** (2026-12-07): the owner set the goals and the order; decisions taken while building are Claude's, marked as such below for the owner's review, and each by-ear check is replaced by a measurement against the references, with a listening list for the owner at the end of the run.
+
+## 7.1 References and comparison
+
+**What:** real recordings, fetched and measured, and our piano measured beside them.
+
+**Includes:**
+- **`npm run references`** fetches the reference recordings into a cache next to the repository (the notes and velocity layers the comparison uses, not whole libraries), and checks them.
+- **`npm run compare`** renders the same notes on our piano, at velocities matched to each reference's loudness, and measures both with the analysis: each partial's level over time, each partial's decay, brightness over time, the attack, and for the binaural reference the stereo picture. It writes a report per note and a summary of where ours falls outside the references.
+- **The sound-quality tests on the references:** the tests whose expectations were numbers picked by hand (42 of them fail against 6.5's piano) take their ranges from the references instead. A note passes when it lands within the spread between the real pianos, widened by a margin. Tests of things the references can't tell (silence, determinism, the pedal) stay as they are.
+
+**Acceptance checks:**
+- One command fetches the references from scratch; a second run fetches nothing.
+- The comparison report covers at least A1, A2, A3, C4, A4, A5 and A6 at two loudnesses, against both Steinways.
+- The sound-quality tests pass where ours lands within the references' spread, and those that fail name the measurement and the reference, so they read as the work list for 7.2 to 7.5.
+
+## 7.2 Hysteretic felt
+
+**What:** the hammer's felt, as real felt behaves.
+
+**Includes:**
+- **Stulov's hysteretic felt:** the felt's force is its spring force less a fading memory of how it was squashed, so it pushes harder going in than coming out and rounds off the strike's force. The pure spring of 4.4 has no such losses, so its force pulse is too sharp, which overfeeds the 2nd to 5th partials.
+- **Hammer settings from measured hammers:** the per-key mass, stiffness, exponent and losses start from Chabassier and Duruflé's report, as the piano's presets describe their hammers. The built-in hammer mass at middle C is 2.97 g; theirs is about 8.7 g.
+
+**Acceptance checks:**
+- A hammer struck against a rigid surface shows a hysteresis loop, and its contact shortens as it's struck harder, as Stulov measured.
+- Against the references, the middle register's brightness and its partials' balance move into the references' spread, or the comparison shows how far they still are.
+- Every string of every key ringing stays under half the time budget; the strike's own cost stays under the full budget.
+
+## 7.3 Where the high partials lose their energy
+
+**What:** high partials that ring as long as a real piano's.
+
+**Includes:**
+- **Each partial's losses taken apart:** what it loses to the air, inside the steel, and to the bridge, for every key, reported beside the decay measured on the references.
+- **The fix the breakdown points to:** most likely the bridge and the board's mass and stiffness above a few kHz, where a real bridge barely moves and so takes little energy, while ours keeps taking it.
+
+**Acceptance checks:**
+- The breakdown is reported for every key.
+- The high partials' decay rates fall within the references' spread over the first second, or the comparison shows how far they still are.
+
+## 7.4 The board radiates from both faces
+
+**What:** a board that isn't set in a wall.
+
+**Includes:**
+- **Both faces:** the board's underside radiates too, in opposite phase, so in the bass, where the board is small against the wavelength, the two largely cancel. 6.5's board radiates from its top face only, as if set in a wall, which keeps the bass's fundamentals strong. The rim and the lid come in milestone 8.
+
+**Acceptance checks:**
+- The bass's fundamentals, against their upper partials, fall within the references' spread.
+- The stereo picture still has the bass to the left and the treble to the right, measured against the binaural reference.
+
+## 7.5 Fitting the built-in piano
+
+**What:** the built-in piano's physical settings, chosen by the references.
+
+**Includes:**
+- **A fitting tool** that renders notes over the physical settings that shape the tone (the hammer's felt and mass, the strike position, the board's loss factor, ...), each within physical bounds, scores each against the references, and finds the best.
+- **The built-in values** become the fitted ones, each still a physical quantity a piano maker would recognise.
+
+**Acceptance checks:**
+- The fit stays inside physical bounds, and the built-in piano scores better against the references than before it.
+- The sound-quality tests pass, or each failure is explained in 7.6.
+
+## 7.6 What still disagrees
+
+**What:** the mismatches no setting closes, written up.
+
+**Includes:**
+- **A written review** of what still disagrees with the references after the fit, the pattern in it, and the physics each pattern points at, ranked. It feeds the modelling review after the MVP and the slow reference model.
+
+**Acceptance checks:**
+- The review is in the plan, each mismatch with its measurement and its suspected cause.
