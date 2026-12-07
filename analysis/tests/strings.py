@@ -21,13 +21,18 @@ _SCHEMA = Path(__file__).parents[2] / "web-server" / "tests" / "fixtures" / "set
 STEEL_DENSITY = 7850.0
 COPPER_DENSITY = 8920.0
 #: What the strings lose inside themselves and to the air (step 5.1), as the engine has it: the
-#: air's viscosity (kg/(m s)) and density (kg/m^3), and the steel's viscoelastic loss angle and
-#: thermoelastic 1/Q. What they lose to the board (step 6.4) follows its modes, which only the
-#: engine solves; the tests bound it instead, with `MOST_GIVE`.
+#: air's viscosity (kg/(m s)) and density (kg/m^3), the steel's viscoelastic loss angle, and
+#: Zener's thermoelasticity of the bent wire (step 7.3): high-carbon steel's expansion (1/K),
+#: heat capacity (J/(kg K)) and thermal diffusivity (m^2/s), at room temperature (K). What they
+#: lose to the board (step 6.4) follows its modes, which only the engine solves; the tests bound
+#: it instead, with `MOST_GIVE`.
 AIR_VISCOSITY = 1.8e-5
 AIR_DENSITY = 1.2
 LOSS_ANGLE = 4.5e-3
-THERMOELASTIC_LOSS = 2.03e-4
+STEEL_EXPANSION = 1.2e-5
+STEEL_HEAT_CAPACITY = 460.0
+STEEL_DIFFUSIVITY = 1.25e-5
+ROOM_TEMPERATURE = 293.0
 #: The most a real board gives at its bridges on average, in s/kg: three times what Wogram
 #: measured on a grand's between 100 Hz and 1 kHz, about 1/1000 s/kg ("Akustische Untersuchungen
 #: an Klavieren", 1981), as the engine's own tests bound its board's average there
@@ -119,8 +124,10 @@ class Strings:
         """How fast partial `number` of `midi`'s string, tuned to `pitch`, decays while held, in
         nepers per second (its T60 is ln(1000) over it), on a bridge that gives `give` s/kg (the
         real part of its mobility, 0 for a rigid one): what it loses to the bridge, T / L give,
-        plus pi f / Q at its frequency f, with Valette and Cuesta's air drag, viscoelasticity and
-        thermoelasticity (Issanchou et al., JSV 393, 2017, eq. 12, and their values for steel)."""
+        plus pi f / Q at its frequency f, with Valette and Cuesta's air drag and viscoelasticity
+        (Issanchou et al., JSV 393, 2017, eq. 12, and their loss angle for steel), and Zener's
+        thermoelasticity of the bent wire, 1/Q = strength w t / (1 + (w t)^2) of bending's share,
+        t = d^2 / (13.55 D)."""
         length = self._curve("length", midi) / 1000
         core = self._curve("coreDiameter", midi) / 1000
         modulus = self._curve("youngsModulus", midi) * 1e9
@@ -141,8 +148,14 @@ class Strings:
         air = drag / (2 * math.pi * mu * f)
         # Bending's share of the mode's stiffness, E I k^2 / (T + E I k^2), k = n pi / L.
         bent = bending * (number * math.pi / length) ** 2 / tension
-        viscoelastic = LOSS_ANGLE * bent / (1 + bent)
-        return bridge + math.pi * f * (air + viscoelastic + THERMOELASTIC_LOSS)
+        share = bent / (1 + bent)
+        viscoelastic = LOSS_ANGLE * share
+        strength = (
+            modulus * STEEL_EXPANSION**2 * ROOM_TEMPERATURE / (STEEL_DENSITY * STEEL_HEAT_CAPACITY)
+        )
+        wt = 2 * math.pi * f * core * core / (13.55 * STEEL_DIFFUSIVITY)
+        thermoelastic = strength * share * wt / (1 + wt * wt)
+        return bridge + math.pi * f * (air + viscoelastic + thermoelastic)
 
 
 def octave_type(midi: int, bass_octave: float = 4.5) -> float:

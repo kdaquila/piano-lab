@@ -8,6 +8,10 @@ balance), how bright it is (its spectral centroid against its fundamental) just 
 and a second on, each partial's decay over its first second, and, heard by two ears, how far it
 leans to one side. Levels are compared as differences only: each recording's microphones set its
 own absolute level.
+
+Beside them, `piano-lab losses` takes every key's partials apart (step 7.3): what each loses to the
+air, its steel, its heat and the bridge, and struck as a unison. The report sets the compared
+notes' beside the decay measured on them.
 """
 
 import argparse
@@ -341,6 +345,73 @@ def compare(cache: Path, folder: Path, notes: tuple[int, ...] = COMPARED) -> lis
     return result
 
 
+def losses_of_ours(folder: Path, settings: str = "") -> list[dict[str, object]]:
+    """`piano-lab losses` with piano-lab's built-in settings plus `settings`: where each key's
+    first partials lose their energy, in dB/s (step 7.3). Needs the same environment as
+    `render_ours`."""
+    folder.mkdir(parents=True, exist_ok=True)
+    settings_file = folder / "losses.toml"
+    settings_file.write_text(settings, encoding="utf-8")
+    command = [
+        os.environ["PIANO_LAB_NODE"],
+        os.environ["PIANO_LAB_COMMAND"],
+        "losses",
+        "--settings",
+        str(settings_file),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "piano-lab losses failed")
+    table: list[dict[str, object]] = json.loads(result.stdout)
+    return table
+
+
+#: The breakdown's columns: one string's own losses, then the struck unison's.
+LOSSES = ("air", "steel", "heat", "bridge", "struck")
+
+
+def breakdown(table: list[dict[str, object]], found: list[Check], loudness: str = "mf") -> str:
+    """The compared notes' losses beside what each partial was measured to lose over its first
+    second, at `loudness`, ours and the references' (`decay n` with its sign turned, so every
+    column is dB/s lost), as Markdown. Every key's losses are in `table`."""
+    measured = {(c.midi, c.quantity): c for c in found if c.loudness == loudness}
+
+    def show(value: float | None) -> str:
+        return "" if value is None else f"{-value:.1f}"
+
+    lines = [
+        f"## Where each partial's energy goes ({loudness})",
+        "",
+        "dB/s lost. One string alone: to the air, the steel, its heat and the bridge; then its "
+        "strings struck together, moving as one; then the first second as measured.",
+        "",
+        "| Note | Partial | Hz | Air | Steel | Heat | Bridge | Struck | Ours | Steinway B | "
+        "Steinway D |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    keys = {int(str(key["note"])): key for key in table}
+    for midi in sorted({c.midi for c in found}):
+        key = keys.get(midi)
+        if key is None:
+            continue
+        partials = key["partials"]
+        assert isinstance(partials, list)
+        for partial in partials:
+            number = partial["number"]
+            check = measured.get((midi, f"decay {number}"))
+            ours = None if check is None else check.ours
+            refs = {} if check is None else check.references
+            losses = " | ".join(
+                "" if partial[name] is None else f"{partial[name]:.1f}" for name in LOSSES
+            )
+            hz = "" if partial["hz"] is None else f"{partial['hz']:.0f}"
+            lines.append(
+                f"| {note_name(midi)} | {number} | {hz} | {losses} | {show(ours)} | "
+                f"{show(refs.get('iowa'))} | {show(refs.get('pianobar'))} |"
+            )
+    return "\n".join(lines)
+
+
 def summary(found: list[Check]) -> str:
     """The checks as a Markdown report: a line for each, and the count outside."""
     lines = ["| Note | Loudness | Quantity | Ours | Steinway B | Steinway D | Binaural | Range | |"]
@@ -382,6 +453,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as scratch:
         try:
             found = compare(cache, Path(scratch))
+            table = losses_of_ours(Path(scratch))
         except (OSError, ValueError, RuntimeError) as error:
             print(f"error: {error}", file=sys.stderr)
             return 1
@@ -389,8 +461,11 @@ def main(argv: list[str] | None = None) -> int:
     (out / "comparison.json").write_text(
         json.dumps([asdict(c) | {"within": c.within} for c in found], indent=2), encoding="utf-8"
     )
+    (out / "losses.json").write_text(json.dumps(table, indent=1), encoding="utf-8")
     report = summary(found)
-    (out / "comparison.md").write_text(report + "\n", encoding="utf-8")
+    (out / "comparison.md").write_text(
+        report + "\n\n" + breakdown(table, found) + "\n", encoding="utf-8"
+    )
     print(report.rsplit("\n", 1)[-1])
-    print(f"wrote {out / 'comparison.md'} and {out / 'comparison.json'}")
+    print(f"wrote {out / 'comparison.md'}, {out / 'comparison.json'} and {out / 'losses.json'}")
     return 0

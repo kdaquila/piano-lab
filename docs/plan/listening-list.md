@@ -23,3 +23,11 @@ npm run render -- <file> --settings <an empty file>
 - **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.C4.aiff` and the like) and bitKlavier's Piano Bar (`bitklavier-pianobar/C4v8.wav`).
 - **Measured instead:** the comparison (`npm run compare`): 16 gaps closed, mostly in the treble, and 23 opened, mostly the bass's upper partials now too quiet. Middle C is still about three times as bright as the Steinways at the attack.
 - **Still known to be off:** the middle register's weak fundamental, the high partials dying too fast (7.3), the bass's fundamentals too strong against the board's (7.4).
+
+## 7.3 Where the high partials lose their energy
+
+- **Listen for:** the upper partials ringing on after the strike in the middle and the treble, a longer shimmer over the fundamental, where they used to die in a moment; the attack's colour unchanged.
+- **Render:** single notes A3, C4, A4, A5 at mf (velocity 60), each held 4 s.
+- **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.A4.aiff`) and bitKlavier's Piano Bar (`bitklavier-pianobar/A4v8.wav`).
+- **Measured instead:** the comparison (`npm run compare`): partials from 2 to 4 kHz lose 13 dB/s over their first second (the Steinways 18, ours 30 before), 1 to 2 kHz 16 (13; 26 before). `piano-lab losses` shows where each partial's energy goes.
+- **Still known to be off:** the middle register's low partials (the 2nd to 5th) still fall too fast in the first second, the unison's first stage (7.4, 7.5); the middle's weak fundamental.

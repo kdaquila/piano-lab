@@ -2,6 +2,7 @@
 //   piano-lab-audio run           run the piano live, driven over the service pipe (stdin/stdout)
 //   piano-lab-audio render ...    render a music file to WAV, fast and offline
 //   piano-lab-audio schema        print the settings it takes, for the web server's settings layer
+//   piano-lab-audio losses ...    print where each key's partials lose their energy, as JSON
 
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/live/pipe_io.hpp>
@@ -52,6 +53,11 @@ commands:
                   --settings-stdin, the settings come as JSON on stdin (as 'piano-lab render'
                   sends them), and otherwise it uses the built-in settings
   schema          print the settings it takes (its sections of settings.toml), as JSON
+  losses [--settings-stdin]
+                  print, as JSON, where each key's first 8 partials lose their energy (to the
+                  air, the steel, its heat and the bridge, and as a struck unison), in dB/s;
+                  with --settings-stdin, for the settings on stdin (as 'piano-lab losses'
+                  sends them), and otherwise for the built-in settings
 
 It never reads or writes settings.toml: piano-lab's web server does, and passes the settings
 on. Logs go to the logs folder next to piano-lab-audio, recordings to the recordings folder.
@@ -131,6 +137,30 @@ int runRender(std::span<const std::string_view> arguments) {
     return 0;
 }
 
+/// `piano-lab-audio losses [--settings-stdin]`: prints the losses table and returns the exit
+/// code.
+int runLosses(bool settingsGiven) {
+    pianolab::render::GivenSettings settings;
+    if (settingsGiven) {
+        auto given = settingsFromStdin();
+        if (!given) {
+            std::cerr << "error: --settings-stdin: " << given.error() << '\n';
+            return 1;
+        }
+        settings = std::move(*given);
+    }
+    for (const auto& warning : settings.warnings) {
+        std::cerr << "warning: " << warning << '\n';
+    }
+    const auto json = pianolab::render::lossesJson(settings);
+    if (!json) {
+        std::cerr << "error: " << json.error().message << '\n';
+        return 1;
+    }
+    std::cout << *json;
+    return 0;
+}
+
 /// Where the audio service's log file goes: `logs/piano-lab-audio.log` in the install folder.
 std::filesystem::path logFile() {
     return installFolder() / "logs" / "piano-lab-audio.log";
@@ -182,6 +212,14 @@ int run(std::span<const std::string_view> arguments) {
         if (command == "schema" && rest.empty()) {
             std::cout << pianolab::pipe::schemaText(pianolab::live::settingsSchema()) << '\n';
             return 0;
+        }
+        if (command == "losses" &&
+            (rest.empty() || (rest.size() == 1 && rest.front() == "--settings-stdin"))) {
+            return runLosses(!rest.empty());
+        }
+        if (command == "losses") {
+            std::cerr << "error: 'losses' takes only --settings-stdin\n\n" << usage;
+            return 1;
         }
         if (command == "run" && rest.empty()) {
             return runAudioService();

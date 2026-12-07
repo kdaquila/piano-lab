@@ -5,6 +5,7 @@
 //   piano-lab status         show what a running piano-lab has open
 //   piano-lab render ...     render a music file to WAV: reads the settings, and hands both to
 //                            the audio service's program
+//   piano-lab losses ...     print where each key's partials lose their energy, as JSON
 
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -31,6 +32,8 @@ commands:
   render <input> [-o <output.wav>] [--sample-rate <hz>] [--settings <file>]
                   render a MIDI or MusicXML file to a WAV file, with no audio device
                   ('piano-lab render --help' for more)
+  losses [--settings <file>]
+                  print, as JSON, where each key's first 8 partials lose their energy, in dB/s
   help            show this
 `;
 
@@ -144,6 +147,42 @@ export function takeSettingsOption(
 }
 
 /**
+ * The settings for the audio service's program at `programFile`, read with the settings layer
+ * from `file` (or, with none, the install folder's settings.toml), as the JSON its
+ * `--settings-stdin` takes; or why they can't be read.
+ */
+async function settingsInput(
+    programFile: string,
+    file: string | undefined,
+): Promise<{ input: string } | { error: string }> {
+    const schema = await readAudioSchema(programFile);
+    if ('problem' in schema) {
+        return { error: schema.problem };
+    }
+    const installFile = join(dirname(programFile), settingsFileName);
+    const settings = await renderSettings(file, installFile, schema);
+    if ('error' in settings) {
+        return { error: settings.error };
+    }
+    return { input: JSON.stringify(settings) };
+}
+
+/** Runs the audio service's program at `programFile` with `args`, `input` on its stdin. */
+function runProgram(programFile: string, args: readonly string[], input: string): Promise<number> {
+    return new Promise((resolve) => {
+        const child = spawn(programFile, args, { stdio: ['pipe', 'inherit', 'inherit'] });
+        // A program that stops early (e.g. for a bad argument) reports why; writing to it may fail.
+        child.stdin.on('error', () => {});
+        child.stdin.end(input);
+        child.on('error', (error) => {
+            console.error(`error: couldn't run ${programFile}: ${error.message}`);
+            resolve(1);
+        });
+        child.on('close', (code) => resolve(code ?? 1));
+    });
+}
+
+/**
  * `piano-lab render ...`: reads the settings with the settings layer (`--settings <file>`, or the
  * install folder's settings.toml), then runs the audio service's own `render` with the rest of
  * the arguments, handing it the settings on its stdin. Returns its exit code.
@@ -165,33 +204,47 @@ async function render(args: readonly string[]): Promise<number> {
     // for alongside them, only the help is shown.
     let renderArgs = help ? ['--help'] : [...args];
     if (!help && 'rest' in taken) {
-        const schema = await readAudioSchema(program.file);
-        if ('problem' in schema) {
-            console.error(`error: ${schema.problem}`);
-            return 1;
-        }
-        const installFile = join(dirname(program.file), settingsFileName);
-        const settings = await renderSettings(taken.file, installFile, schema);
+        const settings = await settingsInput(program.file, taken.file);
         if ('error' in settings) {
             console.error(`error: ${settings.error}`);
             return 1;
         }
-        input = JSON.stringify(settings);
+        input = settings.input;
         renderArgs = [...taken.rest, '--settings-stdin'];
     }
-    return new Promise((resolve) => {
-        const child = spawn(program.file, ['render', ...renderArgs], {
-            stdio: ['pipe', 'inherit', 'inherit'],
-        });
-        // A renderer that stops early (e.g. for a bad argument) reports why; writing to it may fail.
-        child.stdin.on('error', () => {});
-        child.stdin.end(input);
-        child.on('error', (error) => {
-            console.error(`error: couldn't run ${program.file}: ${error.message}`);
-            resolve(1);
-        });
-        child.on('close', (code) => resolve(code ?? 1));
-    });
+    return runProgram(program.file, ['render', ...renderArgs], input);
+}
+
+/**
+ * `piano-lab losses [--settings <file>]`: reads the settings as `render` does, then runs the
+ * audio service's own `losses`, which prints where each key's partials lose their energy, as
+ * JSON (step 7.3). Returns its exit code.
+ */
+async function losses(args: readonly string[]): Promise<number> {
+    const program = audioServiceProgram();
+    if ('problem' in program) {
+        console.error(`error: ${program.problem}`);
+        return 1;
+    }
+    if (args.includes('-h') || args.includes('--help')) {
+        console.log(usage);
+        return 0;
+    }
+    const taken = takeSettingsOption(args);
+    if ('error' in taken) {
+        console.error(`error: ${taken.error}`);
+        return 1;
+    }
+    if (taken.rest.length > 0) {
+        console.error(`error: 'losses' takes only --settings <file>\n\n${usage}`);
+        return 1;
+    }
+    const settings = await settingsInput(program.file, taken.file);
+    if ('error' in settings) {
+        console.error(`error: ${settings.error}`);
+        return 1;
+    }
+    return runProgram(program.file, ['losses', '--settings-stdin'], settings.input);
 }
 
 /** The port settings.toml says piano-lab listens on (`[server] port`), or the built-in one. */
@@ -224,6 +277,8 @@ export async function runCli(args: readonly string[], port?: number): Promise<nu
             return noArguments(async () => showStatus(port ?? (await settingsPort())));
         case 'render':
             return render(rest);
+        case 'losses':
+            return losses(rest);
         case 'help':
         case '-h':
         case '--help':
