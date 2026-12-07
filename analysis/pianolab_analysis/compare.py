@@ -5,9 +5,9 @@ See docs/rendering.md.
 
 Each note is measured from its onset: each partial's level against the fundamental's (its
 balance), how bright it is (its spectral centroid against its fundamental) just after the strike
-and a second on, each partial's decay over its first second, and, heard by two ears, how far it
-leans to one side. Levels are compared as differences only: each recording's microphones set its
-own absolute level.
+and a second on, each partial's decay over its first second, how loud its first second is against
+middle C's at the same loudness, and, heard by two ears, how far it leans to one side. Levels are
+compared as differences only: each recording's microphones set its own absolute level.
 
 Beside them, `piano-lab losses` takes every key's partials apart (step 7.3): what each loses to the
 air, its steel, its heat and the bridge, and struck as a unison. The report sets the compared
@@ -77,6 +77,7 @@ class Measures:
     brightness_late: float | None = None
     decay: dict[int, float] = field(default_factory=dict)
     lean_db: float | None = None
+    level_db: float | None = None
 
 
 def _equal_tempered(midi: int) -> float:
@@ -154,11 +155,20 @@ def _lean(audio: Audio, onset: float) -> float | None:
     return 10.0 * math.log10(left / right)
 
 
+def _level(audio: Audio, onset: float) -> float | None:
+    """How loud the note's first second is, in dB (rms, a full-scale sine at -3 dB)."""
+    piece = audio.samples[round(onset * audio.rate) : round((onset + 1.0) * audio.rate)]
+    power = float(np.mean(piece**2)) if len(piece) else 0.0
+    return round(10.0 * math.log10(power), 2) if power > 0.0 else None
+
+
 def measure(audio: Audio, midi: int, onset: float) -> Measures:
     """Note `midi`, struck at `onset` seconds into `audio`."""
     series = _find_partials(audio, midi, onset)
     if not series:
-        return Measures(hz=_equal_tempered(midi), lean_db=_lean(audio, onset))
+        return Measures(
+            hz=_equal_tempered(midi), lean_db=_lean(audio, onset), level_db=_level(audio, onset)
+        )
     _, hz, fundamental_db = series[0]
     loudest = max(db for _, _, db in series)
     balance = {n: round(db - fundamental_db, 2) for n, _, db in series if n > 1}
@@ -177,6 +187,7 @@ def measure(audio: Audio, midi: int, onset: float) -> Measures:
         brightness_late=None if late is None else round(late, 3),
         decay=decay,
         lean_db=None if (lean := _lean(audio, onset)) is None else round(lean, 2),
+        level_db=_level(audio, onset),
     )
 
 
@@ -268,6 +279,44 @@ def checks(
     return result
 
 
+#: The note every other one's level is measured against, at the same loudness: middle C.
+LEVEL_AGAINST = 60
+
+
+def level_checks(
+    measured: dict[tuple[int, str], tuple[Measures, dict[str, Measures]]],
+) -> list[Check]:
+    """Each note's level against middle C's at the same loudness (`level`), ours against the
+    close references' spread: each reference's microphones stayed put for every note, so how loud
+    one note is against another is theirs to tell. `measured` holds, by (note, loudness), ours and
+    the references' measures."""
+    result: list[Check] = []
+    for (midi, loudness), (ours, references) in measured.items():
+        if midi == LEVEL_AGAINST or (LEVEL_AGAINST, loudness) not in measured:
+            continue
+        our_c4, their_c4 = measured[(LEVEL_AGAINST, loudness)]
+        theirs: dict[str, float] = {}
+        for source, m in references.items():
+            c4 = their_c4.get(source)
+            if (
+                source in CLOSE
+                and c4 is not None
+                and c4.level_db is not None
+                and m.level_db is not None
+            ):
+                theirs[source] = round(m.level_db - c4.level_db, 2)
+        if not theirs:
+            continue
+        mine = (
+            None
+            if ours.level_db is None or our_c4.level_db is None
+            else round(ours.level_db - our_c4.level_db, 2)
+        )
+        low, high = _spread("level", theirs.values())
+        result.append(Check(midi, loudness, "level", mine, theirs, low, high))
+    return result
+
+
 def _order(quantity: str) -> tuple[int, int]:
     kinds = ("balance", "brightness", "decay")
     kind = next((i for i, k in enumerate(kinds) if quantity.startswith(k)), len(kinds))
@@ -333,6 +382,7 @@ def compare(cache: Path, folder: Path, notes: tuple[int, ...] = COMPARED) -> lis
     played = [(midi, loudness) for midi in notes for loudness in LOUDNESSES]
     audio = render_ours([(m, VELOCITIES[loud]) for m, loud in played], folder)
     result: list[Check] = []
+    measured: dict[tuple[int, str], tuple[Measures, dict[str, Measures]]] = {}
     for index, (midi, loudness) in enumerate(played):
         ours = measure(audio, midi, index * SPACING)
         references: dict[str, Measures] = {}
@@ -342,7 +392,8 @@ def compare(cache: Path, folder: Path, notes: tuple[int, ...] = COMPARED) -> lis
                 recording = load(cache, reference)
                 references[source] = measure(recording, midi, first_onset(recording))
         result.extend(checks(midi, loudness, ours, references))
-    return result
+        measured[(midi, loudness)] = (ours, references)
+    return result + level_checks(measured)
 
 
 def losses_of_ours(folder: Path, settings: str = "") -> list[dict[str, object]]:

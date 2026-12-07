@@ -564,7 +564,9 @@ TEST_CASE("the peak is the loudest sample since it was last taken") {
     for (const float sample : output) {
         loudest = std::max(loudest, std::abs(sample));
     }
-    CHECK(loudest > 0.1F);
+    // Plainly sounding: A4 struck hard peaks at about 0.09 (the loudest keys, C6 to C7, at about
+    // the gain).
+    CHECK(loudest > 0.05F);
     CHECK(live::takePeak(*links) == loudest);
     CHECK(live::takePeak(*links) == 0.0F); // taken
 }

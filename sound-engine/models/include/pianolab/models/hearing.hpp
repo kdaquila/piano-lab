@@ -21,8 +21,11 @@
 /// front of the strings' front ends, or 0.7 m in front of an upright's, near its top (see
 /// `listenerFor`). Other listening positions come with the room (milestone 9).
 ///
-/// **The board radiates as if set in a wall:** only its face toward the player is heard, and the
-/// case, the rim and the lid aren't modelled (milestone 8).
+/// **The board radiates from both faces** (step 7.4): its modes' underside is heard round the rim
+/// (`SoundboardConfig::rimDepth`), in opposite phase, which cancels much of the bass
+/// (`makeBoardSound`). Above its modes, heard directly, only its face toward the player is heard:
+/// the board shades its own underside there. The rim is only a longer way round: the case, its
+/// shape and the lid aren't modelled (milestone 8).
 namespace pianolab::models {
 
 /// A point in front of the board: (x, y) in its plane, as `BoardPoint`, and z, how far in front

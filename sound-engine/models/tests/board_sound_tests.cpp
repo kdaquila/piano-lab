@@ -135,6 +135,8 @@ TEST_CASE("from the bench, the middle leans left and the treble right") {
     // The grand's board is widest along its straight bass-side spine, so its modes reach the left
     // ear better; the treble's bridge is close and to the right, and the head shades its high
     // partials from the left ear. The lowest notes are about even: they bend round the head.
+    // Heard from both faces (7.4), the middle leans less than 6.5's top face alone had it (about
+    // 1 dB, where the binaural reference has it within 3 dB of even), but still left.
     double middle = 0.0;
     for (const int note : {55, 58, 61, 64, 67}) {
         middle += leansLeft(note) / 5.0;
@@ -144,7 +146,7 @@ TEST_CASE("from the bench, the middle leans left and the treble right") {
         top += leansLeft(note) / 4.0;
     }
     INFO("middle " << middle << " dB, top " << top << " dB");
-    CHECK(middle > 1.0);
+    CHECK(middle > 0.5);
     CHECK(top < -5.0);
 }
 
@@ -235,4 +237,86 @@ TEST_CASE("what's heard directly is what's above the board's modes") {
         return rms(std::span(samples).subspan(seconds(0.1), seconds(0.3)));
     };
     CHECK(ringing(board) < ringing(both) / 10.0);
+}
+
+namespace {
+
+/// How strongly a piston of a board, a metre square, ringing at `frequency`, reaches the left ear
+/// of a player 0.75 m in front of it and 0.55 m above, in a rim `rimDepth` mm deep (none by
+/// default): as `makeBoardSound` has it (both faces), over its top face alone, worked out here
+/// from the Rayleigh integral.
+std::array<double, 2> pistonHeard(double frequency, double rimDepth = 0.0) {
+    using std::numbers::pi;
+    constexpr std::size_t side = 10;
+    models::BoardModes modes;
+    modes.frequencies = {frequency};
+    modes.upTo = 2.0 * frequency;
+    for (std::size_t j = 0; j <= side; ++j) {
+        for (std::size_t i = 0; i <= side; ++i) {
+            modes.nodes.push_back(
+                {.x = static_cast<double>(i) / side, .y = static_cast<double>(j) / side});
+        }
+    }
+    for (std::size_t j = 0; j < side; ++j) {
+        for (std::size_t i = 0; i < side; ++i) {
+            const std::size_t a = (j * (side + 1)) + i;
+            modes.elements.push_back({a, a + 1, a + side + 2, a + side + 1});
+        }
+    }
+    modes.shapes = {std::vector<double>(modes.nodes.size(), 1.0)};
+    models::Listener listener;
+    listener.head = {.x = 0.5, .y = -0.75, .z = 0.55};
+    listener.ears = {models::ListeningPoint{.x = 0.5 - listener.radius, .y = -0.75, .z = 0.55},
+                     models::ListeningPoint{.x = 0.5 + listener.radius, .y = -0.75, .z = 0.55}};
+    const models::KeyBridges bridges{};
+    const auto sound =
+        models::makeBoardSound(&modes, bridges, listener, rimDepth, 1.0, 0.0, sampleRate);
+    const double both = std::hypot(sound.leftRe.at(0), sound.leftIm.at(0));
+    // The top face alone: i omega rho / (2 pi) times the sum of e^(-ikr) / r dA, shaded by the
+    // head, per unit of modal velocity, F dt.
+    const double k = 2.0 * pi * frequency / models::soundSpeed;
+    std::complex<double> reach;
+    const auto& ear = listener.ears[0];
+    for (std::size_t j = 0; j < side; ++j) {
+        for (std::size_t i = 0; i < side; ++i) {
+            const double x = (static_cast<double>(i) + 0.5) / side;
+            const double y = (static_cast<double>(j) + 0.5) / side;
+            const double r = std::sqrt(((x - ear.x) * (x - ear.x)) + ((y - ear.y) * (y - ear.y)) +
+                                       (ear.z * ear.z));
+            const double hx = x - listener.head.x;
+            const double hy = y - listener.head.y;
+            const double away = std::sqrt((hx * hx) + (hy * hy) + (0.55 * 0.55));
+            reach += std::exp(std::complex<double>{0.0, -k * r}) / r /
+                     static_cast<double>(side * side) *
+                     models::headShadow(frequency, -hx / away, listener.radius);
+        }
+    }
+    const double top =
+        2.0 * pi * frequency * models::airDensity / (2.0 * pi) * std::abs(reach) / sampleRate;
+    return {both, top};
+}
+
+} // namespace
+
+TEST_CASE("the board's underside cancels its top in the bass, less as the pitch rises") {
+    // The underside pushes the air the other way, and its sound reaches the ear round the board's
+    // edge (step 7.4). Where the board is small against the wavelength the two nearly cancel, as a
+    // dipole's do: a 20 Hz piston is heard at under a fifth of what its top face alone gives (4%),
+    // and the cancelling eases as the pitch rises (8% at 80 Hz).
+    const auto low = pistonHeard(20.0);
+    const auto higher = pistonHeard(80.0);
+    INFO("20 Hz: " << low[0] << " of " << low[1] << "; 80 Hz: " << higher[0] << " of "
+                   << higher[1]);
+    CHECK(low[0] < 0.2 * low[1]);
+    CHECK(higher[0] / higher[1] > 1.5 * low[0] / low[1]);
+}
+
+TEST_CASE("a deeper rim cancels less of the bass") {
+    // The underside's sound goes down the rim and back up before it reaches the ear: the longer
+    // way, the less it cancels the top's.
+    const auto bare = pistonHeard(40.0);
+    const auto rimmed = pistonHeard(40.0, 300.0);
+    INFO("bare " << bare[0] << ", rimmed " << rimmed[0] << " of " << bare[1]);
+    CHECK(rimmed[0] > 1.5 * bare[0]);
+    CHECK(rimmed[0] < bare[1]);
 }
