@@ -22,9 +22,9 @@ export function hammerSpeed(touch: Touch, midi: number): number {
 }
 
 /**
- * A note's peak for MIDI velocity `midi`, in decibels below the loudest the touch plays (which
- * peaks at `string.gain`). A note's peak rises in proportion to its hammer's speed (Goebl,
- * Bresin and Galembo, JASA 2005), so this is close, not exact.
+ * A note's peak for MIDI velocity `midi`, in decibels below the loudest the touch plays. A
+ * note's peak rises in proportion to its hammer's speed (Goebl, Bresin and Galembo, JASA 2005), so
+ * this is close, not exact.
  */
 export function levelDb(touch: Touch, midi: number): number {
     const top = Math.max(touch.slowestHammer, touch.fastestHammer);

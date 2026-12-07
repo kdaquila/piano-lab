@@ -77,7 +77,7 @@ std::size_t seconds(double s) {
     return static_cast<std::size_t>(std::lround(s * sampleRate));
 }
 
-const models::StringKey& stringKey(const models::PianoKeyboard& keyboard, int note) {
+const models::StringKey& stringKey(const models::StringKeyboard& keyboard, int note) {
     return std::get<models::StringKey>(
         keyboard.keys.at(static_cast<std::size_t>(note - ec::lowestNote)));
 }
@@ -204,7 +204,7 @@ models::PianoConfig sineUnisons(double detune) {
 std::vector<float> held(const models::PianoConfig& config, int note, double s) {
     auto keyboard = models::testing::makeTestKeyboard(config);
     const std::array events{ec::noteOn(0, note, 1.0F)};
-    auto out = ec::renderOffline(keyboard, events, seconds(s));
+    auto out = models::testing::renderBridge(keyboard, events, seconds(s));
     CHECK(keyboard.diagnostics.total == 0);
     return out;
 }
@@ -466,7 +466,7 @@ TEST_CASE("unisons don't depend on how the sound is cut into blocks") {
         // A re-strike of a ringing unison, too: the hammer meets the strings mid-swing.
         const std::array events{ec::noteOn(0, a1, 1.0F), ec::noteOn(1001, a4, 0.7F),
                                 ec::noteOn(seconds(0.2), a4, 1.0F), ec::noteOff(seconds(0.3), a1)};
-        return ec::renderOffline(keyboard, events, seconds(0.5));
+        return models::testing::renderBridge(keyboard, events, seconds(0.5));
     };
     CHECK(render(256) == render(37));
 }
@@ -474,16 +474,17 @@ TEST_CASE("unisons don't depend on how the sound is cut into blocks") {
 TEST_CASE("a ringing unison takes a new number of strings without a click") {
     auto keyboard = models::testing::makeTestKeyboard(sineUnisons(1.0));
     const std::array events{ec::noteOn(0, a4, 1.0F)};
-    auto out = ec::renderOffline(keyboard, events, seconds(0.3));
+    auto out = models::testing::renderBridge(keyboard, events, seconds(0.3));
     const float before = out.back();
     models::PianoConfig one = sineUnisons(1.0);
     one.string.strings = {{ec::lowestNote, 1.0}};
     ec::adoptSettings(keyboard, models::testing::makeTestKeyboard(one));
     CHECK(stringKey(keyboard, a4).coeffs.strings == 1);
-    const auto after = ec::renderOffline(keyboard, {}, seconds(0.2));
+    const auto after = models::testing::renderBridge(keyboard, {}, seconds(0.2));
     // The sound carries on from where it was: a smooth sine moves by at most 2 pi f / SR times
     // its size from one sample to the next.
-    const double limit = 2.0 * std::numbers::pi * 440.0 / sampleRate * models::StringConfig{}.gain;
+    const double limit = 2.0 * std::numbers::pi * 440.0 / sampleRate *
+                         models::testing::struckPeak(sineUnisons(1.0), a4);
     CHECK(std::abs(after.front() - before) < 2.0 * limit);
     float steepest = 0.0F;
     for (std::size_t i = 1; i < after.size(); ++i) {

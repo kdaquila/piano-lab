@@ -60,15 +60,16 @@ TEST_CASE("a WAV written in pieces is the same file as one encoded at once") {
     auto writer = mio::WavFileWriter::create(path, sampleRate);
     REQUIRE(writer);
     const std::span<const float> all(samples);
-    REQUIRE(writer->append(all.first(300)));
-    REQUIRE(writer->append(all.subspan(300, 1)));
-    REQUIRE(writer->append(all.subspan(301)));
+    REQUIRE(writer->append(all.first(300), all.first(300)));
+    REQUIRE(writer->append(all.subspan(300, 1), all.subspan(300, 1)));
+    REQUIRE(writer->append(all.subspan(301), all.subspan(301)));
+    CHECK_FALSE(writer->append(all.first(2), all.first(1))); // the channels must match
     CHECK(writer->samplesWritten() == samples.size());
     CHECK_FALSE(std::filesystem::exists(path)); // still being written under its .partial name
     REQUIRE(writer->finish());
 
     const auto written = mio::readBytes(path);
-    const auto expected = mio::encodeWav(samples, sampleRate);
+    const auto expected = mio::encodeWav(samples, samples, sampleRate);
     REQUIRE(written);
     REQUIRE(expected);
     CHECK(*written == *expected);
@@ -83,10 +84,10 @@ TEST_CASE("a WAV writer that is dropped still finishes its file") {
     {
         auto writer = mio::WavFileWriter::create(path, sampleRate);
         REQUIRE(writer);
-        REQUIRE(writer->append(ramp(10)));
+        REQUIRE(writer->append(ramp(10), ramp(10)));
     }
     const auto written = mio::readBytes(path);
-    const auto expected = mio::encodeWav(ramp(10), sampleRate);
+    const auto expected = mio::encodeWav(ramp(10), ramp(10), sampleRate);
     REQUIRE(written);
     REQUIRE(expected);
     CHECK(*written == *expected);
@@ -98,7 +99,7 @@ TEST_CASE("finishing twice is harmless, and appending after finishing is an erro
     REQUIRE(writer);
     REQUIRE(writer->finish());
     CHECK(writer->finish());
-    CHECK_FALSE(writer->append(ramp(4)));
+    CHECK_FALSE(writer->append(ramp(4), ramp(4)));
 }
 
 TEST_CASE("a WAV file in a folder that doesn't exist can't be created") {

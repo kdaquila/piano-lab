@@ -325,6 +325,12 @@ def _track_b(
     return b
 
 
+#: A pitch is named only when its first, second or third partial is within this of the strongest of
+#: all: fainter, it's a resonance ringing under the notes (the board's lowest modes, step 6.5),
+#: whose "overtones" are partials of the notes that happen to lie near its multiples.
+NAMED_DB = 20.0
+
+
 def pitches(
     found: list[Partial], range_db: float = 40.0, tolerance: float = 0.03, fit: float = 0.01
 ) -> list[Pitch]:
@@ -335,8 +341,10 @@ def pitches(
     string's would be (see `_measure_b`), and its overtones are the partials within `tolerance`
     of where the law puts them for that B, so a harmonic note's are near whole multiples. B is
     reported when at least two overtones fit it; a note with one overtone (the top keys) still
-    takes it as its own. The lowest strong partial left is the next pitch, and so on. A note an
-    octave or a twelfth above another is heard as its overtone, as a quick listen would.
+    takes it as its own. A pitch whose first three partials are all more than `NAMED_DB`
+    under the strongest is a resonance, not named. The lowest strong partial left is the next
+    pitch, and so on. A note an octave or a twelfth above another is heard as its overtone, as a
+    quick listen would.
     """
     if not found:
         return []
@@ -348,8 +356,10 @@ def pitches(
     while len(unexplained) > 0:
         fundamental, others = float(unexplained[0]), unexplained[1:]
         b, measured = _measure_b(fundamental, others, strengths[1:], fit)
-        which, _ = _overtones(fundamental, others, tolerance, b)
-        result.append(name_pitch(fundamental, b if measured else None))
+        which, numbers = _overtones(fundamental, others, tolerance, b)
+        lowest = np.append(strengths[1:][which][numbers <= 3], strengths[0])
+        if float(lowest.max()) >= loudest - NAMED_DB:
+            result.append(name_pitch(fundamental, b if measured else None))
         unexplained = np.delete(others, which)
         strengths = np.delete(strengths[1:], which)
     return result

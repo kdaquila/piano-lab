@@ -51,7 +51,7 @@ models::StringKey struck(models::StringKey key, float velocity) {
     key = models::strike(key, velocity);
     std::array<float, models::chunkSize> block{};
     while (key.state.hammer.flying) {
-        key = models::renderAdd(key, block);
+        key = models::renderAdd(key, models::testing::atBridge(block));
     }
     return key;
 }

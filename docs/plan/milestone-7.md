@@ -36,7 +36,7 @@ So this milestone takes real recordings as the reference. The engine keeps defin
   - **bitKlavier Grand (Princeton):** a new Steinway D, 16 velocity layers at every minor third, from nine microphone pairs. Two are used: the Piano Bar inside the piano (close, no room) and a binaural dummy head at the pianist's seat, which is what 6.5's two ears are meant to hear. CC BY 4.0. Its samples were denoised and have 5 ms fade-ins, so their first 5 ms aren't measured.
   - **Felt parameters:** Chabassier and Duruflé, "Physical parameters for piano modeling" (INRIA RT-425, 2012), per-key hammer mass, felt stiffness, exponent and losses; and Stulov's hysteretic felt (JASA 97(4), 1995; Stulov and Kartofelev, 2009).
 - **Close and dry first.** The references closest to the strings (Iowa, the Piano Bar) judge the tone; the binaural head judges the stereo picture. Rooms and lids differ between recordings, so they're compared after the body (milestone 8), never fitted into the strings.
-- **Built during the owner's unattended run** (2026-12-07): the owner set the goals and the order; decisions taken while building are Claude's, marked as such below for the owner's review, and each by-ear check is replaced by a measurement against the references, with a listening list for the owner at the end of the run.
+- **Built during the owner's unattended run** (2026-12-07): the owner set the goals and the order; decisions taken while building are Claude's, marked as such below for the owner's review, and each by-ear check is replaced by a measurement against the references, with a [listening list](listening-list.md) for the owner at the end of the run.
 
 ## 7.1 References and comparison
 

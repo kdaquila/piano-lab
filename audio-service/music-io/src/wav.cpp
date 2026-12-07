@@ -16,9 +16,12 @@ namespace pianolab::music_io {
 
 using engine_core::Error;
 
-std::expected<std::vector<std::byte>, Error> encodeWav(std::span<const float> samples,
-                                                       double sampleRate) {
-    if (samples.size() > maxWavSamples) {
+std::expected<std::vector<std::byte>, Error>
+encodeWav(std::span<const float> left, std::span<const float> right, double sampleRate) {
+    if (left.size() != right.size()) {
+        return std::unexpected(Error{"a WAV file's two channels must be as long as each other"});
+    }
+    if (left.size() > maxWavSamples) {
         return std::unexpected(
             Error{"too many samples for one WAV file (it must stay under 4 GiB)"});
     }
@@ -29,7 +32,7 @@ std::expected<std::vector<std::byte>, Error> encodeWav(std::span<const float> sa
         const auto options =
             juce::AudioFormatWriterOptions{}
                 .withSampleRate(sampleRate)
-                .withNumChannels(1)
+                .withNumChannels(2)
                 .withBitsPerSample(32)
                 .withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
         juce::WavAudioFormat format;
@@ -41,10 +44,11 @@ std::expected<std::vector<std::byte>, Error> encodeWav(std::span<const float> sa
 
         // The writer takes an int count, so long renders go in chunks.
         constexpr std::size_t chunk = 65'536;
-        for (std::size_t start = 0; start < samples.size(); start += chunk) {
-            const auto part = samples.subspan(start, std::min(chunk, samples.size() - start));
-            const std::array<const float*, 1> channels{part.data()};
-            if (!writer->writeFromFloatArrays(channels.data(), 1, static_cast<int>(part.size()))) {
+        for (std::size_t start = 0; start < left.size(); start += chunk) {
+            const std::size_t count = std::min(chunk, left.size() - start);
+            const std::array<const float*, 2> channels{left.subspan(start, count).data(),
+                                                       right.subspan(start, count).data()};
+            if (!writer->writeFromFloatArrays(channels.data(), 2, static_cast<int>(count))) {
                 return std::unexpected(Error{"couldn't write the WAV samples"});
             }
         }

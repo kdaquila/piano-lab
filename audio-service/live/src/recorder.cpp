@@ -122,7 +122,8 @@ std::optional<Error> Recorder::drainLocked() {
         if (!file || chunk->session != session) {
             continue; // from a recording that has stopped
         }
-        auto written = file->append(std::span(chunk->samples).first(chunk->count));
+        auto written = file->append(std::span(chunk->left).first(chunk->count),
+                                    std::span(chunk->right).first(chunk->count));
         if (!written) {
             // Keep what was written: finish the file (a failure there is the same disk
             // problem, already being reported), and stop recording.

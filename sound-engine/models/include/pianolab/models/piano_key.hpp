@@ -4,6 +4,7 @@
 #include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/engine_core/tuning.hpp>
+#include <pianolab/models/board_sound.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/soundboard_modes.hpp>
@@ -30,9 +31,9 @@ using PianoKey = std::variant<StringKey>;
 /// pedal goes down), and returns the key.
 [[nodiscard]] PianoKey lift(const PianoKey& key) noexcept;
 
-/// Adds the sound of the model `key` holds into `out` and returns the key's new state.
-/// Real-time safe: never allocates or throws.
-[[nodiscard]] PianoKey renderAdd(const PianoKey& key, std::span<float> out) noexcept;
+/// Adds the sound of the model `key` holds into `out` (its force on the board, and what's heard
+/// of it directly) and returns the key's new state. Real-time safe: never allocates or throws.
+[[nodiscard]] PianoKey renderAdd(const PianoKey& key, engine_core::KeySound out) noexcept;
 
 /// True when the model `key` holds is quiet enough to skip rendering.
 [[nodiscard]] bool isSilent(const PianoKey& key) noexcept;
@@ -41,8 +42,18 @@ using PianoKey = std::variant<StringKey>;
 /// (see the model's own `adopt`). If `fresh` is another model, it replaces `live` outright.
 [[nodiscard]] PianoKey adopt(const PianoKey& live, const PianoKey& fresh) noexcept;
 
-/// The keyboard the audio service plays.
-using PianoKeyboard = engine_core::Keyboard<PianoKey>;
+/// The keyboard the audio service plays: the keys on their board, which you hear (step 6.5).
+using PianoKeyboard = engine_core::Keyboard<PianoKey, BoardSound>;
+
+/// The keys alone, heard as the force each puts on its bridge: what the strings' own tests listen
+/// to.
+using StringKeyboard = engine_core::Keyboard<PianoKey>;
+
+/// The pressure at an ear, in pascals, that a sample of 1 is when `string.gain` is 1: the
+/// loudest strike a single key gives an ear at the bench, played as hard as it goes (C6 to C7 on
+/// the built-in grand, about 6 Pa, 110 dB SPL as a peak). So at any gain the loudest key played
+/// alone peaks at about the gain, as `string.gain` meant before the board was heard.
+inline constexpr double fullScalePressure = 6.0;
 
 /// The whole piano's configuration: everything needed to build a `PianoKeyboard`. The defaults
 /// are the built-in settings; user settings are merged over them before validation (step 0.5).
@@ -68,5 +79,10 @@ struct PianoConfig {
 /// call before audio starts. Can't fail, because the configuration is already valid.
 [[nodiscard]] PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
                                               const BoardModes* modes);
+
+/// The same keys, heard at their bridges (`StringKeyboard`): every partial's force on the bridge,
+/// in newtons, in both channels, with nothing of the board but its give to the strings.
+[[nodiscard]] StringKeyboard makeStringKeyboard(const engine_core::Valid<PianoConfig>& config,
+                                                const BoardModes* modes);
 
 } // namespace pianolab::models

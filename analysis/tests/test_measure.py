@@ -325,8 +325,18 @@ class TestReading:
             assert got.rate == RATE
             assert got.samples == pytest.approx(sound, abs=1e-4)
 
-    def test_averages_channels(self, tmp_path: Path) -> None:
+    def test_measures_the_ears_sum_and_keeps_each(self, tmp_path: Path) -> None:
         left = tone([(440, 0.5)], seconds=0.1)
         stereo = np.stack([left, np.zeros_like(left)], axis=1).astype(np.float32)
         wavfile.write(tmp_path / "stereo.wav", RATE, stereo)
-        assert read_wav(tmp_path / "stereo.wav").samples == pytest.approx(left / 2, abs=1e-6)
+        got = read_wav(tmp_path / "stereo.wav")
+        assert got.samples == pytest.approx(left / 2, abs=1e-6)
+        assert got.ears[0] == pytest.approx(left, abs=1e-6)
+        assert not np.any(got.ears[1])
+
+    def test_a_mono_file_is_heard_alike_in_both_ears(self, tmp_path: Path) -> None:
+        sound = tone([(440, 0.5)], seconds=0.1)
+        wavfile.write(tmp_path / "mono.wav", RATE, sound.astype(np.float32))
+        got = read_wav(tmp_path / "mono.wav")
+        assert got.ears[0] == pytest.approx(sound, abs=1e-6)
+        assert got.ears[1] == pytest.approx(sound, abs=1e-6)

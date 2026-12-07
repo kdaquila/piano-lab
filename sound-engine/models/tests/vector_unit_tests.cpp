@@ -58,7 +58,7 @@ std::vector<float> passage(ec::VectorUnit unit) {
         ec::noteOff(seconds(1.5), 45),
         ec::noteOff(seconds(1.6), 96),
     };
-    return ec::renderOffline(keyboard, events, seconds(2.0));
+    return models::testing::renderBridge(keyboard, events, seconds(2.0));
 }
 
 } // namespace
@@ -102,7 +102,7 @@ TEST_CASE("the passage's loud strikes drive the longitudinal modes, so both kern
     models::PianoConfig config = models::testing::unisonConfig();
     auto keyboard = models::testing::makeTestKeyboard(config);
     const std::vector<ec::TimedEvent> strike{ec::noteOn(0, 21, 1.0F)};
-    std::ignore = ec::renderOffline(keyboard, strike, seconds(0.1));
+    std::ignore = models::testing::renderBridge(keyboard, strike, seconds(0.1));
     const auto& key = std::get<models::StringKey>(
         keyboard.keys.at(static_cast<std::size_t>(21 - ec::lowestNote)));
     CHECK(key.state.longitudinal.count > 0);

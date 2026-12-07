@@ -73,8 +73,9 @@ juce::String juceText(const std::string& text) {
     return juce::String::fromUTF8(text.data(), static_cast<int>(text.size()));
 }
 
-/// Plays the audio core through a JUCE audio device: renders mono and copies it to every
-/// output channel.
+/// Plays the audio core through a JUCE audio device: renders the two ears, left to the first
+/// output channel and right to the second (and on, alternating, to any more); a one-channel device
+/// gets their mean.
 class AudioCallback final : public juce::AudioIODeviceCallback {
 public:
     /// An adapter for the audio core whose shared side is `links`, playing the piano `piano`
@@ -111,8 +112,10 @@ public:
         }
         state.emplace(makeAudioState(validated.config, modes.get()));
         sampleRate = device->getCurrentSampleRate();
-        mono.assign(static_cast<std::size_t>(std::max(device->getCurrentBufferSizeSamples(), 1)),
-                    0.0F);
+        const auto room =
+            static_cast<std::size_t>(std::max(device->getCurrentBufferSizeSamples(), 1));
+        left.assign(room, 0.0F);
+        right.assign(room, 0.0F);
         const int blockSize = device->getCurrentBufferSizeSamples();
         logging::info(log, "audio: {} ({}), {} Hz, {}-sample blocks ({:.1f} ms)",
                       utf8(device->getName()), utf8(device->getTypeName()),
@@ -120,14 +123,16 @@ public:
                       1000.0 * blockSize / device->getCurrentSampleRate());
     }
 
-    /// On the audio thread: renders the next block into every output channel.
+    /// On the audio thread: renders the next block, the left channel into the device's first
+    /// output and the right into its second (any more alternate); a device with one output gets
+    /// the two mixed.
     void audioDeviceIOCallbackWithContext(
         const float* const* /*inputChannelData*/, int /*numInputChannels*/,
         float* const* outputChannelData, int numOutputChannels, int numSamples,
         const juce::AudioIODeviceCallbackContext& /*context*/) override {
         const auto samples = static_cast<std::size_t>(std::max(numSamples, 0));
         const std::span outputs(outputChannelData, static_cast<std::size_t>(numOutputChannels));
-        if (!state || mono.empty()) {
+        if (!state || left.empty()) {
             for (float* channel : outputs) {
                 if (channel != nullptr) {
                     std::fill_n(channel, samples, 0.0F);
@@ -137,12 +142,22 @@ public:
         }
         const auto started = std::chrono::steady_clock::now();
         // A device may hand over more than it said it would; render in pieces that fit.
-        for (std::size_t start = 0; start < samples; start += mono.size()) {
-            const std::span block(mono.data(), std::min(mono.size(), samples - start));
+        for (std::size_t start = 0; start < samples; start += left.size()) {
+            const std::size_t count = std::min(left.size(), samples - start);
+            const engine_core::Stereo block{.left = std::span(left).first(count),
+                                            .right = std::span(right).first(count)};
             processBlock(*state, links, block);
-            for (float* channel : outputs) {
-                if (channel != nullptr) {
-                    std::ranges::copy(block, channel + start);
+            if (outputs.size() == 1) {
+                if (outputs[0] != nullptr) {
+                    for (std::size_t i = 0; i < count; ++i) {
+                        outputs[0][start + i] = 0.5F * (block.left[i] + block.right[i]);
+                    }
+                }
+                continue;
+            }
+            for (std::size_t c = 0; c < outputs.size(); ++c) {
+                if (outputs[c] != nullptr) {
+                    std::ranges::copy(c % 2 == 0 ? block.left : block.right, outputs[c] + start);
                 }
             }
         }
@@ -160,7 +175,8 @@ private:
     std::shared_ptr<const models::BoardModes> board; ///< its board's modes
     const logging::Log& log;
     std::optional<AudioState> state; ///< built when the device starts
-    std::vector<float> mono;         ///< the engine's mono output for one block
+    std::vector<float> left;         ///< the engine's output for one block, its left channel
+    std::vector<float> right;        ///< and its right
     double sampleRate = 0.0;         ///< the device's, in hertz, for timing blocks
 };
 

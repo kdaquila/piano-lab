@@ -6,6 +6,7 @@ import numpy as np
 
 from .attack import Attack, measure_attack
 from .audio import Audio
+from .knock import Knock, measure_knock
 from .measure import (
     LEVEL_WINDOW,
     DecayStage,
@@ -42,6 +43,10 @@ class Note:
     peak_db: float
     decay: list[DecayStage]
     attack: Attack
+    knock: Knock
+    #: Each ear's level over the note's first `LISTEN` seconds, as a sine of the same power reads.
+    left_db: float
+    right_db: float
 
 
 @dataclass(frozen=True)
@@ -96,7 +101,19 @@ def _note(audio: Audio, curve: Level, onset: float, end: float, previous: float)
         peak_db=float(curve.db[inside].max()) if inside.any() else float("-inf"),
         decay=decay(curve, onset, settled),
         attack=measure_attack(audio, onset, end, named[0].hz if named else None),
+        knock=measure_knock(
+            audio, onset, end, [p.hz for p in sorted([*found, *before], key=lambda p: -p.db)]
+        ),
+        left_db=_ear_db(audio.ears[0], audio.rate, onset, end),
+        right_db=_ear_db(audio.ears[1], audio.rate, onset, end),
     )
+
+
+def _ear_db(samples: np.ndarray, rate: int, onset: float, end: float) -> float:
+    """The level of one ear's `samples` from `onset` for `LISTEN` seconds, at most to `end`."""
+    piece = samples[round(onset * rate) : round(min(end, onset + LISTEN) * rate)]
+    power = 2.0 * float(np.mean(piece**2)) if len(piece) > 0 else 0.0
+    return 10.0 * float(np.log10(power)) if power > 0.0 else float("-inf")
 
 
 def _with_decay(
@@ -184,6 +201,14 @@ def to_json(report: Report) -> dict[str, object]:
                     "riseTime": None if note.attack.rise is None else round(note.attack.rise, 4),
                     "brightness": [[at, round(value, 3)] for at, value in note.attack.brightness],
                 },
+                "knock": {
+                    "db": round(note.knock.db, 2),
+                    "centroidHz": None
+                    if note.knock.centroid_hz is None
+                    else round(note.knock.centroid_hz, 1),
+                },
+                "leftDb": _number(note.left_db, 2),
+                "rightDb": _number(note.right_db, 2),
                 "partials": [
                     {
                         "hz": round(p.hz, 3),

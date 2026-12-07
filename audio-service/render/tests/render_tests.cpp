@@ -48,7 +48,7 @@ void writeText(const fs::path& path, std::string_view text) {
     REQUIRE(mio::writeBytes(path, std::span(first, text.size())));
 }
 
-/// The samples of the mono WAV file at `path`.
+/// The samples of the stereo WAV file at `path`, its two channels summed: what both ears hear.
 std::vector<float> readWav(const fs::path& path) {
     const auto bytes = mio::readBytes(path);
     REQUIRE(bytes);
@@ -56,12 +56,15 @@ std::vector<float> readWav(const fs::path& path) {
     const std::unique_ptr<juce::AudioFormatReader> reader(format.createReaderFor(
         new juce::MemoryInputStream(bytes->data(), bytes->size(), false), true));
     REQUIRE(reader != nullptr);
-    REQUIRE(reader->numChannels == 1);
+    REQUIRE(reader->numChannels == 2);
     const auto length = static_cast<int>(reader->lengthInSamples);
-    juce::AudioBuffer<float> buffer(1, length);
-    REQUIRE(reader->read(&buffer, 0, length, 0, true, false));
-    const float* samples = buffer.getReadPointer(0);
-    return {samples, samples + length};
+    juce::AudioBuffer<float> buffer(2, length);
+    REQUIRE(reader->read(&buffer, 0, length, 0, true, true));
+    std::vector<float> samples(static_cast<std::size_t>(length));
+    for (int i = 0; i < length; ++i) {
+        samples[static_cast<std::size_t>(i)] = buffer.getSample(0, i) + buffer.getSample(1, i);
+    }
+    return samples;
 }
 
 /// The arguments as a list, for `parseArguments`.

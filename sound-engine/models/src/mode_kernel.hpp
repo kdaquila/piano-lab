@@ -19,9 +19,12 @@ inline constexpr std::size_t lanes = 8;
 
 /// Modes to turn over `length` samples, each value an array of `count` (a multiple of `lanes`).
 /// Each sample, every mode's sound (its weight times its sine) is added into `sound`; then it
-/// turns by its step, which also holds its decay over a sample. The first `traced` modes (a
-/// multiple of `lanes`) also write their sines before they turn into `trace`, sample by sample:
-/// mode `m`'s at sample `i` to `trace[i * traced + m]`.
+/// turns by its step, which also holds its decay over a sample. The modes from `heardFrom` on (a
+/// multiple of `lanes`) are heard directly: their sines times `left` and `right` are added into
+/// `soundLeft` and `soundRight`; and only those before `pushedUntil` (a multiple of `lanes`)
+/// are added into `sound`. The first `traced` modes (a multiple of `lanes`) also write
+/// their sines before they turn into `trace`, sample by sample: mode `m`'s at sample `i` to
+/// `trace[i * traced + m]`.
 struct Turn {
     float* cos = nullptr;
     float* sin = nullptr;
@@ -33,6 +36,12 @@ struct Turn {
     float* sound = nullptr;
     float* trace = nullptr;
     std::size_t traced = 0;
+    const float* left = nullptr;
+    const float* right = nullptr;
+    float* soundLeft = nullptr;
+    float* soundRight = nullptr;
+    std::size_t heardFrom = ~std::size_t{0};   ///< none, unless set
+    std::size_t pushedUntil = ~std::size_t{0}; ///< all, unless set
 };
 
 /// The drive the stretch puts on longitudinal mode `k` over `length` samples (see `stretchString`
@@ -50,6 +59,48 @@ struct Drive {
     float* driving = nullptr;
 };
 
+/// One key's force on the board over `length` samples (see board_sound.hpp): at each sample `i`
+/// whose force isn't 0, each of the `count` modes' drive, `drive[i * stride + m]`, takes the
+/// force times the key's `shape` there.
+struct Push {
+    const float* shape = nullptr;
+    const float* force = nullptr;
+    std::size_t count = 0;
+    std::size_t length = 0;
+    std::size_t stride = 0;
+    float* drive = nullptr;
+};
+
+/// The board's modes rung over `length` samples (see board_sound.hpp): `count` of them (a multiple
+/// of `lanes`), each a point (`re`, `im`) turned each sample by its pole and pushed by its drive
+/// (`drive[i * stride + m]`, cleared as it's taken). Each sample, what they make at each ear,
+/// the real part of the gain times the point, is added into `left` and `right`; and while
+/// `fading`, with the gains `was...`, into `wasLeft` and `wasRight`. Each sample's sum is
+/// taken in order of the modes' groups.
+struct Ring {
+    float* re = nullptr;
+    float* im = nullptr;
+    const float* poleRe = nullptr;
+    const float* poleIm = nullptr;
+    const float* leftRe = nullptr;
+    const float* leftIm = nullptr;
+    const float* rightRe = nullptr;
+    const float* rightIm = nullptr;
+    const float* wasLeftRe = nullptr;
+    const float* wasLeftIm = nullptr;
+    const float* wasRightRe = nullptr;
+    const float* wasRightIm = nullptr;
+    float* drive = nullptr;
+    std::size_t stride = 0;
+    std::size_t count = 0;
+    std::size_t length = 0;
+    bool fading = false;
+    float* left = nullptr;
+    float* right = nullptr;
+    float* wasLeft = nullptr;
+    float* wasRight = nullptr;
+};
+
 /// Turns `turn`'s modes with plain code, for any CPU.
 void turnPlain(const Turn& turn) noexcept;
 
@@ -61,5 +112,11 @@ void drivePlain(const Drive& drive) noexcept;
 
 /// Works out `drive` allowed AVX2. Only call it on a CPU that has AVX2.
 void driveAvx2(const Drive& drive) noexcept;
+/// Pushes `push` on the board with plain code, for any CPU; and allowed AVX2.
+void pushPlain(const Push& push) noexcept;
+void pushAvx2(const Push& push) noexcept;
+/// Rings `ring`'s modes with plain code, for any CPU; and allowed AVX2.
+void ringPlain(const Ring& ring) noexcept;
+void ringAvx2(const Ring& ring) noexcept;
 
 } // namespace pianolab::models::kernel

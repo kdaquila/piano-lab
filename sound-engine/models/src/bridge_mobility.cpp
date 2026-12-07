@@ -137,6 +137,7 @@ KeyBridges keyBridges(const SoundboardConfig& current, const StringConfig& strin
                              : board.thickness * detail::metresPerMillimetre;
         const PlainPlate plate = plainPlate(board, h);
         bridge.rigidity = std::sqrt(plate.alongGrain / plate.mass);
+        bridge.surfaceMass = plate.mass;
         bridge.zeta = std::sqrt(plate.alongGrain / plate.acrossGrain);
         bridge.gamma =
             std::clamp(plate.joined / std::sqrt(plate.alongGrain * plate.acrossGrain), -1.0, 1.0);
@@ -182,7 +183,8 @@ KeyBridges keyBridges(const SoundboardConfig& current, const StringConfig& strin
                 bridge.upTo = modes->upTo;
                 for (std::size_t m = 0; m < shapes->size(); ++m) {
                     bridge.modes.push_back({.frequency = modes->frequencies[m],
-                                            .weight = (*shapes)[m] * (*shapes)[m]});
+                                            .weight = (*shapes)[m] * (*shapes)[m],
+                                            .shape = (*shapes)[m]});
                 }
             }
         }

@@ -2,10 +2,12 @@
 
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/curve.hpp>
+#include <pianolab/engine_core/keyboard.hpp>
 #include <pianolab/engine_core/keys.hpp>
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/key_bridge.hpp>
+#include <pianolab/models/key_hearing.hpp>
 #include <pianolab/models/string_scales.hpp>
 
 #include <array>
@@ -32,13 +34,18 @@
 /// at any sample rate. A ringing string struck again meets the hammer as it's moving, as a real
 /// one does.
 ///
-/// **What's heard** is the force the string puts on the bridge, its tension times its slope
-/// there, at the far end from the hammer: mode n gives it in proportion to n times its
-/// displacement, with alternate modes' signs flipped. So partial n's level is its
-/// shape at the strike point times the felt force's spectrum at its frequency, which makes a
-/// faster hammer, with its shorter, harder contact, brighter. Each key is scaled so the fastest
-/// hammer makes it peak at `gain`, the strike included: at the top keys the push the bridge
-/// feels while the hammer touches is the peak, and the ringing is quieter.
+/// **What the string gives** is the force it puts on the bridge, in newtons: its tension times
+/// its slope there, at the far end from the hammer, so mode n gives it in proportion to n times its
+/// displacement, with alternate modes' signs flipped. So partial n's force is its shape at the
+/// strike point times the felt force's spectrum at its frequency, which makes a faster hammer, with
+/// its shorter, harder contact, brighter. While the hammer touches the string, its every partial
+/// pushes on the bridge at once, a short, hard shove: the strike's knock, once the board carries it
+/// (step 6.5). The force goes to the board (`renderAdd`'s `out.body`), whose modes ring with
+/// what reaches them and carry it to the ears (`BoardSound`): the strike's shove, whose weight is
+/// low, rings them as the knock. A partial above the board's modes, where the board is
+/// statistical, is heard directly as well, at each ear as the board's give and spread say
+/// (`heardDirectly`, `out.heard`). Nothing scales a key: how loud each is comes from its
+/// strings, its hammer and the board.
 ///
 /// The string is stiff, as piano wire is, so its partials sit sharp of whole multiples of its
 /// fundamental: partial n of a string pinned at both ends sounds at n f0 sqrt(1 + B n^2), where f0
@@ -110,8 +117,9 @@ inline constexpr double audibleStretch = 1e-3;
 
 /// Settings shared by every string. The defaults are the built-in settings.
 struct StringConfig {
-    /// Peak amplitude of a key struck by the fastest hammer, from the strike to a little after the
-    /// hammer leaves. Kept well below 1.0 so several keys can sound together.
+    /// The whole piano's level: what a sample of 1 is, as a fraction of `fullScalePressure` at the
+    /// player's ears. How loud each key is against the others comes from the physics; this only
+    /// sets where it all sits. A change fades in at once (`BoardSound`).
     double gain = 0.25;
     /// How long a note takes to fall by 60 dB once the damper is on it (the key is released),
     /// in seconds. A string that dies faster by itself keeps its own pace.
@@ -121,10 +129,12 @@ struct StringConfig {
     std::size_t highestDamper = 90;
     /// How many modes (partials) each string has, at most: the main lever between quality and
     /// cost. Partials at or above the Nyquist frequency are always left out, so the top keys
-    /// have fewer.
+    /// have fewer. The hammer feels them all while it's on the string, so fewer than reach about
+    /// 3.5 kHz change the strike too: the string gives less under it, the hammer stays on longer,
+    /// and the key sounds louder as well as duller.
     std::size_t detail = maxModes;
-    /// Below this amplitude a released key counts as silent and stops being rendered.
-    /// 1e-5 is -100 dB.
+    /// Below this level, as a sample, a key or the board counts as silent and stops being
+    /// rendered. 1e-5 is -100 dB.
     double silenceThreshold = 1e-5;
     /// How stiff the strings are, as a scale on every key's inharmonicity coefficient B: 1 is the
     /// strings' own, as designed, and 0 a perfectly flexible string whose partials are harmonic.
@@ -165,7 +175,7 @@ inline constexpr std::tuple stringConfigFields{
         .min = 0.0,
         .max = 1.0,
         .unit = "",
-        .description = "Peak amplitude of one key at full velocity",
+        .description = "The whole piano's level",
     },
     engine_core::Field<StringConfig, double>{
         .name = "releaseT60",
@@ -197,7 +207,7 @@ inline constexpr std::tuple stringConfigFields{
         .min = 1e-9,
         .max = 1e-2,
         .unit = "",
-        .description = "Amplitude below which a released key stops being rendered",
+        .description = "Level below which a key or the board stops being rendered",
     },
     engine_core::Field<StringConfig, double>{
         .name = "inharmonicity",
@@ -288,10 +298,9 @@ inline constexpr std::tuple stringConfigFields{
 inline constexpr double steelDensity = 7850.0;
 inline constexpr double copperDensity = 8920.0;
 
-/// The air's viscosity (kg/(m s)) and density (kg/m^3), as Issanchou et al. take them for a
-/// string's air drag.
+/// The air's viscosity (kg/(m s)), as Issanchou et al. take it for a string's air drag, with its
+/// density (`airDensity`, key_hearing.hpp).
 inline constexpr double airViscosity = 1.8e-5;
-inline constexpr double airDensity = 1.2;
 
 /// The steel's internal losses in Valette and Cuesta's model: its viscoelastic loss angle and its
 /// thermoelastic loss 1/Q, as Issanchou et al. fitted them to a steel string (JSV 393, 2017,
@@ -319,8 +328,8 @@ inline constexpr double maxStringInharmonicity = 1.0;
 struct ModeCoeffs {
     float cosStep = 1.0F; ///< cos of the phase step per sample
     float sinStep = 0.0F; ///< sin of the phase step per sample
-    /// How much it gives the sound per metre of displacement (the bridge force it makes, scaled
-    /// to the key's gain); 0 for a padding mode.
+    /// The force on the bridge it makes per metre of displacement, in newtons; 0 for a padding
+    /// mode.
     float weight = 0.0F;
     /// How much it decays, as a factor per sample: while the key is held, and once it's released.
     float heldDecay = 1.0F;
@@ -338,6 +347,10 @@ struct ModeCoeffs {
     /// by its arctangent); unbounded below. A piano's strings stay far inside it; a short, thick
     /// bar a hammer stretches by far more than steel could take would otherwise glide past it.
     float maxGlide = std::numeric_limits<float>::max();
+    /// What's heard of it directly at each ear, in pascals per newton of its force: 0 below the
+    /// board's cutoff, where only the board's modes carry it (see `heardDirectly`).
+    float left = 0.0F;
+    float right = 0.0F;
 };
 
 /// One of the string's longitudinal modes, ready to render (see `StringKey`'s notes on the
@@ -351,13 +364,15 @@ struct LongModeCoeffs {
     /// drive. It's taken out of what's heard, which keeps the bridge's steady pull out of the
     /// sound.
     float rest = 0.0F;
-    /// How much it gives the sound per unit of its state: the longitudinal force it puts on the
-    /// bridge, scaled to the key's gain as the transverse modes' weights are.
+    /// The longitudinal force it puts on the bridge per unit of its state, in newtons.
     float weight = 0.0F;
     /// The pairs of transverse partials n and n + k (k this mode's number) that drive it, from n =
     /// `firstPair` to `lastPair`: none if `lastPair` is below `firstPair` (see `Longitudinal`).
     std::size_t firstPair = 1;
     std::size_t lastPair = 0;
+    /// As a transverse mode's (`ModeCoeffs`): what's heard of it directly.
+    float left = 0.0F;
+    float right = 0.0F;
 };
 
 /// One partial's fixed values for the strike, in double precision: the felt's force is the
@@ -406,9 +421,9 @@ struct HammerCoeffs {
     TouchConfig touch;
 };
 
-/// The longitudinal modes a strike sets sounding. Their loudness comes from the key's gain, as its
-/// modes' weights do, and their drive from the partials it has, so like the weights they're
-/// taken at each strike: settings that change them are heard from the next strike.
+/// The longitudinal modes a strike sets sounding. Their drive comes from the partials it has, so
+/// like the modes' weights they're taken at each strike: settings that change them are heard
+/// from the next strike.
 struct Longitudinal {
     std::array<LongModeCoeffs, maxLongModes> modes{}; ///< the first `count` are rendered
     std::size_t count = 0;
@@ -451,6 +466,13 @@ struct ModeState {
     /// How loud it sounds: its weight from the last strike. Settings that change it are heard
     /// from the next strike, never mid-note.
     float weight = 0.0F;
+    /// What's heard of it directly at each ear per metre of its displacement, from the last strike
+    /// as its weight is: its weight times its heard gains (`ModeCoeffs::left` and `right`).
+    /// One heard directly pushes on the board only while the hammer is on the strings (the
+    /// knock); ringing freely, above the board's modes, what's heard of it directly is the board's
+    /// answer to it, and its push on the modes below would count their faint part of that twice.
+    float left = 0.0F;
+    float right = 0.0F;
 };
 
 /// A longitudinal mode's running state.
@@ -635,13 +657,15 @@ struct Unison {
                                        double sampleRate) noexcept;
 
 /// A silent string for MIDI `note`, tuned to `frequency` hertz, struck by `hammer` at the
-/// speeds `touch` gives, ending on the board at `bridge`, prepared for `sampleRate`. It's scaled so
-/// the fastest hammer the touch throws makes it peak at `gain`, whatever its detail.
+/// speeds `touch` gives, ending on the board at `bridge`, prepared for `sampleRate`, its partials
+/// above `hearing.from` heard directly as `hearing` says (by default none: every partial pushes
+/// on the board).
 [[nodiscard]] StringKey makeStringKey(int note, double frequency,
                                       const engine_core::Valid<StringConfig>& config,
                                       const engine_core::Valid<HammerConfig>& hammer,
                                       const engine_core::Valid<TouchConfig>& touch,
-                                      double sampleRate, const KeyBridge& bridge) noexcept;
+                                      double sampleRate, const KeyBridge& bridge,
+                                      const KeyHearing& hearing = {}) noexcept;
 
 /// The key is pressed: its hammer flies at the string at the speed `velocity` (0-1) gives it
 /// through the key's touch,
@@ -657,13 +681,15 @@ struct Unison {
 /// ringing goes back to decaying as if its key were held.
 [[nodiscard]] StringKey lift(StringKey key) noexcept;
 
-/// Adds the string's sound into `out` and returns its new state.
-[[nodiscard]] StringKey renderAdd(StringKey key, std::span<float> out) noexcept;
+/// Adds the string's force on its bridge into `out.body`, and what's heard of it directly into
+/// `out.heard`, and returns its new state.
+[[nodiscard]] StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept;
 
 /// `live` with the settings of `fresh` (the same key, built from new settings), keeping its
 /// sound: each mode's displacement carries on, so a ringing string changes pitch or decay
-/// without a click. Gain, hammer and detail changes are heard from the next strike: they shape
-/// the strike, and changing a ringing partial's weight would make it jump. (A hammer still on the
+/// without a click. Hammer, detail and hearing changes (the board's pose) are heard from the next
+/// strike: they shape the strike or what's heard of it, and changing a ringing partial's weight or
+/// heard gains would make it jump. (A hammer still on the
 /// string meets the new felt at once; that moves the string, not its sound, so nothing jumps.)
 [[nodiscard]] StringKey adopt(StringKey live, const StringKey& fresh) noexcept;
 

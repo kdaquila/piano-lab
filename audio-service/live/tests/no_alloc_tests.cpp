@@ -39,7 +39,9 @@ TEST_CASE("the audio callback's work never allocates") {
     REQUIRE(validated.errors.empty());
     auto links = live::makeAudioLinks(2);
     auto state = live::makeAudioState(validated.config, &pianolab::testing::builtInBoard());
-    std::vector<float> block(1000);   // longer than maxBlock: split into pieces
+    std::vector<float> left(1000); // longer than maxBlock: split into pieces
+    std::vector<float> right(1000);
+    const pianolab::engine_core::Stereo block{.left = std::span(left), .right = std::span(right)};
     links->recordingSession.store(1); // as if recording
     // A setting change waiting (the main thread's side), for the audio thread to adopt.
     REQUIRE(links->keyboards.tryPush(
