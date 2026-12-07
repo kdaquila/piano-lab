@@ -72,3 +72,6 @@ CLAUDE.local.md
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# npm run compare's report
+/comparison/

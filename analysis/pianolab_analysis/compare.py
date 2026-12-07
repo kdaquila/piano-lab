@@ -1,0 +1,396 @@
+"""Our piano measured beside real ones (step 7.1): the same notes, at the same loudnesses, measured
+the same way. `piano-lab-compare` renders the compared notes with piano-lab's built-in settings,
+measures them and the references, and reports where ours falls outside the references' spread.
+See docs/rendering.md.
+
+Each note is measured from its onset: each partial's level against the fundamental's (its
+balance), how bright it is (its spectral centroid against its fundamental) just after the strike
+and a second on, each partial's decay over its first second, and, heard by two ears, how far it
+leans to one side. Levels are compared as differences only: each recording's microphones set its
+own absolute level.
+"""
+
+import argparse
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+import numpy as np
+from scipy.signal.windows import blackmanharris
+
+from .audio import Audio, read_wav
+from .measure import onsets, partial_level, partials
+from .references import (
+    CLOSE,
+    COMPARED,
+    LOUDNESSES,
+    VELOCITIES,
+    default_cache,
+    find,
+    load,
+    note_name,
+)
+
+#: The partials' balance is measured over this stretch after the onset, in seconds.
+BALANCE_FROM, BALANCE_TO = 0.05, 0.35
+#: Brightness just after the strike, and a second on.
+EARLY_FROM, EARLY_TO = 0.02, 0.12
+LATE_FROM, LATE_TO = 1.0, 1.1
+#: Each partial's decay is measured over its first second, from here.
+DECAY_FROM, DECAY_TO = 0.1, 1.1
+#: The most partials measured, and the highest frequency (bitKlavier's are clean up to here).
+MOST_PARTIALS = 10
+HIGHEST_HZ = 10_000.0
+#: A partial's decay is measured only if it starts within this of the loudest partial.
+DECAY_RANGE_DB = 45.0
+#: The fundamental is looked for within this of equal temperament (a piano's stretch is less).
+PITCH_CENTS = 50.0
+
+#: How much wider than the references' spread ours may land and still pass: levels and decay
+#: rates in decibels (and dB/s, as a share of the rate), brightness as a ratio.
+MARGIN_DB = 3.0
+MARGIN_RATIO = 1.2
+MARGIN_RATE = 0.3
+
+#: Ours is rendered note by note, this far apart and held this long, in seconds.
+SPACING = 4.0
+HELD = 3.0
+
+
+@dataclass(frozen=True)
+class Measures:
+    """One note, measured. Missing values are None: a partial not found, or too faint."""
+
+    hz: float
+    balance: dict[int, float] = field(default_factory=dict)
+    brightness_early: float | None = None
+    brightness_late: float | None = None
+    decay: dict[int, float] = field(default_factory=dict)
+    lean_db: float | None = None
+
+
+def _equal_tempered(midi: int) -> float:
+    return float(440.0 * 2.0 ** ((midi - 69) / 12.0))
+
+
+def _centroid(audio: Audio, start: float, end: float, hz: float) -> float | None:
+    """The spectral centroid from half the fundamental up to 20 kHz, over the fundamental."""
+    first = max(0, round(start * audio.rate))
+    piece = audio.samples[first : round(end * audio.rate)]
+    if len(piece) < 64:
+        return None
+    window = blackmanharris(len(piece), sym=False)
+    power = np.abs(np.fft.rfft(piece * window)) ** 2
+    freqs = np.fft.rfftfreq(len(piece), 1.0 / audio.rate)
+    inside = (freqs >= hz / 2.0) & (freqs <= min(20_000.0, audio.rate / 2.0))
+    total = float(power[inside].sum())
+    if total <= 0.0:
+        return None
+    return float((freqs[inside] * power[inside]).sum() / total) / hz
+
+
+def _find_partials(audio: Audio, midi: int, onset: float) -> list[tuple[int, float, float]]:
+    """The note's partials as (number, hertz, dB), found in order up its series: each the
+    strongest peak near where the spacing of those below puts it."""
+    found = partials(audio, onset + BALANCE_FROM, BALANCE_TO - BALANCE_FROM, range_db=80.0)
+    if not found:
+        return []
+    hz = np.array([p.hz for p in found])
+    db = np.array([p.db for p in found])
+    guess = _equal_tempered(midi)
+    near = np.abs(1200.0 * np.log2(hz / guess)) <= PITCH_CENTS
+    if not near.any():
+        return []
+    first = int(np.flatnonzero(near)[np.argmax(db[near])])
+    series = [(1, float(hz[first]), float(db[first]))]
+    spacing = float(hz[first])
+    for number in range(2, MOST_PARTIALS + 1):
+        # From the last one found: a partial missing between (at a node of the strike, say) is
+        # stepped over.
+        expected = series[-1][1] + spacing * (number - series[-1][0])
+        if expected > HIGHEST_HZ or expected > audio.rate / 2.0:
+            break
+        close = np.abs(hz - expected) <= 0.15 * series[0][1]
+        if not close.any():
+            continue
+        pick = int(np.flatnonzero(close)[np.argmax(db[close])])
+        last_number, last_hz, _ = series[-1]
+        spacing = (float(hz[pick]) - last_hz) / (number - last_number)
+        series.append((number, float(hz[pick]), float(db[pick])))
+    return series
+
+
+def _rate(audio: Audio, hz: float, spacing: float, onset: float) -> float | None:
+    """A partial's decay over its first second, in dB/s (negative as it falls)."""
+    curve = partial_level(
+        audio, hz, onset + DECAY_FROM, onset + DECAY_TO, spacing=max(spacing * 0.5, 4.0)
+    )
+    if len(curve.times) < 10:
+        return None
+    slope, _ = np.polyfit(curve.times, curve.db, 1)
+    return float(slope)
+
+
+def _lean(audio: Audio, onset: float) -> float | None:
+    """How much louder the left ear hears the note's first second than the right, in dB."""
+    if audio.left is None or audio.right is None:
+        return None
+    first = round(onset * audio.rate)
+    last = round((onset + 1.0) * audio.rate)
+    left = float(np.mean(audio.left[first:last] ** 2))
+    right = float(np.mean(audio.right[first:last] ** 2))
+    if left <= 0.0 or right <= 0.0:
+        return None
+    return 10.0 * math.log10(left / right)
+
+
+def measure(audio: Audio, midi: int, onset: float) -> Measures:
+    """Note `midi`, struck at `onset` seconds into `audio`."""
+    series = _find_partials(audio, midi, onset)
+    if not series:
+        return Measures(hz=_equal_tempered(midi), lean_db=_lean(audio, onset))
+    _, hz, fundamental_db = series[0]
+    loudest = max(db for _, _, db in series)
+    balance = {n: round(db - fundamental_db, 2) for n, _, db in series if n > 1}
+    decay: dict[int, float] = {}
+    for n, at, db in series:
+        if db >= loudest - DECAY_RANGE_DB:
+            rate = _rate(audio, at, hz, onset)
+            if rate is not None:
+                decay[n] = round(rate, 2)
+    early = _centroid(audio, onset + EARLY_FROM, onset + EARLY_TO, hz)
+    late = _centroid(audio, onset + LATE_FROM, onset + LATE_TO, hz)
+    return Measures(
+        hz=round(hz, 3),
+        balance=balance,
+        brightness_early=None if early is None else round(early, 3),
+        brightness_late=None if late is None else round(late, 3),
+        decay=decay,
+        lean_db=None if (lean := _lean(audio, onset)) is None else round(lean, 2),
+    )
+
+
+def first_onset(audio: Audio) -> float:
+    """Where a recording's one note starts: its first onset, or its first loud sample."""
+    found = onsets(audio)
+    if found:
+        return found[0]
+    loudest = float(np.abs(audio.samples).max())
+    return float(np.argmax(np.abs(audio.samples) > 0.1 * loudest)) / audio.rate
+
+
+# --- Comparing --------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Check:
+    """One quantity of one note at one loudness: ours, each reference's, and whether ours lands
+    within their spread widened by the margin."""
+
+    midi: int
+    loudness: str
+    quantity: str
+    ours: float | None
+    references: dict[str, float]
+    low: float | None
+    high: float | None
+
+    @property
+    def within(self) -> bool | None:
+        """None when it can't be told: a value missing."""
+        if self.ours is None or self.low is None or self.high is None:
+            return None
+        return self.low <= self.ours <= self.high
+
+
+def _spread(quantity: str, values: Iterable[float]) -> tuple[float, float]:
+    found = list(values)
+    low, high = min(found), max(found)
+    if quantity.startswith("brightness"):
+        return low / MARGIN_RATIO, high * MARGIN_RATIO
+    if quantity.startswith("decay"):
+        # Rates fall (negative): widen by a share of each end, and a decibel a second at least.
+        return low - max(abs(low) * MARGIN_RATE, 1.0), high + max(abs(high) * MARGIN_RATE, 1.0)
+    return low - MARGIN_DB, high + MARGIN_DB
+
+
+def _quantities(m: Measures) -> dict[str, float]:
+    values: dict[str, float] = {}
+    for n, db in m.balance.items():
+        if n <= 6:
+            values[f"balance {n}"] = db
+    if m.brightness_early is not None:
+        values["brightness early"] = m.brightness_early
+    if m.brightness_late is not None:
+        values["brightness late"] = m.brightness_late
+    for n, rate in m.decay.items():
+        if n <= 8:
+            values[f"decay {n}"] = rate
+    return values
+
+
+def checks(
+    midi: int, loudness: str, ours: Measures, references: dict[str, Measures]
+) -> list[Check]:
+    """Each quantity the close references measure, ours against their spread; and, against the
+    binaural head, how far the note leans."""
+    result: list[Check] = []
+    close = {s: _quantities(m) for s, m in references.items() if s in CLOSE}
+    mine = _quantities(ours)
+    names = sorted({q for values in close.values() for q in values}, key=_order)
+    for quantity in names:
+        theirs = {s: v[quantity] for s, v in close.items() if quantity in v}
+        low, high = _spread(quantity, theirs.values())
+        result.append(Check(midi, loudness, quantity, mine.get(quantity), theirs, low, high))
+    head = references.get("binaural")
+    if head is not None and head.lean_db is not None:
+        result.append(
+            Check(
+                midi,
+                loudness,
+                "lean",
+                ours.lean_db,
+                {"binaural": head.lean_db},
+                head.lean_db - MARGIN_DB,
+                head.lean_db + MARGIN_DB,
+            )
+        )
+    return result
+
+
+def _order(quantity: str) -> tuple[int, int]:
+    kinds = ("balance", "brightness", "decay")
+    kind = next((i for i, k in enumerate(kinds) if quantity.startswith(k)), len(kinds))
+    tail = quantity.rsplit(" ", 1)[-1]
+    return kind, int(tail) if tail.isdigit() else (0 if tail == "early" else 1)
+
+
+# --- Rendering ours ---------------------------------------------------------------------------
+
+
+def _midi_file(notes: list[tuple[int, int]]) -> bytes:
+    """A MIDI file (type 0) striking each (note, velocity) in turn, `SPACING` apart, held `HELD`."""
+    ticks = 480  # a beat a second
+    timed: list[tuple[int, bytes]] = []
+    for index, (midi, velocity) in enumerate(notes):
+        start = round(index * SPACING * ticks)
+        timed.append((start, bytes([0x90, midi, velocity])))
+        timed.append((start + round(HELD * ticks), bytes([0x80, midi, 0])))
+    track = b"\x00\xff\x51\x03\x0f\x42\x40"
+    now = 0
+    for tick, message in sorted(timed, key=lambda t: (t[0], t[1][0] == 0x90)):
+        delta = tick - now
+        groups = [delta & 0x7F]
+        delta >>= 7
+        while delta:
+            groups.append((delta & 0x7F) | 0x80)
+            delta >>= 7
+        track += bytes(reversed(groups)) + message
+        now = tick
+    track += b"\x00\xff\x2f\x00"
+    header = b"MThd" + (6).to_bytes(4, "big") + bytes([0, 0, 0, 1]) + ticks.to_bytes(2, "big")
+    return header + b"MTrk" + len(track).to_bytes(4, "big") + track
+
+
+def render_ours(notes: list[tuple[int, int]], folder: Path, settings: str = "") -> Audio:
+    """Renders each (note, velocity) in turn with piano-lab's built-in settings plus `settings`
+    (never the user's own settings.toml). Needs `PIANO_LAB_NODE` and `PIANO_LAB_COMMAND`, which
+    the npm task sets."""
+    folder.mkdir(parents=True, exist_ok=True)
+    piece = folder / "compared.mid"
+    piece.write_bytes(_midi_file(notes))
+    settings_file = folder / "settings.toml"
+    settings_file.write_text(settings, encoding="utf-8")
+    wav = folder / "compared.wav"
+    command = [
+        os.environ["PIANO_LAB_NODE"],
+        os.environ["PIANO_LAB_COMMAND"],
+        "render",
+        str(piece),
+        "-o",
+        str(wav),
+        "--settings",
+        str(settings_file),
+    ]
+    result = subprocess.run(command, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or "piano-lab render failed")
+    return read_wav(wav)
+
+
+def compare(cache: Path, folder: Path, notes: tuple[int, ...] = COMPARED) -> list[Check]:
+    """Renders `notes` at every loudness, measures them and the references, and checks each."""
+    played = [(midi, loudness) for midi in notes for loudness in LOUDNESSES]
+    audio = render_ours([(m, VELOCITIES[loud]) for m, loud in played], folder)
+    result: list[Check] = []
+    for index, (midi, loudness) in enumerate(played):
+        ours = measure(audio, midi, index * SPACING)
+        references: dict[str, Measures] = {}
+        for source in ("iowa", "pianobar", "binaural"):
+            reference = find(midi, loudness, source)
+            if reference is not None and (cache / reference.file).exists():
+                recording = load(cache, reference)
+                references[source] = measure(recording, midi, first_onset(recording))
+        result.extend(checks(midi, loudness, ours, references))
+    return result
+
+
+def summary(found: list[Check]) -> str:
+    """The checks as a Markdown report: a line for each, and the count outside."""
+    lines = ["| Note | Loudness | Quantity | Ours | Steinway B | Steinway D | Binaural | Range | |"]
+    lines.append("|---|---|---|---|---|---|---|---|---|")
+
+    def show(value: float | None) -> str:
+        return "" if value is None else f"{value:g}"
+
+    for c in found:
+        mark = {True: "", False: "outside", None: "?"}[c.within]
+        lines.append(
+            f"| {note_name(c.midi)} | {c.loudness} | {c.quantity} | {show(c.ours)} | "
+            f"{show(c.references.get('iowa'))} | {show(c.references.get('pianobar'))} | "
+            f"{show(c.references.get('binaural'))} | {show(c.low)} to {show(c.high)} | {mark} |"
+        )
+    outside = sum(1 for c in found if c.within is False)
+    told = sum(1 for c in found if c.within is not None)
+    lines.append("")
+    lines.append(f"{outside} of {told} measurements fall outside the references' spread.")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`piano-lab-compare`: our piano measured beside the references."""
+    parser = argparse.ArgumentParser(
+        prog="npm run compare --",
+        description="Renders notes on piano-lab and measures them beside real pianos' recordings.",
+    )
+    parser.add_argument("--cache", type=Path, help="where `npm run references` keeps them")
+    parser.add_argument(
+        "-o", "--out", type=Path, default=Path("comparison"), help="where to write the report"
+    )
+    args = parser.parse_args(argv)
+    cache: Path = args.cache or default_cache(Path.cwd())
+    out: Path = args.out
+    if not cache.exists():
+        print(f"error: no references in {cache}: run `npm run references` first", file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory() as scratch:
+        try:
+            found = compare(cache, Path(scratch))
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "comparison.json").write_text(
+        json.dumps([asdict(c) | {"within": c.within} for c in found], indent=2), encoding="utf-8"
+    )
+    report = summary(found)
+    (out / "comparison.md").write_text(report + "\n", encoding="utf-8")
+    print(report.rsplit("\n", 1)[-1])
+    print(f"wrote {out / 'comparison.md'} and {out / 'comparison.json'}")
+    return 0
