@@ -21,11 +21,18 @@
 /// shape at key k's bridge point and F_k the force the key's strings put there. Stepped a sample at
 /// a time, each force sample is an impulse that starts it ringing exactly as the continuous one
 /// would (its pole turns it, decay included). Its velocity at each point of the board is phi(x) q',
-/// and what reaches an ear is the Rayleigh integral over the board's face (as if set in a wall: the
-/// board radiates on one side only), i omega rho0 / (2 pi) times the sum of phi(x) e^(-ikR) / R
-/// dA, R from each patch of the board to the ear, each shaded by the head (`headShadow`), worked
-/// out once at the mode's own frequency, where nearly all of its sound is. So each mode reaches
-/// each ear by one complex gain: how loud, and how late.
+/// and what reaches an ear is the Rayleigh integral over the board's face, i omega rho0 / (2 pi)
+/// times the sum of phi(x) e^(-ikR) / R dA, R from each patch of the board to the ear, each shaded
+/// by the head (`headShadow`), less the same over its underside (step 7.4), which pushes the air
+/// the other way: each patch's underside is heard round the rim, R the shortest way along the
+/// board to a point of its edge, down the rim's depth below the board and back up outside it, and
+/// from there straight to the ear. Where that way round is short against the wavelength the two
+/// faces nearly cancel, as a dipole's do, so the bass's fundamentals are weaker than a board set in
+/// a wall gives; a deeper rim cancels less. Both faces count fully, as the bare board's Kirchhoff
+/// approximation has it; the rim is only a longer way round, and the case and the lid, which stand
+/// in the underside's way too, come in milestone 8. Each mode's gain is worked out once at its own
+/// frequency, where nearly all of its sound is. So each mode reaches each ear by one complex gain:
+/// how loud, and how late.
 ///
 /// Every partial of every string pushes on the modes, and each answers as it would: strongly near
 /// its own frequency, faintly far from it. A strike's shove, whose weight is low, rings them: the
@@ -103,12 +110,13 @@ struct BoardSound {
     engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
 };
 
-/// The board solved as `modes`, heard by `listener`, a pascal at an ear being `level` as a sample,
-/// and silent below `silence`, at `sampleRate`. A board with no modes is silent: every key is
-/// then heard directly. Setup code: allocates.
+/// The board solved as `modes`, heard by `listener` with its underside heard round a rim reaching
+/// `rimDepth` mm below it (see `SoundboardConfig::rimDepth`), a pascal at an ear being `level` as a
+/// sample, and silent below `silence`, at `sampleRate`. A board with no modes is silent: every key
+/// is then heard directly. Setup code: allocates.
 [[nodiscard]] BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
-                                        const Listener& listener, double level, double silence,
-                                        double sampleRate);
+                                        const Listener& listener, double rimDepth, double level,
+                                        double silence, double sampleRate);
 
 /// The board's mass (kg) and the area of its face (m^2), the spruce and its ribs.
 struct BoardSize {

@@ -31,3 +31,11 @@ npm run render -- <file> --settings <an empty file>
 - **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.A4.aiff`) and bitKlavier's Piano Bar (`bitklavier-pianobar/A4v8.wav`).
 - **Measured instead:** the comparison (`npm run compare`): partials from 2 to 4 kHz lose 13 dB/s over their first second (the Steinways 18, ours 30 before), 1 to 2 kHz 16 (13; 26 before). `piano-lab losses` shows where each partial's energy goes.
 - **Still known to be off:** the middle register's low partials (the 2nd to 5th) still fall too fast in the first second, the unison's first stage (7.4, 7.5); the middle's weak fundamental.
+
+## 7.4 The board radiates from both faces
+
+- **Listen for:** a leaner bass, its fundamentals less boomy under their upper partials but each bass note as loud against middle C as before; the stereo picture unchanged. Then try `soundboard.rimDepth` at 0 (a bare board: the bass much thinner and quieter) and 400 mm (nearer 6.5's).
+- **Render:** single notes A0, A1, A2, A3, C4 at mf and ff, each held 3 s, and a low chord.
+- **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.A2.aiff`) and bitKlavier's binaural head (`bitklavier-binaural/A2v8.wav`).
+- **Measured instead:** the comparison: A2's partials within the references' spread against its fundamental at mf (but the 3rd); A0 to A2 within the references' levels against middle C.
+- **Still known to be off:** A1's fundamental still a little strong; middle C's fundamental too weak; A6 far too quiet against middle C at pp and mf (7.5).

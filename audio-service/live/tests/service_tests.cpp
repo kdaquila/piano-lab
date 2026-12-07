@@ -284,6 +284,18 @@ TEST_CASE("the board's loss factor changes the playing piano at once, without so
     CHECK(service.calls.restarts.empty());
 }
 
+TEST_CASE("the rim's depth changes the playing piano at once, without solving the board") {
+    // It changes only how the board is heard, not how it rings.
+    Service service;
+    const auto lines = service.send(
+        R"({"jsonrpc":"2.0","id":3,"method":"settings.set","params":{"soundboard.rimDepth":300}})");
+    CHECK(lines.size() == 2); // the reply and the settings
+    REQUIRE(service.calls.pianos.size() == 1);
+    CHECK(service.calls.pianos[0].soundboard.rimDepth == 300.0);
+    CHECK(service.calls.boards.empty());
+    CHECK(service.calls.restarts.empty());
+}
+
 TEST_CASE("a change that doesn't move the board sends no soundboard") {
     Service service;
     const auto lines = service.send(

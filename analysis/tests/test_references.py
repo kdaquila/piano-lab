@@ -35,12 +35,16 @@ QUANTITIES = (
     *(f"decay {n}" for n in range(1, 9)),
 )
 
-CASES = [
-    (midi, loudness, quantity)
-    for midi in COMPARED
-    for loudness in LOUDNESSES
-    for quantity in QUANTITIES
-] + [(midi, loudness, "lean") for midi in COMPARED for loudness in BINAURAL_LOUDNESSES]
+CASES = (
+    [
+        (midi, loudness, quantity)
+        for midi in COMPARED
+        for loudness in LOUDNESSES
+        for quantity in QUANTITIES
+    ]
+    + [(midi, loudness, "lean") for midi in COMPARED for loudness in BINAURAL_LOUDNESSES]
+    + [(midi, loudness, "level") for midi in COMPARED if midi != 60 for loudness in LOUDNESSES]
+)
 
 
 def _key(midi: int, loudness: str, quantity: str) -> str:

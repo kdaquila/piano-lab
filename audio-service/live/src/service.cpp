@@ -144,14 +144,17 @@ Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const loggi
     return after;
 }
 
-/// The board's one setting its modes don't depend on: how fast they die. It reaches the piano at
-/// once, on the board as it's solved.
-constexpr std::string_view boardLoss = "soundboard.lossFactor";
+/// True when `name` is one of the board's settings its modes don't depend on: how fast they die,
+/// and how deep the rim its underside is heard round. They reach the piano at once, on the board
+/// as it's solved.
+bool leavesModesAlone(std::string_view name) {
+    return name == "soundboard.lossFactor" || name == "soundboard.rimDepth";
+}
 
 /// True when setting `name` is one the soundboard's layout and modes come from: the board's own
-/// (but its loss factor), and the strings' lengths.
+/// (but those `leavesModesAlone`), and the strings' lengths.
 bool laysOutSoundboard(std::string_view name) {
-    return (name.starts_with("soundboard.") && name != boardLoss) || name == "string.length";
+    return (name.starts_with("soundboard.") && !leavesModesAlone(name)) || name == "string.length";
 }
 
 /// Applies `changes` (see `handleLine`), adding a `settings` event to `lines` when anything
@@ -175,7 +178,7 @@ Outcome changeSettings(ServiceState& state, const ServiceHooks& hooks,
             soundboard = soundboard || laysOutSoundboard(info.name);
             // The board's own settings reach the piano playing once the new board is solved
             // (see `ServiceHooks::solveBoard`); until then it plays on the old one.
-            if (!info.name.starts_with("soundboard.") || info.name == boardLoss) {
+            if (!info.name.starts_with("soundboard.") || leavesModesAlone(info.name)) {
                 (info.restartsDevices ? devices : piano) = true;
             }
         }
