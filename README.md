@@ -83,6 +83,8 @@ Everything runs through npm, from any terminal. The commands set up the Visual S
 | `npm run start:ui` | Runs the web UI's development server on `http://localhost:5173`, which reloads on every change; start piano-lab with `npm start` first |
 | `npm run render -- <file>` | Builds, then renders a music file to WAV (see [Rendering](#rendering-a-music-file-to-wav)) |
 | `npm run analyze -- <file.wav>` | Measures a WAV note by note (pitches, partials, level, decay) and draws its spectrogram (see [docs/rendering.md](docs/rendering.md#measuring-a-render)) |
+| `npm run references` | Fetches real pianos' recordings, the reference the piano is measured against, into `piano-lab-references` beside the repository (see [docs/rendering.md](docs/rendering.md#against-real-pianos)) |
+| `npm run compare` | Builds, renders notes with the built-in settings and measures them beside the references, into `comparison/` (see [docs/rendering.md](docs/rendering.md#against-real-pianos)) |
 | `npm run benchmark` | What a voice costs: builds the sound engine's benchmark optimised, times one ringing string and all 88, and compares the cost with the stored baseline (`npm run benchmark -- --update` stores a new one, when a change makes the strings slower on purpose). The baseline is for a CPU with AVX2; on one without, the costs are shown but not compared |
 | `npm run fuzz` | Builds the audio service's fuzz targets, then runs each for 5 minutes (`npm run fuzz -- <seconds> [target]` for another length or one target); see [docs/security.md](docs/security.md#fuzz-tests) |
 | `npm run audit` | Checks the npm packages and the C++ dependencies for known security advisories (needs the network); run it at the start of each plan step |

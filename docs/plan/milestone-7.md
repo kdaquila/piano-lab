@@ -21,7 +21,7 @@ So this milestone takes real recordings as the reference. The engine keeps defin
 
 | Step | What | Status |
 |---|---|---|
-| [7.1](#71-references-and-comparison) | References and comparison: fetch real recordings, measure ours against them, and the sound tests built on them | Not started |
+| [7.1](#71-references-and-comparison) | References and comparison: fetch real recordings, measure ours against them, and the sound tests built on them | Done |
 | [7.2](#72-hysteretic-felt) | Hysteretic felt: the hammer's felt pushes harder as it's squashed than as it recovers | Not started |
 | [7.3](#73-where-the-high-partials-lose-their-energy) | Where the high partials lose their energy: each partial's losses taken apart and measured against real pianos | Not started |
 | [7.4](#74-the-board-radiates-from-both-faces) | The board radiates from both faces: its top and its underside, which cancel in the bass | Not started |
@@ -47,10 +47,18 @@ So this milestone takes real recordings as the reference. The engine keeps defin
 - **`npm run compare`** renders the same notes on our piano, at velocities matched to each reference's loudness, and measures both with the analysis: each partial's level over time, each partial's decay, brightness over time, the attack, and for the binaural reference the stereo picture. It writes a report per note and a summary of where ours falls outside the references.
 - **The sound-quality tests on the references:** the tests whose expectations were numbers picked by hand (42 of them fail against 6.5's piano) take their ranges from the references instead. A note passes when it lands within the spread between the real pianos, widened by a margin. Tests of things the references can't tell (silence, determinism, the pedal) stay as they are.
 
+**Decided while building it** (each Claude's call during the unattended run, for the owner's review):
+- **What's fetched:** every minor third from A0 to C8 (where bitKlavier has samples), from Iowa at pp, mf and ff, and from the Piano Bar at layers 4, 8 and 14 of 16 as pp, mf and ff; the binaural head for the compared notes at mf and ff. About 0.95 GB, in `piano-lab-references` beside the repository, so every worktree shares one. Iowa didn't publish A0 at pp or mf.
+- **Loudness matched by velocity, levels compared as differences.** Ours plays each loudness at the middle of bitKlavier's layer (MIDI 28, 60 and 108). A recording's absolute level is its microphones', so only differences are compared: each partial against the fundamental, brightness against the fundamental, decay rates, and the lean between the ears.
+- **The measurements:** each partial's balance against the fundamental (partials 2 to 6, 50 to 350 ms); brightness, the spectral centroid over the fundamental, early (20 to 120 ms) and a second on; each partial's decay over its first second (partials 1 to 8); and the lean, against the binaural head only. The attack's rise is left out: bitKlavier's samples fade in over 5 ms, and the knock is measured on ours already. Details in [rendering.md](../rendering.md#against-real-pianos).
+- **The range:** the two Steinways' values, widened by 3 dB (levels, the lean), a factor of 1.2 (brightness) and 30% (decay rates, at least 1 dB/s). Two pianos make a narrow spread in places and a wide one in others (Iowa's A2 has its second partial 10 dB over its fundamental, the D's 6 dB under); more references would firm it up.
+- **The known gaps are a list the tests keep true.** The measurements ours misses are listed in `analysis/tests/reference_gaps.txt`. Each is expected to fail, and once it passes it fails until it's taken off the list. So the gate passes while the gaps are open, and the list always says what's left.
+- **6.5's 26 hand-picked tests stay marked as expected failures.** The partials' balance, decay and brightness they checked are judged against the references now; the rest (glide, phantoms, the two stages of a unison, B's fit) the references can't tell apart from the strings' own physics, so they wait for 7.5's fit and 7.6's review.
+
 **Acceptance checks:**
-- One command fetches the references from scratch; a second run fetches nothing.
-- The comparison report covers at least A1, A2, A3, C4, A4, A5 and A6 at two loudnesses, against both Steinways.
-- The sound-quality tests pass where ours lands within the references' spread, and those that fail name the measurement and the reference, so they read as the work list for 7.2 to 7.5.
+- One command fetches the references from scratch; a second run fetches nothing. *Done: 190 recordings; a second run fetches nothing.*
+- The comparison report covers at least A1, A2, A3, C4, A4, A5 and A6 at two loudnesses, against both Steinways. *Done: at three loudnesses, 278 measurements.*
+- The sound-quality tests pass where ours lands within the references' spread, and those that fail name the measurement and the reference, so they read as the work list for 7.2 to 7.5. *Done: 136 pass, 142 are known gaps, each reporting ours, both Steinways and the range. The gaps' pattern: in 47 of 54 balance gaps the upper partials are too loud against the fundamental (middle C's 3rd to 6th by about 20 dB), brightness too high early (C4 four times its fundamental, the Steinways 1.2 to 1.9), and in 58 of 68 decay gaps ours dies faster, most of all the 5th partial up. The first two point at the felt (7.2), the third at the high partials' losses (7.3).*
 
 ## 7.2 Hysteretic felt
 

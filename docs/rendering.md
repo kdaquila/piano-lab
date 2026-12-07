@@ -74,10 +74,22 @@ Paths are relative to the folder npm was run from. It's Python (`analysis/`), ru
 - **Knock:** what of a note's first moments isn't its partials: the board's answer to the strike's shove (`knock`). Over 30 ms from the strike, each partial is fitted away as a sinusoid at its measured frequency whose amplitude may change along a parabola, so even one falling 60 dB in a tenth of a second leaves almost nothing; what's left is the knock. `db` is its level, as a sine of the same power reads, and `centroidHz` its colour, its spectral centroid. Partials still ringing from before are fitted away too, the loudest 40 in all. In the bass, where partials sit closer than 30 ms can tell apart (about 33 Hz), the fit takes some of the knock with them.
 - **Spectrogram:** a PNG (1600 by 1000 pixels) of the spectrum over time, above the level curve, with each onset, its pitches and its decay stages marked. It's constant-Q: each quarter octave has its own window, 34 periods of its lowest frequency long (between 1 ms and 0.4 s), so every partial is a line of the same width in semitones and notes a semitone apart stay apart. Onsets are sharp in the treble (about 6 ms at 6 kHz) and blur more lower down (about 50 ms at 700 Hz, 0.4 s below 85 Hz), where telling A0's partials apart needs it. By default it's the WAV's path with `.spectrogram.png`. Spectrograms are git-ignored.
 
+## Against real pianos
+Real pianos' recordings are the reference the piano is measured against ([milestone 7](plan/milestone-7.md)). They're measured, never played, and never committed: they live in a cache beside the repository, `piano-lab-references` (so every worktree beside it shares one).
+```powershell
+npm run references
+npm run compare -- [-o <folder>]
+```
+- **`npm run references`** fetches them: every minor third from A0 to C8, from Iowa's Steinway B at pp, mf and ff, and from bitKlavier's Steinway D through its Piano Bar microphones at layers 4, 8 and 14 of 16 (about 0.95 GB), and its binaural head at the pianist's seat for the compared notes at mf and ff. A second run fetches nothing. Iowa didn't publish A0 at pp or mf. `--cache <folder>` keeps them elsewhere.
+- **`npm run compare`** renders A1, A2, A3, C4, A4, A5 and A6 at each loudness with piano-lab's built-in settings (MIDI velocity 28, 60 and 108, the middles of bitKlavier's layers), measures them and the recordings the same way, and writes `comparison.md` (a line per measurement: ours, each Steinway's, the range, and whether ours is outside it) and `comparison.json` into `comparison/`, or the folder `-o` names.
+- **What's measured,** from each note's onset: each partial's level against the fundamental's, from 50 to 350 ms (`balance n`, for partials 2 to 6); the spectral centroid, from half the fundamental to 20 kHz, over the fundamental, from 20 to 120 ms and from 1 to 1.1 s (`brightness early` and `late`); each partial's decay over its first second, from 0.1 s, in dB/s (`decay n`, for partials 1 to 8 within 45 dB of the loudest); and against the binaural head, how much louder the left ear hears the first second than the right (`lean`). Levels are only compared as differences: each recording's microphones set its own level. The partials are found up the series from the fundamental, within 50 cents of equal temperament, each near where the spacing of those below puts it, up to 10 kHz.
+- **The range:** the two Steinways' values, widened by 3 dB for levels and the lean, by a factor of 1.2 for brightness, and by 30% (at least 1 dB/s) for decay rates.
+- **The sound-quality tests** check each of these for each compared note and loudness (`analysis/tests/test_references.py`), skipped without the references. The measurements ours misses are listed in `analysis/tests/reference_gaps.txt`, the work list for steps 7.2 to 7.5: each is expected to fail, and fails once it passes until it's taken off the list.
+
 ## Where it lives
 - `sound-engine/engine-core`: the `Performance` type, its validation, and rendering until silent
 - `audio-service/music-io`: the MIDI and MusicXML readers and the WAV writer
-- `analysis/`: the measurements (`pianolab_analysis/measure.py`, `attack.py` for attacks and `knock.py` for the knock), the report and spectrogram, and their tests
+- `analysis/`: the measurements (`pianolab_analysis/measure.py`, `attack.py` for attacks and `knock.py` for the knock), the report and spectrogram, the references (`references.py`) and the comparison (`compare.py`), and their tests
 - `web-server/src/settings`: reading `settings.toml` (the settings layer); `web-server/src/commands.ts`: the `piano-lab render` command, which passes the settings on
 - `audio-service/render`: the rendering pipeline, run as `piano-lab-audio render`
 

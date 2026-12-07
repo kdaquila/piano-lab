@@ -2,10 +2,11 @@
 
 Heard through the board, each partial's level and decay carry the board's answer at its frequency,
 its lowest modes ring faintly under every note, and a partial near one of them splits. The numbers
-these tests expect were picked by hand for the strings heard alone. Step 7.1 rebuilds them on real
-pianos' recordings: a note passes when it lands within the references' spread. Until then they
-are expected to fail, and each reports how far it is (decided during the owner's unattended run,
-for the owner's review).
+these tests expect were picked by hand for the strings heard alone. They're expected to fail, and
+each reports how far it is (decided during the owner's unattended run, for the owner's review).
+Since step 7.1 the partials' balance, decay and brightness are judged against real pianos instead
+(test_references.py); the rest (the glide, phantoms, a unison's two stages, B's fit) wait for
+7.5's fit and 7.6's review.
 """
 
 import pytest
@@ -54,8 +55,8 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
             if moved is not None:
                 item.add_marker(
                     pytest.mark.xfail(
-                        reason=f"heard through the board (6.5): {moved}; rebuilt on real pianos "
-                        "in 7.1",
+                        reason=f"heard through the board (6.5): {moved}; judged against real "
+                        "pianos since 7.1, or left for 7.5 and 7.6",
                         strict=False,
                     )
                 )
