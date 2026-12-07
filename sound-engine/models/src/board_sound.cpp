@@ -8,7 +8,10 @@
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <limits>
+#include <map>
 #include <numbers>
+#include <utility>
 #include <vector>
 
 namespace pianolab::models {
@@ -73,6 +76,29 @@ float filtered(HighPass& filter, std::size_t ear, float sample) noexcept {
     return static_cast<float>(x);
 }
 
+/// The board's edge, from its mesh: the ends and the middle of every element side no other
+/// element shares.
+std::vector<BoardPoint> edgeOf(const BoardModes& modes) {
+    std::map<std::pair<std::size_t, std::size_t>, int> sides;
+    for (const auto& element : modes.elements) {
+        for (std::size_t corner = 0; corner < element.size(); ++corner) {
+            const std::size_t a = element.at(corner);
+            const std::size_t b = element.at((corner + 1) % element.size());
+            ++sides[{std::min(a, b), std::max(a, b)}];
+        }
+    }
+    std::vector<BoardPoint> edge;
+    for (const auto& [side, count] : sides) {
+        if (count == 1) {
+            const BoardPoint a = modes.nodes.at(side.first);
+            const BoardPoint b = modes.nodes.at(side.second);
+            edge.push_back(a);
+            edge.push_back({.x = (a.x + b.x) / 2.0, .y = (a.y + b.y) / 2.0});
+        }
+    }
+    return edge;
+}
+
 /// One patch of the board, for the Rayleigh integral: its middle and area.
 struct Patch {
     BoardPoint middle;
@@ -112,7 +138,7 @@ BoardSize boardSize(const SoundboardConfig& board, const SoundboardLayout& layou
 }
 
 BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
-                          const Listener& listener, double level, double silence,
+                          const Listener& listener, double rimDepth, double level, double silence,
                           double sampleRate) {
     using std::numbers::pi;
     BoardSound sound;
@@ -169,6 +195,40 @@ BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
             facing.at(ear).push_back(away > 0.0 ? axis * hx / away : 0.0);
         }
     }
+    // Each patch's underside, heard round the rim (step 7.4): the shortest way from the patch
+    // along the board to a point of its edge, down the rim and back up outside it, then straight
+    // to the ear, and from which side of the head that edge point is. It's the Kirchhoff
+    // approximation of a bare board, each face radiating fully; the way round the rim is our own,
+    // as no source at hand gives one for a piano.
+    const std::vector<BoardPoint> edge = edgeOf(*modes);
+    const double rim = 2.0 * rimDepth * detail::metresPerMillimetre;
+    std::array<std::vector<double>, 2> around;
+    std::array<std::vector<double>, 2> facingAround;
+    for (std::size_t ear = 0; ear < 2; ++ear) {
+        const ListeningPoint& at = listener.ears.at(ear);
+        const double axis = ear == 0 ? -1.0 : 1.0;
+        for (const Patch& patch : patches) {
+            double shortest = std::numeric_limits<double>::infinity();
+            BoardPoint via = patch.middle;
+            for (const BoardPoint& point : edge) {
+                const double along = std::hypot(point.x - patch.middle.x, point.y - patch.middle.y);
+                const double dx = point.x - at.x;
+                const double dy = point.y - at.y;
+                const double length =
+                    along + rim + std::sqrt((dx * dx) + (dy * dy) + (at.z * at.z));
+                if (length < shortest) {
+                    shortest = length;
+                    via = point;
+                }
+            }
+            around.at(ear).push_back(shortest);
+            const double hx = via.x - listener.head.x;
+            const double hy = via.y - listener.head.y;
+            const double hz = listener.head.z;
+            const double away = std::sqrt((hx * hx) + (hy * hy) + (hz * hz));
+            facingAround.at(ear).push_back(away > 0.0 ? axis * hx / away : 0.0);
+        }
+    }
 
     const double step = 1.0 / sampleRate;
     const double eta = bridges.empty() ? 0.0 : bridges.front().lossFactor;
@@ -193,6 +253,13 @@ BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
                 const double r = distance.at(ear).at(p);
                 reach.at(ear) += mean * patches[p].area * std::exp(Complex{0.0, -k * r}) / r *
                                  headShadow(frequency, facing.at(ear).at(p), listener.radius);
+                // The underside pushes the air the other way (a mesh with no edge has none).
+                const double under = around.at(ear).at(p);
+                if (std::isfinite(under)) {
+                    reach.at(ear) -=
+                        mean * patches[p].area * std::exp(Complex{0.0, -k * under}) / under *
+                        headShadow(frequency, facingAround.at(ear).at(p), listener.radius);
+                }
             }
         }
         // Its modal velocity is the real part of (1 + i fade / turning) times its state, which

@@ -77,6 +77,9 @@ struct SoundboardConfig {
     /// 1 when the board stands up in front of the player (an upright), 0 when it lies flat in
     /// front of and below them (a grand): where the player's ears are (hearing.hpp).
     std::size_t upright = 0;
+    /// mm: how far the rim reaches below the board. The board's underside is heard round it
+    /// (step 7.4): its sound goes along the board to the rim, down the rim and back up outside.
+    double rimDepth = 200.0;
 };
 
 /// Every `SoundboardConfig` setting, declared once: name, range, unit and description.
@@ -363,6 +366,15 @@ inline constexpr std::tuple soundboardConfigFields{
         .unit = "",
         .description = "1 if the board stands up in front of the player (an upright), 0 if it lies "
                        "flat (a grand)",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "rimDepth",
+        .member = &SoundboardConfig::rimDepth,
+        .min = 0.0,
+        .max = 1000.0,
+        .unit = "mm",
+        .description = "How far the rim reaches below the board: the board's underside is heard "
+                       "round it, so a deeper rim cancels less of the bass",
     },
 };
 

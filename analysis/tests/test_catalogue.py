@@ -8,7 +8,15 @@ import numpy as np
 import pytest
 
 from pianolab_analysis.audio import read_aiff, read_audio
-from pianolab_analysis.compare import MARGIN_DB, Check, Measures, breakdown, checks, losses_of_ours
+from pianolab_analysis.compare import (
+    MARGIN_DB,
+    Check,
+    Measures,
+    breakdown,
+    checks,
+    level_checks,
+    losses_of_ours,
+)
 from pianolab_analysis.references import (
     COMPARED,
     NOTES,
@@ -130,3 +138,20 @@ def test_piano_lab_takes_every_keys_partials_losses_apart(tmp_path: Path) -> Non
         assert isinstance(partials, list)
         assert [p["number"] for p in partials] == list(range(1, 9))
         assert all(p[name] >= 0.0 for p in partials for name in ("air", "steel", "heat"))
+
+
+def test_each_notes_level_is_judged_against_middle_c_at_the_same_loudness() -> None:
+    def heard(level: float) -> Measures:
+        return Measures(hz=100.0, level_db=level)
+
+    measured = {
+        (60, "mf"): (heard(-50.0), {"iowa": heard(-40.0), "pianobar": heard(-30.0)}),
+        (33, "mf"): (heard(-43.0), {"iowa": heard(-42.0), "pianobar": heard(-27.0)}),
+        (33, "ff"): (heard(-40.0), {"iowa": heard(-38.0)}),
+    }
+    (found,) = level_checks(measured)
+    assert (found.midi, found.loudness, found.quantity) == (33, "mf", "level")
+    assert found.ours == 7.0
+    assert found.references == {"iowa": -2.0, "pianobar": 3.0}
+    assert (found.low, found.high) == (-2.0 - MARGIN_DB, 3.0 + MARGIN_DB)
+    assert found.within is False
