@@ -1,7 +1,7 @@
 // The settings panel, which slides in from the side: the audio output, the MIDI inputs, the
 // touch, the tuning, the voicing along the keyboard, the piano's design (its strings and its
-// soundboard), resetting the piano, and network mode with pairing. Set once and left alone, so they stay out of the
-// way of playing. Changing a device reopens it, with a short dropout.
+// soundboard), resetting the piano, and network mode with pairing. Set once and left alone, so
+// they stay out of the way of playing. Changing a device reopens it, with a short dropout.
 
 import {
     Box,
@@ -18,16 +18,16 @@ import {
     Stack,
     Switch,
     Typography,
-} from "@mui/material";
-import type { ReactNode } from "react";
-import { CurveSetting } from "./CurveSetting.tsx";
-import { NetworkSettings } from "./pairing/NetworkSettings.tsx";
-import { usePiano, useSender } from "./piano.tsx";
-import { ResetPiano } from "./ResetPiano.tsx";
-import { SettingSlider } from "./SettingSlider.tsx";
-import { SoundboardDesign } from "./Soundboard.tsx";
-import { PianoChoice, StringDesign } from "./StringScale.tsx";
-import { TouchSettings } from "./Touch.tsx";
+} from '@mui/material';
+import type { ReactNode } from 'react';
+import { CurveSetting } from './CurveSetting.tsx';
+import { NetworkSettings } from './pairing/NetworkSettings.tsx';
+import { usePiano, useSender } from './piano.tsx';
+import { ResetPiano } from './ResetPiano.tsx';
+import { SettingSlider } from './SettingSlider.tsx';
+import { SoundboardDesign } from './Soundboard.tsx';
+import { PianoChoice, StringDesign } from './StringScale.tsx';
+import { TouchSettings } from './Touch.tsx';
 
 /** Sample rates offered, in Hz. */
 const sampleRates = [44100, 48000, 88200, 96000];
@@ -44,24 +44,17 @@ export function SettingsPanel({ open, onClose }: Props): ReactNode {
         <Drawer anchor="right" open={open} onClose={onClose}>
             <Box
                 component="section"
-                sx={{ width: "min(420px, 100vw)", p: 3 }}
+                sx={{ width: 'min(420px, 100vw)', p: 3 }}
                 aria-label="Settings"
             >
                 <Stack
                     direction="row"
-                    sx={{
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                    }}
+                    sx={{ alignItems: 'center', justifyContent: 'space-between' }}
                 >
                     <Typography variant="h6" component="h2">
                         Settings
                     </Typography>
-                    <IconButton
-                        aria-label="Close settings"
-                        onClick={onClose}
-                        size="large"
-                    >
+                    <IconButton aria-label="Close settings" onClick={onClose} size="large">
                         ✕
                     </IconButton>
                 </Stack>
@@ -97,16 +90,10 @@ function Voicing(): ReactNode {
             <Typography variant="subtitle1" component="h3">
                 Voicing along the keyboard
             </Typography>
-            <CurveSetting
-                name="hammer.strikePosition"
-                label="Strike position"
-            />
+            <CurveSetting name="hammer.strikePosition" label="Strike position" />
             <CurveSetting name="hammer.mass" label="Hammer mass" />
             <CurveSetting name="hammer.feltStiffness" label="Felt stiffness" />
-            <CurveSetting
-                name="hammer.feltExponent"
-                label="Felt hardening (exponent)"
-            />
+            <CurveSetting name="hammer.feltExponent" label="Felt hardening (exponent)" />
             <CurveSetting name="hammer.feltLoss" label="Felt loss" />
         </Stack>
     );
@@ -143,11 +130,9 @@ function Choice({
                 value={value}
                 onChange={(event) => {
                     const chosen = all.find(
-                        (option) =>
-                            String(option.value) === String(event.target.value),
+                        (option) => String(option.value) === String(event.target.value),
                     );
-                    if (chosen !== undefined)
-                        sender.setSettings({ [name]: chosen.value });
+                    if (chosen !== undefined) sender.setSettings({ [name]: chosen.value });
                 }}
             >
                 {all.map((option) => (
@@ -162,16 +147,16 @@ function Choice({
 
 function AudioSettings(): ReactNode {
     const devices = usePiano((state) => state.devices);
-    const type = usePiano((state) => state.settings["audio.type"]);
-    const output = usePiano((state) => state.settings["audio.output"]);
-    const sampleRate = usePiano((state) => state.settings["audio.sampleRate"]);
-    const bufferSize = usePiano((state) => state.settings["audio.bufferSize"]);
+    const type = usePiano((state) => state.settings['audio.type']);
+    const output = usePiano((state) => state.settings['audio.output']);
+    const sampleRate = usePiano((state) => state.settings['audio.sampleRate']);
+    const bufferSize = usePiano((state) => state.settings['audio.bufferSize']);
     const sender = useSender();
-    if (typeof type !== "string" || typeof output !== "string") return null;
+    if (typeof type !== 'string' || typeof output !== 'string') return null;
 
     const types = devices?.audio ?? [];
     const outputs = types.find((kind) => kind.type === type)?.outputs ?? [];
-    const typeId = "audio.type-choice";
+    const typeId = 'audio.type-choice';
     return (
         <Stack spacing={2}>
             <Typography variant="subtitle1" component="h3">
@@ -189,10 +174,7 @@ function AudioSettings(): ReactNode {
                     value={type}
                     onChange={(event) =>
                         // A new kind of device starts from its default output.
-                        sender.setSettings({
-                            "audio.type": event.target.value,
-                            "audio.output": "",
-                        })
+                        sender.setSettings({ 'audio.type': event.target.value, 'audio.output': '' })
                     }
                 >
                     <MenuItem value="">Automatic</MenuItem>
@@ -201,10 +183,9 @@ function AudioSettings(): ReactNode {
                             {kind.type}
                         </MenuItem>
                     ))}
-                    {type !== "" &&
-                        !types.some((kind) => kind.type === type) && (
-                            <MenuItem value={type}>{type}</MenuItem>
-                        )}
+                    {type !== '' && !types.some((kind) => kind.type === type) && (
+                        <MenuItem value={type}>{type}</MenuItem>
+                    )}
                 </Select>
             </FormControl>
             <Choice
@@ -212,30 +193,26 @@ function AudioSettings(): ReactNode {
                 label="Output"
                 value={output}
                 options={[
-                    { value: "", label: "Default" },
+                    { value: '', label: 'Default' },
                     ...outputs.map((name) => ({ value: name, label: name })),
                 ]}
             />
-            {typeof sampleRate === "number" && (
+            {typeof sampleRate === 'number' && (
                 <Choice
                     name="audio.sampleRate"
                     label="Sample rate"
                     value={sampleRate}
-                    options={sampleRates.map((rate) => ({
-                        value: rate,
-                        label: `${rate} Hz`,
-                    }))}
+                    options={sampleRates.map((rate) => ({ value: rate, label: `${rate} Hz` }))}
                 />
             )}
-            {typeof bufferSize === "number" && (
+            {typeof bufferSize === 'number' && (
                 <Choice
                     name="audio.bufferSize"
                     label="Buffer size"
                     value={bufferSize}
                     options={bufferSizes.map((size) => ({
                         value: size,
-                        label:
-                            size === 0 ? "The device's own" : `${size} samples`,
+                        label: size === 0 ? "The device's own" : `${size} samples`,
                     }))}
                 />
             )}
@@ -245,14 +222,10 @@ function AudioSettings(): ReactNode {
 
 function MidiSettings(): ReactNode {
     const available = usePiano((state) => state.devices?.midi);
-    const chosen = usePiano((state) => state.settings["midi.inputs"]);
+    const chosen = usePiano((state) => state.settings['midi.inputs']);
     const sender = useSender();
     // A list of names: a curve's points are lists themselves.
-    if (
-        !Array.isArray(chosen) ||
-        !chosen.every((name) => typeof name === "string")
-    )
-        return null;
+    if (!Array.isArray(chosen) || !chosen.every((name) => typeof name === 'string')) return null;
 
     const all = chosen.length === 0;
     // Inputs piano-lab was told to open that aren't plugged in still show, so they can be removed.
@@ -268,9 +241,7 @@ function MidiSettings(): ReactNode {
                         checked={all}
                         onChange={(event) =>
                             sender.setSettings({
-                                "midi.inputs": event.target.checked
-                                    ? []
-                                    : names.slice(0, 1),
+                                'midi.inputs': event.target.checked ? [] : names.slice(0, 1),
                             })
                         }
                     />
@@ -291,17 +262,12 @@ function MidiSettings(): ReactNode {
                                 <Checkbox
                                     checked={chosen.includes(name)}
                                     // An empty list means every input, so the last one stays.
-                                    disabled={
-                                        chosen.length === 1 &&
-                                        chosen.includes(name)
-                                    }
+                                    disabled={chosen.length === 1 && chosen.includes(name)}
                                     onChange={(event) =>
                                         sender.setSettings({
-                                            "midi.inputs": event.target.checked
+                                            'midi.inputs': event.target.checked
                                                 ? [...chosen, name]
-                                                : chosen.filter(
-                                                      (other) => other !== name,
-                                                  ),
+                                                : chosen.filter((other) => other !== name),
                                         })
                                     }
                                 />
