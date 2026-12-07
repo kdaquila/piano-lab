@@ -158,9 +158,9 @@
 
 **Includes:**
 - **An adjustable touch** (the owner's choice): MIDI velocity sets the hammer's speed through a curve, with settings for the slowest and fastest hammer and the curve's shape, from light to heavy. Keyboards differ in which velocities they send, so this is how piano-lab is matched to one; most piano software offers the same, e.g. Pianoteq's velocity curve.
-- **The touch belongs to the keyboard, not the piano's sound:** its settings are apart from the ones the presets will hold (milestone 8), so changing piano never changes the touch. Pianoteq's users ask for exactly this.
+- **The touch belongs to the keyboard, not the piano's sound:** its settings are apart from the ones the presets will hold (milestone 10), so changing piano never changes the touch. Pianoteq's users ask for exactly this.
 - **A calibrated range:** with the built-in touch, pianissimo to fortissimo spans the dynamic range measured on real pianos (checked against a source while building).
-- **In the web UI:** the touch settings, in the settings panel. A "play soft to loud" calibration, as Pianoteq has, belongs with milestone 8's calibration wizard.
+- **In the web UI:** the touch settings, in the settings panel. A "play soft to loud" calibration, as Pianoteq has, belongs with milestone 10's calibration wizard.
 - **The on-screen keyboard and the files:** the on-screen keys and MIDI files go through the same touch, so a render of a MIDI file sounds as that file played live does.
 
 **Acceptance checks:**
