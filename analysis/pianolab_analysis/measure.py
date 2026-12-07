@@ -342,9 +342,9 @@ def pitches(
     of where the law puts them for that B, so a harmonic note's are near whole multiples. B is
     reported when at least two overtones fit it; a note with one overtone (the top keys) still
     takes it as its own. A pitch whose first three partials are all more than `NAMED_DB`
-    under the strongest is a resonance, not named, and takes no overtones. The lowest strong partial
-    left is the next pitch, and so on. A note an octave or a twelfth above another is heard as its overtone, as a
-    quick listen would.
+    under the strongest is a resonance, not named, and takes no overtones. The lowest strong
+    partial left is the next pitch, and so on. A note an octave or a twelfth above another is
+    heard as its overtone, as a quick listen would.
     """
     if not found:
         return []
