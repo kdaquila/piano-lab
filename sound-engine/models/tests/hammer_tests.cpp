@@ -1,6 +1,6 @@
-// Tests for the hammer (step 4.4): its settings, its speed, and the strike the string works out
-// against it, live. How the strike sounds (louder and brighter as the hammer speeds up) is measured
-// by the sound-quality tests in analysis/tests/test_sound.py.
+// Tests for the hammer (step 4.4; its lossy felt, step 7.2): its settings, its speed, and the
+// strike the string works out against it, live. How the strike sounds (louder and brighter as the
+// hammer speeds up) is measured by the sound-quality tests in analysis/tests/test_sound.py.
 
 #include "harness.hpp"
 
@@ -88,9 +88,10 @@ TEST_CASE("the strike position follows its curve along the keyboard") {
     CHECK(models::strikePosition(config, ec::highestNote) == 0.1);
 }
 
-TEST_CASE("the built-in hammers are Chabassier and Duruflé's") {
-    // Their formulas for key i from 1 (A0): mass 11.2 g - 0.062 g a key; stiffness
-    // 10^(0.0531 i + 7.6425); the exponent a parabola; the loss R / K = 10^(-0.04366 i - 2.294).
+TEST_CASE("the built-in hammers are INRIA's Steinway D hammers") {
+    // Chabassier and Durufle's formulas (INRIA RT-425) for key i from 1 (A0): mass 11.2 g - 0.062 g
+    // a key; stiffness 10^(0.0531 i + 7.6425); the exponent a parabola; the loss R / K =
+    // 10^(-0.04366 i - 2.294).
     const models::HammerConfig config;
     for (const int note : {ec::lowestNote, 36, 60, 84, ec::highestNote}) {
         const double i = note - ec::lowestNote + 1;
@@ -318,4 +319,27 @@ TEST_CASE("the lossy strike needs no more substeps: eight times as many change i
             }
         }
     }
+}
+
+TEST_CASE("a change to the felt's exponent mid-strike doesn't jolt the hammer") {
+    // The felt's loss works from how fast x^p changes; the last x^p is kept in the old exponent,
+    // so a new exponent re-expresses it rather than reading the change as a sudden squash.
+    const models::PianoConfig config = models::testing::testConfig();
+    models::PianoConfig harder = config;
+    harder.hammer.feltExponent = ec::Curve{{ec::lowestNote, 2.6}};
+    const auto fresh = stringFor(36, harder, 48'000.0);
+    auto key = models::strike(stringFor(36, config, 48'000.0), 1.0F);
+    std::array<float, 1> sample{};
+    for (int i = 0; i < 20; ++i) {
+        key = models::renderAdd(key, models::testing::atBridge(sample));
+    }
+    REQUIRE(key.state.hammer.flying);
+    // Its force against its spring force, a sample on: the loss's share, as the squash moves.
+    const auto share = [](const models::StringKey& k) {
+        return k.state.hammer.force / (k.coeffs.hammer.stiffness * k.state.hammer.squashed);
+    };
+    const auto kept = models::renderAdd(key, models::testing::atBridge(sample));
+    key = models::renderAdd(models::adopt(key, fresh), models::testing::atBridge(sample));
+    // Under the new law, much the same share: not a jolt, nor let go.
+    CHECK_THAT(share(key), WithinRel(share(kept), 0.5));
 }

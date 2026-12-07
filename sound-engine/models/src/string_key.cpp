@@ -1503,6 +1503,13 @@ StringKey adopt(StringKey live, const StringKey& fresh) noexcept {
         kept.sinStep = shrink * std::sin(angle);
         live.coeffs.strikeModes.at(n) = kept;
     }
+    // A hammer on the string keeps its last x^p for the felt's loss: under a new exponent, the
+    // same squash x to the new power, or the loss would read the change as a sudden squash.
+    if (state.hammer.flying && state.hammer.squashed > 0.0 &&
+        fresh.coeffs.hammer.exponent != before.hammer.exponent) {
+        state.hammer.squashed =
+            std::pow(state.hammer.squashed, fresh.coeffs.hammer.exponent / before.hammer.exponent);
+    }
     // If the modes' decay changed, it did so partway to the next boundary.
     for (std::size_t i = 0; i < state.soundingModes; ++i) {
         const ModeCoeffs& was = before.modes.at(i);
