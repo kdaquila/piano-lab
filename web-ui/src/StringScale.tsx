@@ -25,7 +25,7 @@ export function pianoPresets(presets: readonly SettingsPreset[]): readonly Setti
 }
 
 /** Whether two setting values are the same: numbers, texts, lists and curves alike. */
-function same(a: SettingValue | undefined, b: SettingValue): boolean {
+export function same(a: SettingValue | undefined, b: SettingValue): boolean {
     return JSON.stringify(a) === JSON.stringify(b);
 }
 
