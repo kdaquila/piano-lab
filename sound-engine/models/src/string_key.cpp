@@ -615,6 +615,11 @@ constexpr double maxFlight = 0.05;
 /// before it decays on into denormals, which are slow on many CPUs.
 constexpr double silentModeShare = 1e-3;
 
+/// The same for a string the board is moving (6.6), which may be building up from far below it:
+/// what one chunk of the board's motion gives a mode at the edge of being heard can be a few
+/// thousandths of the threshold.
+constexpr double stirredModeShare = 1e-6;
+
 /// How many substeps a sample the strike needs to stay stable, at `sampleRate`. The stiffest
 /// contact is at the fastest hammer's deepest squash, which is deepest against a string that
 /// doesn't give: x = ((p + 1) m v^2 / (2 K))^(1 / (p + 1)), where the felt's stiffness is
@@ -849,12 +854,12 @@ namespace {
 /// c u / (m omega) a second: `push`, which also carries it on over the delay at the shared
 /// motion's pace and undoes the way's response there.
 ///
-/// Each unison mode hands itself back, through the stand-in modes, the co-turning half of the
-/// board's answer to its force F = -i `weight` z, z its state: u = X(s) F, X the stand-ins'
-/// displacement per newton at its complex frequency s. That comes round late and smoothed, and
-/// is gathered at the shared motion's pace, where the mode keeps its own: so it's worked out at
-/// the mode's own pace all the way, and taken back out exactly (`own`). The board takes each key's
-/// own share of its solved modes out itself (`Sympathy`).
+/// Each unison mode hands itself back, through the board, the co-turning half of the board's
+/// answer to its force F = -i `weight` z, z its state: u = X(s) F, X the board's displacement per
+/// newton at its complex frequency s, over the modes that carry it (its solved ones and the
+/// stand-ins). That comes round late and smoothed, and is gathered at the shared motion's pace,
+/// where the mode keeps its own: so it's worked out at the mode's own pace all the way, and taken
+/// back out (`own`).
 void sympathize(SympathyCoeffs& sympathy, std::size_t n, std::size_t strings, double weight,
                 double mass, const Unison& struck, const KeyBridge& bridge,
                 double sampleRate) noexcept {
@@ -878,9 +883,11 @@ void sympathize(SympathyCoeffs& sympathy, std::size_t n, std::size_t strings, do
         const UnisonMode& mode = struck.modes.at(e);
         const Complex se{-mode.decayRate, 2.0 * pi * mode.frequency};
         Complex stands{0.0, 0.0};
-        for (const BridgeMode& standIn : bridge.diffuse) {
-            const double w = 2.0 * pi * standIn.frequency;
-            stands += standIn.weight / ((w * w) + (se * se) + (bridge.lossFactor * w * se));
+        for (const auto* felt : {&bridge.modes, &bridge.diffuse}) {
+            for (const BridgeMode& board : *felt) {
+                const double w = 2.0 * pi * board.frequency;
+                stands += board.weight / ((w * w) + (se * se) + (bridge.lossFactor * w * se));
+            }
         }
         // Its force's co-turning half, through the stand-ins and the way, the delay late; then
         // gathered over a chunk, sample by sample, at the shared motion's pace, and turned once
@@ -1113,7 +1120,8 @@ void stretchOf(StringState& state, const StringCoeffs& coeffs) noexcept {
 /// decay has taken it over the last `chunkSize` samples, or wherever it is when the hammer, a
 /// release or new settings changed it between boundaries.
 void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes) noexcept {
-    const double silent = coeffs.silenceThreshold * silentModeShare;
+    const double silent =
+        coeffs.silenceThreshold * (state.stirred ? stirredModeShare : silentModeShare);
     double loudness = 0.0;
     for (std::size_t n = 0; n < modes.size(); ++n) {
         ModeState& mode = modes[n];
@@ -1125,7 +1133,7 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
             mode.radius *= state.released ? turn.releasedChunkDecay : turn.heldChunkDecay;
         }
         const double heard = std::abs(static_cast<double>(mode.weight)) * mode.radius;
-        if ((heard < silent && !state.stirred) || now <= 0.0F) {
+        if (heard < silent || now <= 0.0F) {
             mode.radius = 0.0F;
             mode.cos = 0.0F;
             mode.sin = 0.0F;
@@ -1388,6 +1396,9 @@ void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<
                             .soundRight = soundRight.data(),
                             .asideWeight = asideWeight.data(),
                             .aside = asides ? aside.data() : nullptr,
+                            // Only partials the board carries to other strings (`SympathyCoeffs`).
+                            .asideUntil = ((coeffs.sympathy.partials * coeffs.strings) + modeLanes - 1) /
+                                          modeLanes * modeLanes,
                             .heardFrom = heardFrom,
                             .pushedUntil = pushedUntil};
     if (coeffs.vectorUnit == engine_core::VectorUnit::Avx2) {

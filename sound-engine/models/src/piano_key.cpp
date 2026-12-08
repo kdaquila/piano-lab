@@ -181,6 +181,7 @@ PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
     BoardSound sound = makeBoardSound(modes, bridges, listener, config->soundboard.rimDepth, level,
                                       config->string.silenceThreshold, config->render.sampleRate);
     sound.vectorUnit = config->render.vectorUnit;
+    sound.sympathy.vectorUnit = config->render.vectorUnit;
     return stringsOn(config, bridges, std::move(sound), Directly{.keys = &hearing});
 }
 

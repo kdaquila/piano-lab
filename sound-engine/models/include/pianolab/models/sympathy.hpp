@@ -20,10 +20,9 @@
 /// It's the board's modes again, below what's solved, and above it the stand-in modes that make
 /// it a diffuse field (`KeyBridge::diffuse`), up to `sympathyTop`, all worked out a stride of
 /// samples apart (`sympathy_path.hpp`). A string's own push on the board is already in its decay
-/// and pitch (6.4), so each key is moved only by the others: on the solved modes, each key's own
-/// share is followed beside the whole and taken out of it, exactly; on the stand-in modes, which
-/// answer within a few milliseconds, the key takes its own share back out itself, as their steady
-/// answer to each of its unison modes, at that mode's own pace (`StringKey`). So that the strings
+/// and pitch (6.4), so each key is moved only by the others: the key takes its own share back out
+/// itself, as the board's steady answer to each of its unison modes, at that mode's own pace
+/// (`StringKey`). So that the strings
 /// and the board only ever lose energy together, a string's decay takes the board's mobility as
 /// the sum over these same modes, and a partial that rings as one with a board mode isn't moved
 /// at all (`Unison::ringsWithBoard`).
@@ -59,11 +58,6 @@ struct Sympathy {
     /// The modes' states, which sum the pushes (as `BoardSound`'s).
     std::vector<float> re;
     std::vector<float> im;
-    /// Each key's own share of the solved modes' states (`maxSympathySolved` a key), and which
-    /// keys have one.
-    std::vector<float> ownRe;
-    std::vector<float> ownIm;
-    std::array<bool, engine_core::keyCount> owning{};
     /// The smoothing (`sympathySections`) and each key's state in it, and which are still
     /// settling.
     std::array<Section, 3> sections{};
@@ -84,6 +78,8 @@ struct Sympathy {
     /// True while any mode moves or any key pushes; the loudest the modes have been since.
     bool ringing = false;
     float peak = 0.0F;
+    /// The vector instructions it's worked out with (see `RenderConfig::vectorUnit`).
+    engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
 };
 
 /// The most strides in a body's block.

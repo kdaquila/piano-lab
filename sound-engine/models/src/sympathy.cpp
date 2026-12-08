@@ -5,7 +5,10 @@
 #include <pianolab/models/sympathy.hpp>
 #include <pianolab/models/sympathy_path.hpp>
 
+#include "mode_kernel.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
 #include <cstddef>
@@ -111,8 +114,6 @@ Sympathy makeSympathy(const KeyBridges& bridges, double sampleRate) {
     }
     sympathy.push.assign(keyCount * maxSympathyModes, 0.0F);
     sympathy.sense.assign(keyCount * maxSympathyModes, 0.0F);
-    sympathy.ownRe.assign(keyCount * maxSympathySolved, 0.0F);
-    sympathy.ownIm.assign(keyCount * maxSympathySolved, 0.0F);
     sympathy.taken.assign(keyCount * maxTaken, 0.0F);
     sympathy.motion.assign(keyCount * motionKept, 0.0F);
 
@@ -180,7 +181,6 @@ void carry(Sympathy& sympathy, std::size_t length) noexcept {
     const std::size_t first = firstStride(start, stride);
     const std::size_t strides = first < length ? ((length - 1 - first) / stride) + 1 : 0;
     const std::size_t count = sympathy.modes;
-    const std::size_t solved = sympathy.solved;
 
     // Keys that pushed before and not over this stretch: their smoothing settles on silence.
     std::array<bool, keyCount> feeding{};
@@ -207,59 +207,53 @@ void carry(Sympathy& sympathy, std::size_t length) noexcept {
         feeding.at(key) = true;
     }
 
+    std::array<std::size_t, keyCount> listeners{};
+    std::size_t listenerCount = 0;
+    for (std::size_t key = 0; key < keyCount; ++key) {
+        if (sympathy.listening.at(key)) {
+            listeners.at(listenerCount++) = key;
+        }
+    }
+
     for (std::size_t d = 0; d < strides; ++d) {
         const std::size_t at = start + first + (d * stride);
         std::array<float, keyCount> moved{};
         if (sympathy.ringing && count > 0) {
-            // The modes turn a stride, and take this stride's pushes.
-            float* re = sympathy.re.data();
-            float* im = sympathy.im.data();
-            const float* poleRe = sympathy.poleRe.data();
-            const float* poleIm = sympathy.poleIm.data();
-            for (std::size_t m = 0; m < count; ++m) {
-                const float turned = (re[m] * poleRe[m]) - (im[m] * poleIm[m]);
-                im[m] = (re[m] * poleIm[m]) + (im[m] * poleRe[m]);
-                re[m] = turned;
-            }
+            // The modes turn a stride and take this stride's pushes, and each free key finds the
+            // motion at its bridge point.
+            std::array<std::size_t, keyCount> pushing{};
+            std::array<float, keyCount> force{};
+            std::size_t pushes = 0;
             for (std::size_t key = 0; key < keyCount; ++key) {
-                const float force = feeding.at(key) ? sympathy.taken[(key * maxTaken) + d] : 0.0F;
-                const bool own = sympathy.owning.at(key) || force != 0.0F;
-                if (force != 0.0F) {
-                    const float* push = sympathy.push.data() + (key * maxSympathyModes);
-                    for (std::size_t m = 0; m < count; ++m) {
-                        re[m] += push[m] * force;
-                    }
-                }
-                if (own && solved > 0) {
-                    // Its own share of the solved modes, followed the same way.
-                    float* ownRe = sympathy.ownRe.data() + (key * maxSympathySolved);
-                    float* ownIm = sympathy.ownIm.data() + (key * maxSympathySolved);
-                    const float* push = sympathy.push.data() + (key * maxSympathyModes);
-                    for (std::size_t m = 0; m < solved; ++m) {
-                        const float turned = (ownRe[m] * poleRe[m]) - (ownIm[m] * poleIm[m]);
-                        ownIm[m] = (ownRe[m] * poleIm[m]) + (ownIm[m] * poleRe[m]);
-                        ownRe[m] = turned + (push[m] * force);
-                    }
-                    sympathy.owning.at(key) = true;
+                const float f = feeding.at(key) ? sympathy.taken[(key * maxTaken) + d] : 0.0F;
+                if (f != 0.0F) {
+                    pushing.at(pushes) = key;
+                    force.at(pushes) = f;
+                    ++pushes;
                 }
             }
-            // The motion at each free key's bridge point, less its own share.
-            for (std::size_t key = 0; key < keyCount; ++key) {
-                if (!sympathy.listening.at(key)) {
-                    continue;
-                }
-                const float* sense = sympathy.sense.data() + (key * maxSympathyModes);
-                float sum = 0.0F;
-                for (std::size_t m = 0; m < count; ++m) {
-                    sum += sense[m] * im[m];
-                }
-                if (sympathy.owning.at(key)) {
-                    const float* ownIm = sympathy.ownIm.data() + (key * maxSympathySolved);
-                    for (std::size_t m = 0; m < solved; ++m) {
-                        sum -= sense[m] * ownIm[m];
-                    }
-                }
-                moved.at(key) = sum;
+            std::array<float, keyCount> heard{};
+            const kernel::Stride step{.re = sympathy.re.data(),
+                                      .im = sympathy.im.data(),
+                                      .poleRe = sympathy.poleRe.data(),
+                                      .poleIm = sympathy.poleIm.data(),
+                                      .count = count,
+                                      .row = maxSympathyModes,
+                                      .push = sympathy.push.data(),
+                                      .pushing = pushing.data(),
+                                      .force = force.data(),
+                                      .pushes = pushes,
+                                      .sense = sympathy.sense.data(),
+                                      .listener = listeners.data(),
+                                      .listeners = listenerCount,
+                                      .moved = heard.data()};
+            if (sympathy.vectorUnit == engine_core::VectorUnit::Avx2) {
+                kernel::strideAvx2(step);
+            } else {
+                kernel::stridePlain(step);
+            }
+            for (std::size_t k = 0; k < listenerCount; ++k) {
+                moved.at(listeners.at(k)) = heard.at(k);
             }
         }
         // Filled in sample by sample since the last stride, a straight line to this one.
@@ -285,21 +279,18 @@ void carry(Sympathy& sympathy, std::size_t length) noexcept {
             size += (sympathy.re[m] * sympathy.re[m]) + (sympathy.im[m] * sympathy.im[m]);
         }
         sympathy.peak = std::max(sympathy.peak, size);
+        // A mode that has died away stops, before it decays on into denormals, which are slow.
+        const float still = stillShare * sympathy.peak;
+        for (std::size_t m = 0; m < count; ++m) {
+            if ((sympathy.re[m] * sympathy.re[m]) + (sympathy.im[m] * sympathy.im[m]) < still) {
+                sympathy.re[m] = 0.0F;
+                sympathy.im[m] = 0.0F;
+            }
+        }
         const bool settling = std::ranges::any_of(sympathy.smoothed, [](bool s) { return s; });
         if (!settling && size <= stillShare * sympathy.peak) {
             std::fill_n(sympathy.re.begin(), count, 0.0F);
             std::fill_n(sympathy.im.begin(), count, 0.0F);
-            for (std::size_t key = 0; key < keyCount; ++key) {
-                if (sympathy.owning.at(key)) {
-                    std::fill_n(sympathy.ownRe.begin() + static_cast<std::ptrdiff_t>(
-                                                             key * maxSympathySolved),
-                                solved, 0.0F);
-                    std::fill_n(sympathy.ownIm.begin() + static_cast<std::ptrdiff_t>(
-                                                             key * maxSympathySolved),
-                                solved, 0.0F);
-                }
-            }
-            sympathy.owning = {};
             sympathy.ringing = false;
             sympathy.peak = 0.0F;
         }
@@ -339,15 +330,13 @@ void adopt(Sympathy& live, const Sympathy& fresh) noexcept {
         // Another board: its modes start still, and the keys' forces start smoothing afresh.
         std::ranges::fill(live.re, 0.0F);
         std::ranges::fill(live.im, 0.0F);
-        std::ranges::fill(live.ownRe, 0.0F);
-        std::ranges::fill(live.ownIm, 0.0F);
-        live.owning = {};
         live.smoothing = {};
         live.smoothed = {};
         live.ringing = false;
         live.peak = 0.0F;
     }
     live.stride = fresh.stride;
+    live.vectorUnit = fresh.vectorUnit;
     live.modes = fresh.modes;
     live.solved = fresh.solved;
 }
