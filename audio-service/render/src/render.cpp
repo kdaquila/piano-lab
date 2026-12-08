@@ -2,6 +2,8 @@
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/engine_core/performance.hpp>
 #include <pianolab/engine_core/render_offline.hpp>
+#include <pianolab/models/directivity.hpp>
+#include <pianolab/models/hearing.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/soundboard_modes.hpp>
 #include <pianolab/music_io/files.hpp>
@@ -202,8 +204,11 @@ std::expected<Summary, Error> renderFile(const Options& options) {
     return summary;
 }
 
-std::expected<std::string, Error> lossesJson(const GivenSettings& settings) {
-    const auto chosen = settings::withChanges(settings::Settings{}, settings.values);
+namespace {
+
+/// The settings given over the built-in ones, checked, or why they aren't valid.
+std::expected<settings::Settings, Error> chosenSettings(const GivenSettings& settings) {
+    auto chosen = settings::withChanges(settings::Settings{}, settings.values);
     if (!chosen) {
         std::string reasons;
         for (const auto& error : chosen.error()) {
@@ -211,15 +216,27 @@ std::expected<std::string, Error> lossesJson(const GivenSettings& settings) {
         }
         return std::unexpected(Error{std::format("the settings given aren't valid: {}", reasons)});
     }
+    return std::move(*chosen);
+}
+
+/// A number JSON can hold: null where it isn't finite, which JSON has no way to write.
+std::string jsonNumber(double value, int places) {
+    return std::isfinite(value) ? std::format("{:.{}f}", value, places) : std::string("null");
+}
+
+} // namespace
+
+std::expected<std::string, Error> lossesJson(const GivenSettings& settings) {
+    const auto chosen = chosenSettings(settings);
+    if (!chosen) {
+        return std::unexpected(chosen.error());
+    }
     const auto piano = models::validate(chosen->piano);
     const auto board = models::solveBoardModes(piano.config->soundboard, piano.config->string);
     const auto table = models::lossesTable(piano.config, board ? &*board : nullptr);
     // Nepers per second to decibels per second: 20 log10(e).
     const double decibels = 20.0 / std::numbers::ln10;
-    // A number JSON can hold: null where it isn't finite, which JSON has no way to write.
-    const auto number = [](double value, int places) {
-        return std::isfinite(value) ? std::format("{:.{}f}", value, places) : std::string("null");
-    };
+    const auto number = jsonNumber;
     std::string json = "[";
     for (const auto& key : table) {
         json += std::format("{}\n{{\"note\": {}, \"partials\": [", json.size() > 1 ? "," : "",
@@ -239,6 +256,48 @@ std::expected<std::string, Error> lossesJson(const GivenSettings& settings) {
         json += "]}";
     }
     json += "\n]\n";
+    return json;
+}
+
+std::expected<std::string, Error> directivityJson(const GivenSettings& settings) {
+    const auto chosen = chosenSettings(settings);
+    if (!chosen) {
+        return std::unexpected(chosen.error());
+    }
+    const auto piano = models::validate(chosen->piano);
+    const auto& board = piano.config->soundboard;
+    const auto modes = models::solveBoardModes(board, piano.config->string);
+    if (!modes) {
+        return std::unexpected(Error{"the soundboard's modes can't be solved for these settings"});
+    }
+    const auto layout = models::layOutSoundboard(board, piano.config->string);
+    const auto d = models::directivityOf(*modes, models::lidFor(board, layout), board.rimDepth);
+    const auto list = [](const std::vector<double>& values) {
+        std::string text = "[";
+        for (std::size_t i = 0; i < values.size(); ++i) {
+            text += std::format("{}{}", i > 0 ? ", " : "", jsonNumber(values[i], 0));
+        }
+        return text + "]";
+    };
+    std::string json = std::format(
+        R"({{"lid": {}, "distance": {}, "azimuths": {}, "elevations": {}, "bands": [)", board.lid,
+        jsonNumber(models::directivityDistance, 0), list(d.azimuths), list(d.elevations));
+    for (std::size_t b = 0; b < d.index.size(); ++b) {
+        json += std::format("{}\n{{\"hz\": {}, \"watts\": {}, \"index\": [", b > 0 ? "," : "",
+                            jsonNumber(models::directivityBands.at(b), 0),
+                            std::isfinite(d.power.at(b)) ? std::format("{:.6g}", d.power.at(b))
+                                                         : std::string("null"));
+        for (std::size_t e = 0; e < d.elevations.size(); ++e) {
+            json += e > 0 ? ", [" : "[";
+            for (std::size_t a = 0; a < d.azimuths.size(); ++a) {
+                json += std::format("{}{}", a > 0 ? ", " : "",
+                                    jsonNumber(d.index[b][(e * d.azimuths.size()) + a], 2));
+            }
+            json += ']';
+        }
+        json += "]}";
+    }
+    json += "\n]}\n";
     return json;
 }
 

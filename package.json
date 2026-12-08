@@ -41,6 +41,7 @@
         "references": "node scripts/references.ts",
         "compare": "node scripts/compare.ts",
         "fit": "node scripts/fit.ts",
+        "directivity": "node scripts/directivity.ts",
         "acceptance": "node scripts/web/acceptance.ts",
         "fuzz": "node scripts/audio/fuzz.ts",
         "benchmark": "node scripts/audio/benchmark.ts",

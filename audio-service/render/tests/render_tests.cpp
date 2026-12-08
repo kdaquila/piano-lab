@@ -380,3 +380,24 @@ TEST_CASE("the losses table has every key's partials, and refuses settings that 
     CHECK(refused.error().message ==
           "the settings given aren't valid: string.gain: 20 is outside 0.001-10");
 }
+
+TEST_CASE("the directivity has every band, with the lid the settings give") {
+    const auto json = render::directivityJson(
+        {.source = "", .values = {{"soundboard.lid", 0.0}}, .warnings = {}});
+    REQUIRE(json);
+    CHECK(json->starts_with("{\"lid\": 0, \"distance\": 20, \"azimuths\": [0, 10, 20, "));
+    CHECK(json->find("\"elevations\": [-81, -63, -45, -27, -9, 9, 27, 45, 63, 81]") !=
+          std::string::npos);
+    std::size_t bands = 0;
+    for (auto at = json->find("{\"hz\": "); at != std::string::npos;
+         at = json->find("{\"hz\": ", at + 1)) {
+        ++bands;
+    }
+    CHECK(bands == 8);
+    CHECK(json->find("\n{\"hz\": 8000, \"watts\": ") != std::string::npos);
+    CHECK(json->ends_with("]]}\n]}\n"));
+
+    const auto refused = render::directivityJson(
+        {.source = "", .values = {{"soundboard.lid", 3.0}}, .warnings = {}});
+    REQUIRE_FALSE(refused);
+}

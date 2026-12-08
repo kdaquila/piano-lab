@@ -80,7 +80,8 @@ inline constexpr std::array<double, 3> lidAngles{0.0, 7.0, 35.0};
 /// One way a point of the board reaches an ear off the lid.
 struct LidReflection {
     /// m, from the board to the lid and on to the ear; 0 when there's no such way (the lid isn't
-    /// open, or the ear is above its plane).
+    /// open, the ear is above its plane, or, below the board's plane, the case is in the way:
+    /// the way crosses that plane inside the board's outline).
     double length = 0.0;
     /// How far inside the lid's outline the way meets it (negative outside), as the edge's Fresnel
     /// parameter per square root of hertz: nu = `fresnel` sqrt(f).
@@ -91,6 +92,12 @@ struct LidReflection {
 /// How `point` on the board reaches `ear` off `lid`.
 [[nodiscard]] LidReflection reflectionOf(const Lid& lid, BoardPoint point,
                                          const ListeningPoint& ear);
+
+/// Where the straight way from `point` on the board to `to` passes through the open lid, as the
+/// Fresnel parameter of how far inside its outline it crosses, per square root of hertz (negative
+/// outside); NaN when the way doesn't reach the lid's plane. What gets past is
+/// `lidReach(-fresnel, f)`: a half at the lid's edge, less and less inside it.
+[[nodiscard]] double lidShade(const Lid& lid, BoardPoint point, const ListeningPoint& to);
 
 /// The cosine of the direction from `listener`'s head to `from` with ear `ear`'s own axis (0 left,
 /// 1 right), for the head's shadow.

@@ -1,3 +1,5 @@
+#include "board_geometry.hpp"
+
 #include <pianolab/engine_core/keys.hpp>
 #include <pianolab/models/hearing.hpp>
 
@@ -28,27 +30,6 @@ constexpr double uprightOut = 0.7;
 /// the ear), and how far it cuts there (alpha 0.1, 20 dB).
 constexpr double deepestShadow = 150.0 / 180.0 * std::numbers::pi;
 constexpr double leastAlpha = 0.1;
-
-/// Whether (x, y) lies inside the closed polygon `outline`, and how far from its nearest side, in
-/// metres: positive inside, negative outside.
-double insideBy(const std::vector<BoardPoint>& outline, double x, double y) {
-    bool inside = false;
-    double nearest = std::numeric_limits<double>::infinity();
-    for (std::size_t i = 0; i < outline.size(); ++i) {
-        const BoardPoint a = outline[i];
-        const BoardPoint b = outline[(i + 1) % outline.size()];
-        if ((a.y > y) != (b.y > y) && x < a.x + ((y - a.y) / (b.y - a.y) * (b.x - a.x))) {
-            inside = !inside;
-        }
-        const double sx = b.x - a.x;
-        const double sy = b.y - a.y;
-        const double along = sx * sx + sy * sy;
-        const double t =
-            along > 0.0 ? std::clamp((((x - a.x) * sx) + ((y - a.y) * sy)) / along, 0.0, 1.0) : 0.0;
-        nearest = std::min(nearest, std::hypot(x - (a.x + (t * sx)), y - (a.y + (t * sy))));
-    }
-    return inside ? nearest : -nearest;
-}
 
 /// The Fresnel integrals C(x) and S(x), from Abramowitz and Stegun's auxiliary functions (7.3.9,
 /// 7.3.10, with 7.3.32 and 7.3.33, within 2e-3 for x >= 0); both odd.
@@ -88,7 +69,7 @@ LidReflection reflectionOf(const Lid& lid, BoardPoint point, const ListeningPoin
     const double fromPoint = side(point.x, 0.0);
     const double fromEar = side(ear.x, ear.z);
     if (fromPoint >= 0.0 || fromEar >= 0.0) {
-        return {}; // the ear is above the lid's plane: it hears only the lid's back
+        return {}; // above the lid's plane it hears only the lid's back
     }
     // The point's mirror image in the lid's plane, and where the way from it to the ear meets it.
     const double imageX = point.x + (2.0 * fromPoint * up);
@@ -103,9 +84,20 @@ LidReflection reflectionOf(const Lid& lid, BoardPoint point, const ListeningPoin
     const double length = std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
     const double toLid = t * length;
     const double onward = length - toLid;
+    // Off the lid and down past the board's plane: the case is in the way where the way crosses
+    // that plane inside its outline.
+    if (ear.z < 0.0 && at.z > 0.0) {
+        const double s = at.z / (at.z - ear.z);
+        if (detail::inside(lid.outline,
+                           {.x = at.x + (s * (ear.x - at.x)), .y = at.y + (s * (ear.y - at.y))})) {
+            return {};
+        }
+    }
     // Where it meets the lid, as the lid lies when closed: how far along it from the hinge.
     const double u = (along * at.x) + (up * (at.z - lid.height));
-    const double inside = insideBy(lid.outline, u, at.y);
+    const BoardPoint met{.x = u, .y = at.y};
+    const double edge = detail::distanceToEdge(lid.outline, met);
+    const double inside = detail::inside(lid.outline, met) ? edge : -edge;
     // The Fresnel parameter, nu = e sqrt(2 (d1 + d2) / (lambda d1 d2)), per square root of hertz.
     const double fresnel =
         inside * std::sqrt(2.0 * (toLid + onward) / (soundSpeed * std::max(toLid * onward, 1e-9)));
@@ -117,6 +109,32 @@ double lidReach(double fresnel, double frequency) noexcept {
     // from -nu to infinity, whose size is sqrt((1/2 + C)^2 + (1/2 + S)^2) / sqrt(2).
     const auto [c, sine] = fresnelIntegrals(fresnel * std::sqrt(std::max(frequency, 0.0)));
     return std::sqrt(((0.5 + c) * (0.5 + c)) + ((0.5 + sine) * (0.5 + sine))) / std::numbers::sqrt2;
+}
+
+double lidShade(const Lid& lid, BoardPoint point, const ListeningPoint& to) {
+    if (!lid.open || lid.outline.size() < 3) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const double along = std::cos(lid.angle);
+    const double up = std::sin(lid.angle);
+    const auto side = [&](double x, double z) { return (-up * x) + (along * (z - lid.height)); };
+    const double fromPoint = side(point.x, 0.0);
+    const double fromTo = side(to.x, to.z);
+    if (fromPoint >= 0.0 || fromTo <= 0.0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const double t = -fromPoint / (fromTo - fromPoint);
+    const double dx = to.x - point.x;
+    const double dy = to.y - point.y;
+    const double dz = to.z;
+    const double length = std::sqrt((dx * dx) + (dy * dy) + (dz * dz));
+    const BoardPoint met{.x = (along * (point.x + (t * dx))) + (up * ((t * dz) - lid.height)),
+                         .y = point.y + (t * dy)};
+    const double edge = detail::distanceToEdge(lid.outline, met);
+    const double inside = detail::inside(lid.outline, met) ? edge : -edge;
+    const double toLid = t * length;
+    const double onward = length - toLid;
+    return inside * std::sqrt(2.0 * length / (soundSpeed * std::max(toLid * onward, 1e-9)));
 }
 
 double facingOf(const Listener& listener, std::size_t ear, const ListeningPoint& from) {

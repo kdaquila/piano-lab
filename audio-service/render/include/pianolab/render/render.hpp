@@ -106,4 +106,14 @@ struct Summary {
 [[nodiscard]] std::expected<std::string, engine_core::Error>
 lossesJson(const GivenSettings& settings);
 
+/// Where the piano's sound goes (`models::directivityOf`), with `settings` over the built-in ones,
+/// as JSON: `{"lid": 2, "distance": 20, "azimuths": [...], "elevations": [...], "bands": [...]}`,
+/// `lid` the `soundboard.lid` setting (an upright has no lid over its board, whatever it says),
+/// the directions in degrees, each band `{"hz": 63, "watts": ..., "index": [[...], ...]}`, its
+/// index in dB against its average, a row per elevation and a column per azimuth (null where
+/// nothing reaches), and its power with every mode at 1 m/s. Returns an `Error` when the settings
+/// aren't valid or the board can't be solved. Takes a few seconds.
+[[nodiscard]] std::expected<std::string, engine_core::Error>
+directivityJson(const GivenSettings& settings);
+
 } // namespace pianolab::render

@@ -67,3 +67,10 @@ npm run render -- <file> --settings <an empty file>
 - **Beside it:** bitKlavier's binaural head at the pianist's seat (`bitklavier-binaural/`), whose lid isn't published.
 - **Measured instead:** with the lid up, 120 measurements outside the references' spread against 118 without; A4 closer to middle C's level, but the bass louder against it and the middle leaning further left.
 - **Left out:** a closed lid; the lid shading the direct sound.
+
+## 8.3 Where the sound goes
+
+- **Nothing to hear yet:** the directivity changes no render; the room (milestone 9) will be fed from it. Look instead: `npm run directivity` draws each band from above and from the player, with the lid off and on the full stick.
+- **Look for:** the treble shaded straight up by the open lid and thrown out to the treble side, about level with the board; the bass about the same all round.
+- **Measured instead:** with the lid up, 4 and 8 kHz are 7.6 dB weaker near straight up and about 2 dB stronger out to the treble side than back to the spine; each band's power within 0.4 dB of the lidless board's.
+- **Left out:** the bass going round the lid, where the knife edge is only a rough guide (a lobe at 63 Hz); several reflections between the lid and the board.
