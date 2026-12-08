@@ -1,4 +1,4 @@
-# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5, 7.7 and 6.6): the work
+# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5, 7.7, 6.6 and 8.1): the work
 # list for 7.6. Each is expected to fail; take one off once it passes. Note, loudness, quantity:
 A1 pp balance 2
 A1 pp balance 3
@@ -9,7 +9,6 @@ A1 pp decay 5
 A1 pp decay 7
 A1 mf balance 2
 A1 mf balance 3
-A1 mf balance 4
 A1 mf decay 1
 A1 mf decay 3
 A1 mf decay 4
@@ -39,7 +38,6 @@ A3 pp decay 7
 A3 pp decay 8
 A3 mf balance 3
 A3 mf balance 4
-A3 mf balance 5
 A3 mf decay 3
 A3 mf decay 6
 A3 ff balance 4
@@ -52,7 +50,6 @@ C4 pp decay 3
 C4 pp decay 5
 C4 pp decay 6
 C4 pp decay 7
-C4 mf balance 4
 C4 mf brightness early
 C4 mf decay 4
 C4 mf decay 5
@@ -91,7 +88,6 @@ A4 ff decay 4
 A4 ff decay 6
 A4 ff lean
 A5 pp balance 2
-A5 mf balance 3
 A5 mf lean
 A5 ff balance 6
 A5 ff decay 3
@@ -122,3 +118,6 @@ A5 ff balance 3
 A6 mf decay 1
 A6 ff balance 4
 A6 ff decay 1
+# Opened by 8.1's refit after 6.6, which closed four others:
+A3 mf brightness late
+C4 mf balance 2

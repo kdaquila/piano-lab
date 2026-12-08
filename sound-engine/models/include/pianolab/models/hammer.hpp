@@ -41,40 +41,40 @@ namespace pianolab::models {
 
 /// The hammers' settings. Each is a curve along the keyboard (see `engine_core::Curve`). The
 /// defaults are the built-in settings: Chabassier and Duruflé's Steinway D hammers (step 7.2),
-/// fitted to the references within physical bounds (step 7.5, `npm run fit`): each curve but the
-/// felt's loss theirs times a smooth ratio along the keyboard, held flat beyond A1 and A6, where no
-/// reference judges it. Before 7.2, Chaigne and Askenfelt's at C2, C4 and C7, about a third as
-/// heavy, without loss.
+/// fitted to the references within physical bounds (step 7.5, `npm run fit`, and again in 8.1,
+/// after 6.6's sympathy): each curve but the felt's loss theirs times a smooth ratio along the
+/// keyboard, held flat beyond A1 and A6, where no reference judges it. Before 7.2, Chaigne and
+/// Askenfelt's at C2, C4 and C7, about a third as heavy, without loss.
 struct HammerConfig {
     /// Where the hammer strikes, as a fraction of the string's speaking length from its end.
-    engine_core::Curve strikePosition{{engine_core::lowestNote, 0.1124},
-                                      {33, 0.1021},
-                                      {45, 0.09871},
-                                      {57, 0.09343},
-                                      {60, 0.09186},
-                                      {69, 0.0866},
-                                      {81, 0.0786},
-                                      {93, 0.06986},
-                                      {engine_core::highestNote, 0.06199}};
-    /// The hammer's mass, in grams: falling from 11.1 g at A0 to 5.7 g at C8.
-    engine_core::Curve mass{{engine_core::lowestNote, 11.14},
-                            {33, 10.42},
+    engine_core::Curve strikePosition{{engine_core::lowestNote, 0.1077},
+                                      {33, 0.0978},
+                                      {45, 0.09611},
+                                      {57, 0.09217},
+                                      {60, 0.09088},
+                                      {69, 0.08628},
+                                      {81, 0.07883},
+                                      {93, 0.07029},
+                                      {engine_core::highestNote, 0.06237}};
+    /// The hammer's mass, in grams: falling from 10.7 g at A0 to 5.8 g at C8.
+    engine_core::Curve mass{{engine_core::lowestNote, 10.71},
+                            {33, 10.02},
                             {45, 10.2},
-                            {57, 9.65},
-                            {60, 9.466},
-                            {69, 8.818},
-                            {81, 7.772},
-                            {93, 6.611},
-                            {engine_core::highestNote, 5.71}};
+                            {57, 9.889},
+                            {60, 9.739},
+                            {69, 9.132},
+                            {81, 8.019},
+                            {93, 6.698},
+                            {engine_core::highestNote, 5.786}};
     /// The felt's stiffness K, in newtons per metre to the power p: its force at a compression x
     /// is K x^p. Rising nearly by the same ratio each key.
     engine_core::Curve feltStiffness{{engine_core::lowestNote, 3.507e7},
                                      {33, 1.522e8},
-                                     {45, 5.288e8},
-                                     {57, 2.053e9},
-                                     {60, 2.932e9},
-                                     {69, 8.907e9},
-                                     {81, 4.317e10},
+                                     {45, 5.143e8},
+                                     {57, 1.969e9},
+                                     {60, 2.809e9},
+                                     {69, 8.544e9},
+                                     {81, 4.199e10},
                                      {93, 2.338e11},
                                      {engine_core::highestNote, 1.464e12}};
     /// The felt's exponent p: how much stiffer it gets as it's squashed. 1 is a plain spring.

@@ -82,8 +82,8 @@ double stringEnergy(const models::StringKey& key, double mu, double length, doub
 
 TEST_CASE("the strike position follows its curve along the keyboard") {
     models::HammerConfig config;
-    CHECK(models::strikePosition(config, ec::lowestNote) == 0.1124);
-    CHECK(models::strikePosition(config, ec::highestNote) == 0.06199);
+    CHECK(models::strikePosition(config, ec::lowestNote) == 0.1077);
+    CHECK(models::strikePosition(config, ec::highestNote) == 0.06237);
     config.strikePosition = ec::Curve{{40, 0.2}, {60, 0.1}};
     CHECK(models::strikePosition(config, ec::lowestNote) == 0.2);
     CHECK_THAT(models::strikePosition(config, 50), WithinRel(std::sqrt(0.2 * 0.1), 1e-12));
