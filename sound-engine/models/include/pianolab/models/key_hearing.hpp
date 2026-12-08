@@ -44,7 +44,20 @@ struct KeyHearing {
     /// About how loud, as a sample, a newton on the bridge is heard: what the key's silence
     /// threshold is measured against.
     double perNewton = 1.0;
+    /// For each ear, the way off a grand's open lid (step 8.2, `LidReflection`): its length in
+    /// metres (0: none), its Fresnel parameter per square root of hertz (see `lidReach`), and the
+    /// head's shadow from where it meets the lid.
+    std::array<double, 2> lidLength{0.0, 0.0};
+    std::array<double, 2> lidFresnel{0.0, 0.0};
+    std::array<double, 2> lidFacing{0.0, 0.0};
 };
+
+/// How much of a reflection's pressure reaches the ear at `frequency` hertz, for a way meeting the
+/// lid with Fresnel parameter `fresnel` per square root of hertz (`LidReflection`): 1 deep inside
+/// the lid, a half where it meets the lid's edge, and less and less beyond, as a straight edge
+/// diffracts (the knife-edge's Fresnel integral, with Abramowitz and Stegun's 7.3.32 and 7.3.33).
+/// Only the nearest edge counts.
+[[nodiscard]] double lidReach(double fresnel, double frequency) noexcept;
 
 /// The pressure, in pascals at each ear (left, right), that a force on the bridge of one newton
 /// at `frequency` hertz makes there, heard directly: a real gain for each.
@@ -62,7 +75,8 @@ struct KeyHearing {
 ///   square velocity, sigma = 1 / sqrt(1 - fc / f), a free bending wave's radiation into the air.
 ///   Below it, as a free bending wave, it hardly radiates; its edges' radiation is left out.
 /// The power spreads over a half-sphere to each ear, as from a point at the bridge, and the head
-/// shades it.
+/// shades it. Off a grand's open lid it reaches the ear a second time, from the bridge point's
+/// mirror image, adding its power: the board above its modes has no phase to interfere with.
 [[nodiscard]] std::array<double, 2>
 heardDirectly(const KeyHearing& hearing, const KeyBridge& bridge, double frequency) noexcept;
 

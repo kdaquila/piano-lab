@@ -115,13 +115,14 @@ struct BoardSound {
     Sympathy sympathy;
 };
 
-/// The board solved as `modes`, heard by `listener` with its underside heard round a rim reaching
-/// `rimDepth` mm below it (see `SoundboardConfig::rimDepth`), a pascal at an ear being `level` as a
-/// sample, and silent below `silence`, at `sampleRate`. A board with no modes is silent: every key
-/// is then heard directly. Setup code: allocates.
+/// The board solved as `modes`, heard by `listener`, off `lid` too when it's open (step 8.2), with
+/// its underside heard round a rim reaching `rimDepth` mm below it (see
+/// `SoundboardConfig::rimDepth`), a pascal at an ear being `level` as a sample, and silent below
+/// `silence`, at `sampleRate`. A board with no modes is silent: every key is then heard directly.
+/// Setup code: allocates.
 [[nodiscard]] BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
-                                        const Listener& listener, double rimDepth, double level,
-                                        double silence, double sampleRate);
+                                        const Listener& listener, const Lid& lid, double rimDepth,
+                                        double level, double silence, double sampleRate);
 
 /// The board's mass (kg) and the area of its face (m^2), the spruce and its ribs.
 struct BoardSize {

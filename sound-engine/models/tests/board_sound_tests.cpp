@@ -270,8 +270,8 @@ std::array<double, 2> pistonHeard(double frequency, double rimDepth = 0.0) {
     listener.ears = {models::ListeningPoint{.x = 0.5 - listener.radius, .y = -0.75, .z = 0.55},
                      models::ListeningPoint{.x = 0.5 + listener.radius, .y = -0.75, .z = 0.55}};
     const models::KeyBridges bridges{};
-    const auto sound =
-        models::makeBoardSound(&modes, bridges, listener, rimDepth, 1.0, 0.0, sampleRate);
+    const auto sound = models::makeBoardSound(&modes, bridges, listener, models::Lid{}, rimDepth,
+                                              1.0, 0.0, sampleRate);
     const double both = std::hypot(sound.leftRe.at(0), sound.leftIm.at(0));
     // The top face alone: i omega rho / (2 pi) times the sum of e^(-ikr) / r dA, shaded by the
     // head, per unit of modal velocity, F dt.
@@ -320,4 +320,77 @@ TEST_CASE("a deeper rim cancels less of the bass") {
     INFO("bare " << bare[0] << ", rimmed " << rimmed[0] << " of " << bare[1]);
     CHECK(rimmed[0] > 1.5 * bare[0]);
     CHECK(rimmed[0] < bare[1]);
+}
+
+// --- The lid (step 8.2)
+
+namespace {
+
+/// A lid flat over a 2 m square board (angle 0), its hinge `height` above it.
+models::Lid flatLid(double height) {
+    return models::Lid{.open = true,
+                       .height = height,
+                       .angle = 0.0,
+                       .outline = {{.x = 0.0, .y = 0.0},
+                                   {.x = 2.0, .y = 0.0},
+                                   {.x = 2.0, .y = 2.0},
+                                   {.x = 0.0, .y = 2.0}}};
+}
+
+/// How loud `note` struck alone is at the bench, both ears' rms over its first half second, with
+/// the lid `lid` (0 off, 1 the short stick, 2 the full).
+double heardWithLid(int note, std::size_t lid) {
+    auto config = models::testing::unisonConfig();
+    config.soundboard.lid = lid;
+    auto piano = models::testing::makeTestPiano(config);
+    const std::array events{ec::noteOn(0, note, 0.8F)};
+    const auto out = ec::renderOffline(piano, events, seconds(0.5));
+    return std::hypot(rms(out.left), rms(out.right));
+}
+
+} // namespace
+
+TEST_CASE("the lid reflects a point of the board from its mirror image") {
+    // A flat lid 0.2 m up: the image is 0.4 m up, straight above the point.
+    const auto lid = flatLid(0.2);
+    const models::ListeningPoint ear{.x = 1.5, .y = 1.0, .z = 0.1};
+    const auto way = models::reflectionOf(lid, {.x = 0.5, .y = 1.0}, ear);
+    CHECK_THAT(way.length, WithinRel(std::hypot(1.0, 0.4 - 0.1), 1e-12));
+    // It meets the lid at its height, two thirds of the way across in x (the image 0.2 above the
+    // lid's plane, the ear 0.1 below it).
+    CHECK_THAT(way.at.z, WithinRel(0.2, 1e-12));
+    CHECK_THAT(way.at.x, WithinRel(0.5 + (2.0 / 3.0), 1e-12));
+    // 0.83 m from the nearest edge, deep inside: the reflection is whole at 1 kHz, to the edge's
+    // ripple.
+    CHECK(way.fresnel > 0.0);
+    CHECK_THAT(models::lidReach(way.fresnel, 1000.0), WithinAbs(1.0, 0.1));
+}
+
+TEST_CASE("a lid's reflection is half at its edge and fades beyond it") {
+    CHECK_THAT(models::lidReach(0.0, 500.0), WithinAbs(0.5, 1e-3));
+    CHECK(models::lidReach(-0.2, 2000.0) < 0.1);
+    CHECK(models::lidReach(0.2, 2000.0) > 0.9);
+    // Long waves pass a reflector by: the same way reflects less as the pitch falls.
+    CHECK(models::lidReach(0.05, 50.0) < models::lidReach(0.05, 5000.0));
+}
+
+TEST_CASE("an ear above the lid's plane, or no lid open, hears no reflection") {
+    const auto lid = flatLid(0.2);
+    CHECK(models::reflectionOf(lid, {.x = 1.0, .y = 1.0}, {.x = 1.0, .y = -0.5, .z = 0.5}).length ==
+          0.0);
+    CHECK(models::reflectionOf(models::Lid{}, {.x = 1.0, .y = 1.0}, {.x = 1.0, .y = 1.0, .z = 0.1})
+              .length == 0.0);
+    auto upright = models::testing::unisonConfig().soundboard;
+    upright.upright = 1;
+    const auto layout = models::layOutSoundboard(upright, models::testing::unisonConfig().string);
+    CHECK_FALSE(models::lidFor(upright, layout).open);
+}
+
+TEST_CASE("from the bench, an open lid makes the treble louder, the full stick more") {
+    // On its stick the lid rises over the player's head toward the treble side, and sends back
+    // down what the board sends up.
+    const double off = heardWithLid(96, 0);
+    const double full = heardWithLid(96, 2);
+    INFO("C7 off " << off << ", full stick " << full);
+    CHECK(full > off);
 }

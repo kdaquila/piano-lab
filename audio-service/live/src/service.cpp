@@ -145,10 +145,11 @@ Outcome initSettings(ServiceState& state, const ServiceHooks& hooks, const loggi
 }
 
 /// True when `name` is one of the board's settings its modes don't depend on: how fast they die,
-/// and how deep the rim its underside is heard round. They reach the piano at once, on the board
-/// as it's solved.
+/// how deep the rim its underside is heard round, and the lid. They reach the piano at once, on
+/// the board as it's solved.
 bool leavesModesAlone(std::string_view name) {
-    return name == "soundboard.lossFactor" || name == "soundboard.rimDepth";
+    return name == "soundboard.lossFactor" || name == "soundboard.rimDepth" ||
+           name == "soundboard.lid";
 }
 
 /// True when setting `name` is one the soundboard's layout and modes come from: the board's own

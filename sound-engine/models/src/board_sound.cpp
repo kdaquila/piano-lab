@@ -138,8 +138,8 @@ BoardSize boardSize(const SoundboardConfig& board, const SoundboardLayout& layou
 }
 
 BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
-                          const Listener& listener, double rimDepth, double level, double silence,
-                          double sampleRate) {
+                          const Listener& listener, const Lid& lid, double rimDepth, double level,
+                          double silence, double sampleRate) {
     using std::numbers::pi;
     BoardSound sound;
     const std::size_t count =
@@ -230,6 +230,17 @@ BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
         }
     }
 
+    // Each patch's top face off the lid, when it's open (step 8.2): from its mirror image.
+    std::array<std::vector<LidReflection>, 2> offLid;
+    std::array<std::vector<double>, 2> facingOffLid;
+    for (std::size_t ear = 0; ear < 2; ++ear) {
+        for (const Patch& patch : patches) {
+            const LidReflection way = reflectionOf(lid, patch.middle, listener.ears.at(ear));
+            offLid.at(ear).push_back(way);
+            facingOffLid.at(ear).push_back(facingOf(listener, ear, way.at));
+        }
+    }
+
     const double step = 1.0 / sampleRate;
     const double eta = bridges.empty() ? 0.0 : bridges.front().lossFactor;
     for (std::size_t m = 0; m < count; ++m) {
@@ -253,6 +264,13 @@ BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
                 const double r = distance.at(ear).at(p);
                 reach.at(ear) += mean * patches[p].area * std::exp(Complex{0.0, -k * r}) / r *
                                  headShadow(frequency, facing.at(ear).at(p), listener.radius);
+                const LidReflection& way = offLid.at(ear).at(p);
+                if (way.length > 0.0) {
+                    reach.at(ear) +=
+                        mean * patches[p].area * lidReach(way.fresnel, frequency) *
+                        std::exp(Complex{0.0, -k * way.length}) / way.length *
+                        headShadow(frequency, facingOffLid.at(ear).at(p), listener.radius);
+                }
                 // The underside pushes the air the other way (a mesh with no edge has none).
                 const double under = around.at(ear).at(p);
                 if (std::isfinite(under)) {
