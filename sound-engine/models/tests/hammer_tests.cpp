@@ -16,10 +16,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
+#include <vector>
 
 namespace {
 
@@ -80,26 +82,33 @@ double stringEnergy(const models::StringKey& key, double mu, double length, doub
 
 TEST_CASE("the strike position follows its curve along the keyboard") {
     models::HammerConfig config;
-    CHECK(models::strikePosition(config, ec::lowestNote) == 0.125);
-    CHECK(models::strikePosition(config, ec::highestNote) == 0.0625);
+    CHECK(models::strikePosition(config, ec::lowestNote) == 0.1124);
+    CHECK(models::strikePosition(config, ec::highestNote) == 0.06199);
     config.strikePosition = ec::Curve{{40, 0.2}, {60, 0.1}};
     CHECK(models::strikePosition(config, ec::lowestNote) == 0.2);
     CHECK_THAT(models::strikePosition(config, 50), WithinRel(std::sqrt(0.2 * 0.1), 1e-12));
     CHECK(models::strikePosition(config, ec::highestNote) == 0.1);
 }
 
-TEST_CASE("the built-in hammers are INRIA's Steinway D hammers") {
+TEST_CASE("the built-in hammers are INRIA's Steinway D hammers, fitted within physical bounds") {
     // Chabassier and Durufle's formulas (INRIA RT-425) for key i from 1 (A0): mass 11.2 g - 0.062 g
     // a key; stiffness 10^(0.0531 i + 7.6425); the exponent a parabola; the loss R / K =
-    // 10^(-0.04366 i - 2.294).
+    // 10^(-0.04366 i - 2.294). Step 7.5 fitted them to the references within the bounds
+    // `npm run fit` keeps (analysis/pianolab_analysis/fit.py): the mass within a factor of 1.4,
+    // the stiffness within 4, the exponent within 0.5; the felt's loss is theirs.
     const models::HammerConfig config;
-    for (const int note : {ec::lowestNote, 36, 60, 84, ec::highestNote}) {
+    for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
         const double i = note - ec::lowestNote + 1;
         const auto hammer = models::hammerFor(config, note);
         INFO("note " << note);
-        CHECK_THAT(hammer.mass, WithinRel((-6.2348e-5 * i) + 0.0112, 0.02));
-        CHECK_THAT(hammer.stiffness, WithinRel(std::pow(10.0, (5.3097e-2 * i) + 7.6425), 0.01));
-        CHECK_THAT(hammer.exponent, WithinRel((2.4295e-4 * i * i) - (0.007703 * i) + 2.337, 0.005));
+        const double mass = (-6.2348e-5 * i) + 0.0112;
+        CHECK(hammer.mass <= mass * 1.4 * 1.001);
+        CHECK(hammer.mass >= mass / 1.4 / 1.001);
+        const double stiffness = std::pow(10.0, (5.3097e-2 * i) + 7.6425);
+        CHECK(hammer.stiffness <= stiffness * 4.0 * 1.001);
+        CHECK(hammer.stiffness >= stiffness / 4.0 / 1.001);
+        const double exponent = (2.4295e-4 * i * i) - (0.007703 * i) + 2.337;
+        CHECK_THAT(hammer.exponent, WithinAbs(exponent, 0.501));
         CHECK_THAT(hammer.loss, WithinRel(std::pow(10.0, (-0.04366 * i) - 2.294), 0.01));
     }
 }
@@ -107,7 +116,9 @@ TEST_CASE("the built-in hammers are INRIA's Steinway D hammers") {
 TEST_CASE("the felt pushes harder going in than coming out: a hysteresis loop") {
     // Struck a sample at a time, its force against its squash to the power p: above the spring's
     // K x^p while it's squashed further, below it as it springs back. Without loss, on it.
-    // (Sampled at the end of each sample, so the turn's own sample may land on either side.)
+    // (Sampled at the end of each sample, so the turn's own sample may land on either side.) Judged
+    // where it's squashed to at least a thousandth of its deepest K x^p: as it lets go, any loss
+    // at all, tau p v / x against the spring, grows without bound as x vanishes.
     for (const bool lossy : {true, false}) {
         models::PianoConfig config = models::testing::testConfig();
         if (!lossy) {
@@ -116,15 +127,25 @@ TEST_CASE("the felt pushes harder going in than coming out: a hysteresis loop") 
         auto key = models::strike(stringFor(48, config, 48'000.0), 1.0F);
         const double stiffness = key.coeffs.hammer.stiffness;
         std::array<float, 1> sample{};
+        struct Squash {
+            double squashed;
+            double force;
+        };
+        std::vector<Squash> loop;
+        double deepest = 0.0;
+        while (key.state.hammer.flying) {
+            key = models::renderAdd(key, models::testing::atBridge(sample));
+            loop.push_back(
+                {.squashed = key.state.hammer.squashed, .force = key.state.hammer.force});
+            deepest = std::max(deepest, key.state.hammer.squashed);
+        }
         double before = 0.0;
         double above = 0.0;
         double below = 0.0;
-        while (key.state.hammer.flying) {
-            key = models::renderAdd(key, models::testing::atBridge(sample));
-            const double squashed = key.state.hammer.squashed;
-            const double spring = stiffness * squashed;
-            if (squashed > 0.0 && key.state.hammer.force > 0.0) {
-                const double off = key.state.hammer.force - spring;
+        for (const auto& [squashed, force] : loop) {
+            if (squashed >= 1e-3 * deepest && force > 0.0) {
+                const double spring = stiffness * squashed;
+                const double off = force - spring;
                 if (squashed > before) {
                     above = std::max(above, off / spring);
                 } else {
@@ -328,7 +349,11 @@ TEST_CASE("a change to the felt's exponent mid-strike doesn't jolt the hammer") 
     // so a new exponent re-expresses it rather than reading the change as a sudden squash.
     const models::PianoConfig config = models::testing::testConfig();
     models::PianoConfig harder = config;
-    harder.hammer.feltExponent = ec::Curve{{ec::lowestNote, 2.6}};
+    // 0.3 flatter than its own, as far as a slider might move it in one go: harder at a squash
+    // well under a metre, so x^p jumps up, and misread as a sudden squash it would fling the
+    // hammer.
+    harder.hammer.feltExponent =
+        ec::Curve{{ec::lowestNote, models::hammerFor(config.hammer, 36).exponent - 0.3}};
     const auto fresh = stringFor(36, harder, 48'000.0);
     auto key = models::strike(stringFor(36, config, 48'000.0), 1.0F);
     std::array<float, 1> sample{};
@@ -336,12 +361,9 @@ TEST_CASE("a change to the felt's exponent mid-strike doesn't jolt the hammer") 
         key = models::renderAdd(key, models::testing::atBridge(sample));
     }
     REQUIRE(key.state.hammer.flying);
-    // Its force against its spring force, a sample on: the loss's share, as the squash moves.
-    const auto share = [](const models::StringKey& k) {
-        return k.state.hammer.force / (k.coeffs.hammer.stiffness * k.state.hammer.squashed);
-    };
+    // A sample on, the hammer much as it would have been: its speed and the felt's push.
     const auto kept = models::renderAdd(key, models::testing::atBridge(sample));
     key = models::renderAdd(models::adopt(key, fresh), models::testing::atBridge(sample));
-    // Under the new law, much the same share: not a jolt, nor let go.
-    CHECK_THAT(share(key), WithinRel(share(kept), 0.5));
+    CHECK_THAT(key.state.hammer.speed, WithinRel(kept.state.hammer.speed, 0.05));
+    CHECK_THAT(key.state.hammer.force, WithinRel(kept.state.hammer.force, 0.25));
 }

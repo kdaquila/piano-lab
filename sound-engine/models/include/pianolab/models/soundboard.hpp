@@ -55,14 +55,16 @@ struct SoundboardConfig {
     double thickness = 9.0;     ///< mm: the board's thickness in its middle
     double edgeThickness = 6.0; ///< mm: its thickness at the rim, thinning toward it
     double bridgeHeight = 30.0; ///< mm: the treble bridge's height above the board
-    double bassBridgeHeight = 55.0;  ///< mm: the bass bridge's
-    double bridgeWidth = 30.0;       ///< mm: each bridge's width
-    double spruceDensity = 390.0;    ///< kg/m^3: the board's and ribs' spruce
-    double spruceAlongGrain = 11.6;  ///< GPa: its Young's modulus along the grain
-    double spruceAcrossGrain = 0.9;  ///< GPa: across the grain
-    double spruceShear = 0.75;       ///< GPa: its shear modulus in the board's plane
-    double sprucePoisson = 0.37;     ///< its Poisson ratio, across from along the grain
-    double lossFactor = 0.02;        ///< how much of its energy each mode loses a cycle, over 2 pi
+    double bassBridgeHeight = 55.0; ///< mm: the bass bridge's
+    double bridgeWidth = 30.0;      ///< mm: each bridge's width
+    double spruceDensity = 390.0;   ///< kg/m^3: the board's and ribs' spruce
+    double spruceAlongGrain = 11.6; ///< GPa: its Young's modulus along the grain
+    double spruceAcrossGrain = 0.9; ///< GPa: across the grain
+    double spruceShear = 0.75;      ///< GPa: its shear modulus in the board's plane
+    double sprucePoisson = 0.37;    ///< its Poisson ratio, across from along the grain
+    /// How much of its energy each mode loses a cycle, over 2 pi: fitted to the references (step
+    /// 7.5), at the low end of spruce's published range (about 0.01 to 0.03).
+    double lossFactor = 0.0119;
     double stringStart = -275.0;     ///< mm: where the strings' front-end line crosses the spine
     double stringStartAngle = 10.8;  ///< degrees the front-end line rises toward the treble
     double bassFirst = -146.0;       ///< mm: x of the lowest key's front end
@@ -79,7 +81,8 @@ struct SoundboardConfig {
     std::size_t upright = 0;
     /// mm: how far the rim reaches below the board. The board's underside is heard round it
     /// (step 7.4): its sound goes along the board to the rim, down the rim and back up outside.
-    double rimDepth = 200.0;
+    /// Fitted to the references (step 7.5).
+    double rimDepth = 240.0;
 };
 
 /// Every `SoundboardConfig` setting, declared once: name, range, unit and description.
@@ -452,7 +455,7 @@ inline constexpr SoundboardConfig smallerGrandBoard{
     .spruceAcrossGrain = 0.9,
     .spruceShear = 0.75,
     .sprucePoisson = 0.37,
-    .lossFactor = 0.02,
+    .lossFactor = 0.0119,
     .stringStart = -275.0,
     .stringStartAngle = 10.8,
     .bassFirst = -146.0,
@@ -493,7 +496,7 @@ inline constexpr SoundboardConfig uprightBoard{
     .spruceAcrossGrain = 0.9,
     .spruceShear = 0.75,
     .sprucePoisson = 0.37,
-    .lossFactor = 0.02,
+    .lossFactor = 0.0119,
     .stringStart = -167.0,
     .stringStartAngle = 6.2,
     .bassFirst = 50.0,

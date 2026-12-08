@@ -258,7 +258,8 @@ TEST_CASE("a key's strings move as its unison's modes, which share out the strin
     // on two of them (110 Hz on the board's 108 Hz mode), where a string and the mode ring as
     // one, as two modes a hair apart that beat; the board's is folded into the string's
     // (`models::unison`), which can't beat, so there they're checked once the beating has
-    // died down, from a second on, to within 5%.
+    // died down, to within 5%: from 1.7 s on, as the built-in board's loss (0.0119 since 7.5)
+    // lets its mode ring 1.7 times as long as at 0.02.
     for (const double detune : {1.0, 8.0}) {
         models::StringConfig config;
         config.unisonDetune = {{ec::lowestNote, detune}};
@@ -272,7 +273,7 @@ TEST_CASE("a key's strings move as its unison's modes, which share out the strin
                 CHECK_THAT(shares(unison).imag(), WithinAbs(0.0, 1e-9));
                 const bool onMode = note == a1 && (number == 2 || number == 5);
                 const double near = onMode ? 0.05 : 0.01;
-                const auto times = onMode ? std::vector{1.0, 2.5} : std::vector{0.3, 1.0, 2.5};
+                const auto times = onMode ? std::vector{1.7, 2.5} : std::vector{0.3, 1.0, 2.5};
                 const auto exact = coupledStrings(config, note, pitch, number, times);
                 for (std::size_t i = 0; i < times.size(); ++i) {
                     INFO("at " << times.at(i) << " s");

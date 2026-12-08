@@ -40,28 +40,59 @@
 namespace pianolab::models {
 
 /// The hammers' settings. Each is a curve along the keyboard (see `engine_core::Curve`). The
-/// defaults are the built-in settings: Chabassier and Duruflé's Steinway D hammers (step 7.2;
-/// before it, Chaigne and Askenfelt's at C2, C4 and C7, about a third as heavy and without loss).
+/// defaults are the built-in settings: Chabassier and Duruflé's Steinway D hammers (step 7.2),
+/// fitted to the references within physical bounds (step 7.5, `npm run fit`): each curve but the
+/// felt's loss theirs times a smooth ratio along the keyboard, held flat beyond A1 and A6, where no
+/// reference judges it. Before 7.2, Chaigne and Askenfelt's at C2, C4 and C7, about a third as
+/// heavy, without loss.
 struct HammerConfig {
     /// Where the hammer strikes, as a fraction of the string's speaking length from its end.
-    engine_core::Curve strikePosition{{engine_core::lowestNote, 0.125},
-                                      {engine_core::highestNote, 0.0625}};
-    /// The hammer's mass, in grams: falling evenly from 11.1 g at A0 to 5.7 g at C8.
-    engine_core::Curve mass{
-        {engine_core::lowestNote, 11.14}, {60, 8.71}, {engine_core::highestNote, 5.71}};
+    engine_core::Curve strikePosition{{engine_core::lowestNote, 0.1124},
+                                      {33, 0.1021},
+                                      {45, 0.09871},
+                                      {57, 0.09343},
+                                      {60, 0.09186},
+                                      {69, 0.0866},
+                                      {81, 0.0786},
+                                      {93, 0.06986},
+                                      {engine_core::highestNote, 0.06199}};
+    /// The hammer's mass, in grams: falling from 11.1 g at A0 to 5.7 g at C8.
+    engine_core::Curve mass{{engine_core::lowestNote, 11.14},
+                            {33, 10.42},
+                            {45, 10.2},
+                            {57, 9.65},
+                            {60, 9.466},
+                            {69, 8.818},
+                            {81, 7.772},
+                            {93, 6.611},
+                            {engine_core::highestNote, 5.71}};
     /// The felt's stiffness K, in newtons per metre to the power p: its force at a compression x
-    /// is K x^p. Rising by the same ratio each key.
-    engine_core::Curve feltStiffness{{engine_core::lowestNote, 4.96e7},
-                                     {engine_core::highestNote, 2.07e12}};
+    /// is K x^p. Rising nearly by the same ratio each key.
+    engine_core::Curve feltStiffness{{engine_core::lowestNote, 3.507e7},
+                                     {33, 1.522e8},
+                                     {45, 5.288e8},
+                                     {57, 2.053e9},
+                                     {60, 2.932e9},
+                                     {69, 8.907e9},
+                                     {81, 4.317e10},
+                                     {93, 2.338e11},
+                                     {engine_core::highestNote, 1.464e12}};
     /// The felt's exponent p: how much stiffer it gets as it's squashed. 1 is a plain spring.
-    engine_core::Curve feltExponent{{engine_core::lowestNote, 2.33},
-                                    {36, 2.276},
-                                    {60, 2.418},
-                                    {84, 2.839},
-                                    {engine_core::highestNote, 3.54}};
+    engine_core::Curve feltExponent{{engine_core::lowestNote, 1.955},
+                                    {33, 1.903},
+                                    {36, 1.961},
+                                    {45, 2.137},
+                                    {57, 2.357},
+                                    {60, 2.403},
+                                    {69, 2.55},
+                                    {81, 2.758},
+                                    {84, 2.804},
+                                    {93, 2.935},
+                                    {engine_core::highestNote, 3.415}};
     /// The felt's loss tau, in seconds: how much harder it pushes going in than coming out
     /// (Chabassier and Duruflé's R over K). Falling by the same ratio each key: the bass's thick
-    /// felt is the lossiest.
+    /// felt is the lossiest. Not fitted (step 7.5): within a factor of 2 it moves none of the
+    /// compared measurements by more than an eighth of a margin, so they can't tell its value.
     engine_core::Curve feltLoss{{engine_core::lowestNote, 4.59e-3},
                                 {engine_core::highestNote, 7.31e-7}};
 };

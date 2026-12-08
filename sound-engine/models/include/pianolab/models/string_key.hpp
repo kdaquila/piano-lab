@@ -157,14 +157,15 @@ struct StringConfig {
     engine_core::Curve strings = stringsCurve(concertGrandScale);
     /// How far apart each key's strings are tuned, in cents, along the keyboard: d between
     /// neighbours, so a trichord's sit at -d, 0 and +d and a bichord's at -d/2 and +d/2 from the
-    /// key's pitch. The built-in 0.5 cent, at every key, is the owner's choice by ear: at 1 cent,
-    /// with every key detuned alike, a chord's beats swept like a synthesizer. It puts a
-    /// trichord's outer strings 1 cent apart, at the low end of what listeners preferred of a
-    /// concert grand's trichords tuned 0 to 3 cents apart (Kirk, "Tuning preferences for piano
-    /// unison groups", JASA 31(12), 1959); expertly tuned grands measure about 1.5 cents between
-    /// strings (Campbell, Physics Today, April 2014). No source at hand measures it along the
-    /// keyboard. Honky-tonk is about 5 to 10.
-    engine_core::Curve unisonDetune{{engine_core::lowestNote, 0.5}};
+    /// key's pitch. The built-in 1.2 cents, at every key, is the owner's choice (step 7.5): the
+    /// references' decays fit it far better than the 0.5 the owner first chose by ear, when at 1
+    /// cent, with every key detuned alike, a chord's beats swept like a synthesizer. It puts a
+    /// trichord's outer strings 2.4 cents apart, within what listeners preferred of a concert
+    /// grand's trichords tuned 0 to 3 cents apart (Kirk, "Tuning preferences for piano unison
+    /// groups", JASA 31(12), 1959); expertly tuned grands measure about 1.5 cents between strings
+    /// (Campbell, Physics Today, April 2014). No source at hand measures it along the keyboard.
+    /// Honky-tonk is about 5 to 10.
+    engine_core::Curve unisonDetune{{engine_core::lowestNote, 1.2}};
 };
 
 /// Every `StringConfig` setting, declared once: name, range, unit and description.

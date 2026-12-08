@@ -92,7 +92,15 @@ TEST_CASE("every setting is described, in the file's order") {
     CHECK(mass.max == 50.0);
     CHECK(mass.unit == "g");
     CHECK(std::get<settings::CurvePoints>(mass.defaultValue) ==
-          settings::CurvePoints{{21.0, 11.14}, {60.0, 8.71}, {108.0, 5.71}});
+          settings::CurvePoints{{21.0, 11.14},
+                                {33.0, 10.42},
+                                {45.0, 10.2},
+                                {57.0, 9.65},
+                                {60.0, 9.466},
+                                {69.0, 8.818},
+                                {81.0, 7.772},
+                                {93.0, 6.611},
+                                {108.0, 5.71}});
     CHECK(mass.replaces == std::vector<std::string>{"hammer.massLow", "hammer.massHigh"});
     CHECK(gain.replaces.empty());
 }

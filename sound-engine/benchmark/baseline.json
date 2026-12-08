@@ -1,8 +1,8 @@
 {
     "vectorUnit": "avx2",
     "relative": {
-        "one string": 2.018,
-        "88 strings": 1.296,
-        "88 strikes": 2.777
+        "one string": 1.961,
+        "88 strings": 1.285,
+        "88 strikes": 3.636
     }
 }

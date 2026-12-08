@@ -34,6 +34,7 @@ from .references import (
     CLOSE,
     COMPARED,
     LOUDNESSES,
+    SOURCES,
     VELOCITIES,
     default_cache,
     find,
@@ -377,23 +378,50 @@ def render_ours(notes: list[tuple[int, int]], folder: Path, settings: str = "") 
     return read_wav(wav)
 
 
-def compare(cache: Path, folder: Path, notes: tuple[int, ...] = COMPARED) -> list[Check]:
-    """Renders `notes` at every loudness, measures them and the references, and checks each."""
+#: What each reference measures, by (note, loudness) and source.
+Theirs = dict[tuple[int, str], dict[str, Measures]]
+
+
+def measure_references(cache: Path, notes: tuple[int, ...] = COMPARED) -> Theirs:
+    """Each reference in `cache` of `notes`, at every loudness, measured: the slow part of a
+    comparison, the same every time."""
+    theirs: Theirs = {}
+    for midi in notes:
+        for loudness in LOUDNESSES:
+            references: dict[str, Measures] = {}
+            for source in SOURCES:
+                reference = find(midi, loudness, source)
+                if reference is not None and (cache / reference.file).exists():
+                    recording = load(cache, reference)
+                    references[source] = measure(recording, midi, first_onset(recording))
+            theirs[(midi, loudness)] = references
+    return theirs
+
+
+def measure_ours(
+    folder: Path, notes: tuple[int, ...] = COMPARED, settings: str = ""
+) -> dict[tuple[int, str], Measures]:
+    """`notes` at every loudness, rendered with the built-in settings plus `settings` and
+    measured."""
     played = [(midi, loudness) for midi in notes for loudness in LOUDNESSES]
-    audio = render_ours([(m, VELOCITIES[loud]) for m, loud in played], folder)
+    audio = render_ours([(m, VELOCITIES[loud]) for m, loud in played], folder, settings)
+    return {key: measure(audio, key[0], index * SPACING) for index, key in enumerate(played)}
+
+
+def judge(ours: dict[tuple[int, str], Measures], theirs: Theirs) -> list[Check]:
+    """Every check of `ours` against `theirs`, note by note and loudness by loudness."""
     result: list[Check] = []
     measured: dict[tuple[int, str], tuple[Measures, dict[str, Measures]]] = {}
-    for index, (midi, loudness) in enumerate(played):
-        ours = measure(audio, midi, index * SPACING)
-        references: dict[str, Measures] = {}
-        for source in ("iowa", "pianobar", "binaural"):
-            reference = find(midi, loudness, source)
-            if reference is not None and (cache / reference.file).exists():
-                recording = load(cache, reference)
-                references[source] = measure(recording, midi, first_onset(recording))
-        result.extend(checks(midi, loudness, ours, references))
-        measured[(midi, loudness)] = (ours, references)
+    for key, mine in ours.items():
+        references = theirs.get(key, {})
+        result.extend(checks(key[0], key[1], mine, references))
+        measured[key] = (mine, references)
     return result + level_checks(measured)
+
+
+def compare(cache: Path, folder: Path, notes: tuple[int, ...] = COMPARED) -> list[Check]:
+    """Renders `notes` at every loudness, measures them and the references, and checks each."""
+    return judge(measure_ours(folder, notes), measure_references(cache, notes))
 
 
 def losses_of_ours(folder: Path, settings: str = "") -> list[dict[str, object]]:

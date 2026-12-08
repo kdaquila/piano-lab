@@ -39,3 +39,11 @@ npm run render -- <file> --settings <an empty file>
 - **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.A2.aiff`) and bitKlavier's binaural head (`bitklavier-binaural/A2v8.wav`).
 - **Measured instead:** the comparison: A2's partials within the references' spread against its fundamental at mf (but the 3rd); A0 to A2 within the references' levels against middle C.
 - **Still known to be off:** A1's fundamental still a little strong; middle C's fundamental too weak; A6 far too quiet against middle C at pp and mf (7.5).
+
+## 7.5 Fitting the built-in piano
+
+- **Listen for:** chords with the unisons detuned 1.2 cents (your choice, up from 0.5): do held chords' beats sweep like a synthesizer again, as at 1 cent before? Then the hammers: the middle a touch softer-edged (its felt about half as stiff), the bass struck a little nearer the end.
+- **Render:** a held C major chord in the middle (C4, E4, G4) and one an octave lower, at mf, 5 s each; single notes A1, C4, A5 at pp, mf and ff.
+- **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.C4.aiff`) and bitKlavier's Piano Bar (`bitklavier-pianobar/C4v8.wav`).
+- **Measured instead:** the comparison: 115 of 285 measurements outside the references' range (140 before), decay gaps 59 to 48, balance 54 to 39.
+- **Still known to be off:** A4 too quiet against middle C (the rim's dip); A6 far too quiet; the felt's stiffness and exponent, and the strike position and mass, which the references can't tell apart (7.6).

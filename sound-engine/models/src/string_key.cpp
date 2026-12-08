@@ -566,10 +566,17 @@ using Motion = std::array<std::array<float, chunkSize>, maxModes>;
 /// The most substeps a sample the strike takes, however stiff the felt.
 constexpr std::size_t maxSubsteps = 256;
 
+/// The fewest substeps a sample the strike takes: one leaves the strings' fastest partials, which
+/// turn most of the way round in a sample, pushed by a force held a whole sample, and A0 struck
+/// hard by the fitted hammers (7.5), its flatter felt firm from the first touch, came out 3.5%
+/// slower than eight times as many substeps would have it.
+constexpr std::size_t minSubsteps = 2;
+
 /// How far the stiffest contact may turn in one substep, in radians: well inside the 2 at which
 /// the felt's force, updated a step at a time, would start feeding the strike energy, and close
-/// enough that eight times the substeps change the strike by under 3% (the hammer tests).
-constexpr double maxContactTurn = 0.4;
+/// enough that eight times the substeps change the strike by under 3% (the hammer tests): 0.4
+/// stopped short of that for C8 struck hard by the fitted hammers (7.5).
+constexpr double maxContactTurn = 0.2;
 
 /// The longest the hammer is followed after a strike, in seconds.
 constexpr double maxFlight = 0.05;
@@ -593,7 +600,7 @@ std::size_t strikeSubsteps(const Hammer& hammer, double speed, double stringGive
     const double give = (1.0 / hammer.mass) + stringGive;
     const double turn = std::sqrt(felt * give) / sampleRate;
     const double substeps = std::ceil(turn / maxContactTurn);
-    return std::clamp(static_cast<std::size_t>(substeps), std::size_t{1}, maxSubsteps);
+    return std::clamp(static_cast<std::size_t>(substeps), minSubsteps, maxSubsteps);
 }
 
 /// `key` struck by a hammer flying at `speed` metres per second (see `strike`).

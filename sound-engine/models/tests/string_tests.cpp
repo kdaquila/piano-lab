@@ -439,12 +439,13 @@ TEST_CASE("a held string decays by what it loses inside it, to the air and to th
     const auto loss = [&](int note, int number) {
         return bridgeLoss(config, note, pitch(note), number, bridgeOf(note));
     };
-    // Clear of the board's modes, to within a couple of percent: the board gives a little
-    // differently at the frequency the partial rings at.
+    // Clear of the board's modes, to within a few percent: the board gives a little differently
+    // at the frequency the partial rings at, and its modes, less damped since 7.5 (loss 0.0119),
+    // sway its mobility a little more between them (C6 by 2.2%).
     for (const int note : {ec::lowestNote, 48, 63, 84}) {
         INFO("note " << note);
         CHECK(share(note, 1) > 0.0);
-        CHECK_THAT(loss(note, 1), WithinRel(share(note, 1), 0.02));
+        CHECK_THAT(loss(note, 1), WithinRel(share(note, 1), 0.03));
     }
     // Above the modes solved, where the board is smooth, exactly: C8.
     CHECK_THAT(loss(ec::highestNote, 1), WithinRel(share(ec::highestNote, 1), 1e-9));

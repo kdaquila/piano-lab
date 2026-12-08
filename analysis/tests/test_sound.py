@@ -592,8 +592,10 @@ def test_the_partials_are_as_loud_as_the_strike_leaves_them(midi: int, tmp_path:
 
 def test_a_strike_cant_sound_the_partials_with_a_node_where_it_lands(tmp_path: Path) -> None:
     """A0 struck at 1/8 of its length: the 8th and 16th partials are missing, while their
-    neighbours sound. A stiff string's mode shapes are sines, as a flexible one's are."""
-    played = play([Note(21, start=0.0, beats=1.5)], tmp_path, HAMMER)
+    neighbours sound. A stiff string's mode shapes are sines, as a flexible one's are. (Set here:
+    the built-in strike, fitted in step 7.5, lands a little nearer the end.)"""
+    struck = "[hammer]\nstrikePosition = [[21, 0.125]]\n"
+    played = play([Note(21, start=0.0, beats=1.5)], tmp_path, HAMMER + struck)
     (note,) = played.report.notes
     numbers = {partial_number(21, p.hz) for p in note.partials}
     assert {7, 9, 15, 17} <= numbers
