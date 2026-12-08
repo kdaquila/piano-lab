@@ -198,7 +198,7 @@ export function unitSuffix(info: SettingInfo): string {
     return info.unit ? ` ${info.unit}` : '';
 }
 
-/** Says that `value` is out of the setting's range, e.g. "string.gain: 2 is outside 0-1". */
+/** Says that `value` is out of the setting's range, e.g. "string.gain: 20 is outside 0.001-10". */
 export function outOfRange(info: SettingInfo, value: number): string {
     const unit = unitSuffix(info);
     const min = numberText(info, info.min ?? -Infinity);

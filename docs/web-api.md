@@ -16,7 +16,7 @@ piano-lab's web API is how every client talks to the piano, piano-lab's own web 
 ## Errors
 Every failed request answers with the same shape, and an HTTP status that matches its `code`:
 ```json
-{ "error": { "code": "refused", "message": "string.gain: 7 is outside 0-1" } }
+{ "error": { "code": "refused", "message": "string.gain: 12 is outside 0.001-10" } }
 ```
 
 | `code` | Status | Meaning |
@@ -90,11 +90,11 @@ Every setting's description, for drawing controls:
   {
     "name": "string.gain",
     "kind": "number",
-    "min": 0,
-    "max": 1,
+    "min": 0.001,
+    "max": 10,
     "unit": "",
-    "description": "Peak amplitude of one key at full velocity",
-    "defaultValue": 0.25,
+    "description": "The whole piano's level",
+    "defaultValue": 1,
     "integer": false,
     "restartsDevices": false,
     "startupOnly": false

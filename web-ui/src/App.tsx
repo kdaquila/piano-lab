@@ -34,6 +34,15 @@ export function formatStiffness(scale: number): string {
     return scale === 0 ? 'Harmonic' : `${Math.round(scale * 100)}%`;
 }
 
+/**
+ * The volume for people, in decibels: 0 dB is where the loudest key played alone just reaches
+ * full scale; above it the output's limiter keeps the loudest strikes inside it.
+ */
+export function formatVolume(gain: number): string {
+    const db = Math.round(20 * Math.log10(gain));
+    return db > 0 ? `+${db} dB` : `${db} dB`;
+}
+
 interface Props {
     /** A pairing code from the page's address (a QR code's), for the pairing screen. */
     pairCode?: string | undefined;
@@ -76,7 +85,7 @@ function Piano(): ReactNode {
                         <SettingSlider
                             name="string.gain"
                             label="Volume"
-                            format={(gain) => `${Math.round(gain * 100)}%`}
+                            format={formatVolume}
                             extra={<LevelMeter />}
                         />
                         <SettingSlider name="string.releaseT60" label="Release" />

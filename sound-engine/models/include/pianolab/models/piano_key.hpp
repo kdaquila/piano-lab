@@ -51,10 +51,11 @@ using PianoKeyboard = engine_core::Keyboard<PianoKey, BoardSound>;
 using StringKeyboard = engine_core::Keyboard<PianoKey>;
 
 /// The pressure at an ear, in pascals, that a sample of 1 is when `string.gain` is 1: the
-/// loudest strike a single key gives an ear at the bench, played as hard as it goes (C6 to C7 on
-/// the built-in grand, about 6 Pa, 110 dB SPL as a peak). So at any gain the loudest key played
-/// alone peaks at about the gain, as `string.gain` meant before the board was heard.
-inline constexpr double fullScalePressure = 6.0;
+/// loudest strike a single key gives an ear at the bench, played as hard as it goes (D6 on the
+/// built-in grand, about 15 Pa, 117 dB SPL as a peak; measured after step 7.6, where it had been
+/// 6 Pa since the board was first heard). So at any gain the loudest key played alone peaks at
+/// about the gain.
+inline constexpr double fullScalePressure = 15.0;
 
 /// The whole piano's configuration: everything needed to build a `PianoKeyboard`. The defaults
 /// are the built-in settings; user settings are merged over them before validation (step 0.5).

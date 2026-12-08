@@ -1,4 +1,4 @@
-# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5): the work
+# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5 and 7.7): the work
 # list for 7.6. Each is expected to fail; take one off once it passes. Note, loudness, quantity:
 A1 pp balance 2
 A1 pp balance 3
@@ -113,3 +113,7 @@ A5 mf level
 A5 ff level
 A6 pp level
 A6 mf level
+# Measured since 7.7, whose recalibration renders 4 dB louder (they were too quiet to measure):
+A4 pp balance 5
+A4 pp decay 5
+A6 mf balance 2

@@ -117,10 +117,13 @@ inline constexpr double audibleStretch = 1e-3;
 
 /// Settings shared by every string. The defaults are the built-in settings.
 struct StringConfig {
-    /// The whole piano's level: what a sample of 1 is, as a fraction of `fullScalePressure` at the
-    /// player's ears. How loud each key is against the others comes from the physics; this only
-    /// sets where it all sits. A change fades in at once (`BoardSound`).
-    double gain = 0.25;
+    /// The whole piano's level (the volume): what a sample of 1 is, as a fraction of
+    /// `fullScalePressure` at the player's ears. At 1 the loudest key played alone just reaches
+    /// full scale; above it, the live output's limiter (`engine_core::limit`) keeps the loudest
+    /// strikes and chords inside it, so the notes can be played as loud as a room needs: a strike's
+    /// peak stands 14 to 16 dB above its note. How loud each key is against the others comes from
+    /// the physics; this only sets where it all sits. A change fades in at once (`BoardSound`).
+    double gain = 1.0;
     /// How long a note takes to fall by 60 dB once the damper is on it (the key is released),
     /// in seconds. A string that dies faster by itself keeps its own pace.
     double releaseT60 = 0.25;
@@ -173,8 +176,8 @@ inline constexpr std::tuple stringConfigFields{
     engine_core::Field<StringConfig, double>{
         .name = "gain",
         .member = &StringConfig::gain,
-        .min = 0.0,
-        .max = 1.0,
+        .min = 0.001,
+        .max = 10.0,
         .unit = "",
         .description = "The whole piano's level",
     },

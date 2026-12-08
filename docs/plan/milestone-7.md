@@ -27,6 +27,7 @@ So this milestone takes real recordings as the reference. The engine keeps defin
 | [7.4](#74-the-board-radiates-from-both-faces) | The board radiates from both faces: its top and its underside, which cancel in the bass, round the rim | Done |
 | [7.5](#75-fitting-the-built-in-piano) | Fitting the built-in piano: its physical settings fitted to the references within physical ranges | Done |
 | [7.6](#76-what-still-disagrees) | What still disagrees: the mismatches no setting closes, as clues to missing physics | Done |
+| [7.7](#77-loud-enough) | Loud enough: the level recalibrated, a limiter on the output, and the volume up to +20 dB | Done |
 
 **Decided before building it** (for the whole milestone):
 - **Recordings are the reference, measured, never played** (the owner's choice). A piano has too many parameters to land on a realistic sound from first principles alone: felt, damping and radiation are values only a real instrument can tell. So the model's physical settings are fitted to recordings, and a mismatch no setting closes is a sign of physics that's missing. The output is never filtered or equalised toward a recording, which would hide that sign and break [derive, don't add knobs](../vision.md#the-pianos-settings-describe-the-piano-derive-the-rest).
@@ -186,3 +187,24 @@ So this milestone takes real recordings as the reference. The engine keeps defin
 
 **Acceptance checks:**
 - The review is in the plan, each mismatch with its measurement and its suspected cause. *Done: six causes, ranked, above; the confounded settings profiled.*
+
+## 7.7 Loud enough
+
+**What:** the piano as loud as a room needs, without clipping (the owner's request, 2026-12-07: "even on 100% and my monitor speaker at max and playing at max key velocity, it's all still quite quiet", for many steps).
+
+**Why it was quiet,** measured: at the old full volume (`string.gain` 1), single keys at full velocity peaked near full scale (A1 −1.8 dBFS, C4 −3.7), but their first second averaged only −15 to −22 dBFS, as a strike's first instant stands 14 to 16 dB above its note. And the treble already passed full scale (C6 +8 dBFS, a C major chord +3), so the volume couldn't go higher without clipping. The level's calibration had drifted: `fullScalePressure` assumed the loudest key gives about 6 Pa at the ears, but after milestone 7's hammers and board it's D6 at 15.4 Pa.
+
+**Includes:**
+- **The level recalibrated:** a sample of 1 is 15 Pa at the ears at volume 1, so the loudest key played alone just reaches full scale there.
+- **A limiter on the live output** (`engine_core/limiter.hpp`, applied as the audio service hands the device its block): the moment a sample would pass 0.95 of full scale it turns both ears down by just enough, at once, and lets them back up with a 0.1 s time constant. It adds no latency. What's recorded is what's heard.
+- **The volume** goes from −60 dB to +20 dB (`string.gain` 0.001 to 10), shown in decibels on a logarithmic slider. The built-in volume is 0 dB (1).
+
+**Decided** (the owner chose the limiter and the louder range over recalibrating alone; the rest Claude's calls during the unattended run, for the owner's review):
+- **Only the live output is limited.** A render is floating point, which never clips, and stays the piano's exact sound for the analysis and the fit to measure. The sound-quality tests play at volume 2.5, the same sound as volume 1 before the recalibration.
+- **No lookahead:** a lookahead limiter turns down before a peak and so is gentler, but delays every note by its look; a piano under the fingers can't spare it. So it turns down instantly, which can slightly roughen a strike it catches; at 0 dB it catches only chords.
+- **Renders follow the new calibration:** at the built-in volume a render is now 4 dB louder than before (1/15 against 0.25/6). Five reference checks that were too quiet to measure now are; two land within the references, three join the [known gaps](../../analysis/tests/reference_gaps.txt) (A4 pp balance and decay of the 5th partial, A6 mf balance of the 2nd), all among the treble and A4 gaps 7.6 already ranked.
+- **A user's volume isn't converted:** a volume set before the recalibration now plays 8 dB quieter (it meant 6 Pa, now 15). Turning it up is one slider.
+
+**Acceptance checks:**
+- At the loudest volume, a chord struck as hard as it goes comes out inside full scale, and below the ceiling the output is untouched. *Done, tested: the live output at +20 dB under C3, G3, C4, E4, G4 and D6 at velocity 127 peaks at the ceiling and no higher; a sine below it passes through unchanged, the same in one block or many.*
+- The owner finds it loud enough. *On the [listening list](listening-list.md).*

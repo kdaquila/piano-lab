@@ -458,9 +458,9 @@ describe('settingsText', () => {
     });
 
     it('reads -0.0 as 0, so the file written for it reads back the same', () => {
-        const loaded = parseSettings('[string]\ngain = -0.0\n', 'settings.toml', schema);
+        const loaded = parseSettings('[string]\ninharmonicity = -0.0\n', 'settings.toml', schema);
         if ('error' in loaded) throw new Error(loaded.error);
-        expect(Object.is(loaded.values.get('string.gain'), 0)).toBe(true);
+        expect(Object.is(loaded.values.get('string.inharmonicity'), 0)).toBe(true);
     });
 
     it('reads back whatever it writes, exactly', () => {
@@ -685,7 +685,7 @@ describe('withChanges', () => {
         const changed = withChanges(
             builtIn,
             {
-                'string.gain': 2,
+                'string.gain': 20,
                 'string.gian': 0.5,
                 'tuning.a4Hz': 'high',
                 'audio.sampleRate': 1,
@@ -704,7 +704,7 @@ describe('withChanges', () => {
                 'audio.bufferSize: expected a whole number, 0 or more, found 64.5',
                 'midi.inputs: expected a list of names, found text',
                 'tuning.a4Hz: expected a number, found text',
-                'string.gain: 2 is outside 0-1',
+                'string.gain: 20 is outside 0.001-10',
                 'render.maxBlock: 0 samples is outside 1-8192 samples',
                 "unknown setting 'render.sampleRate'",
                 "unknown setting 'string.gian'",
@@ -881,8 +881,10 @@ describe('SettingsStore', () => {
             applied.push(changes);
             return Promise.resolve({ ...settings.values(), ...changes });
         });
-        expect(settings.check({ 'string.gain': 7 })).toBe('string.gain: 7 is outside 0-1');
-        await expect(settings.change({ 'string.gain': 7 })).rejects.toBeInstanceOf(SettingsRefused);
+        expect(settings.check({ 'string.gain': 70 })).toBe('string.gain: 70 is outside 0.001-10');
+        await expect(settings.change({ 'string.gain': 70 })).rejects.toBeInstanceOf(
+            SettingsRefused,
+        );
         expect(applied).toEqual([]);
 
         await settings.change({ 'string.gain': 0.4 });
@@ -1003,7 +1005,7 @@ describe('SettingsStore', () => {
 
     it('records only settings it knows, and only real changes', async () => {
         const { settings, file } = await store(undefined);
-        settings.record({ 'string.gain': 0.25, 'midi.inputs': [], 'other.thing': 3 });
+        settings.record({ 'string.gain': 1, 'midi.inputs': [], 'other.thing': 3 });
         await settings.flush();
         expect(await readFile(file, 'utf8')).toBe(starterSettings(schema));
         expect('other.thing' in settings.values()).toBe(false);

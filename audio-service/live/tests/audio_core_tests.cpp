@@ -2,6 +2,7 @@
 // recorder and monitor: the audio service's live pipeline, tested without any hardware.
 
 #include <pianolab/engine_core/keyboard.hpp>
+#include <pianolab/engine_core/limiter.hpp>
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/engine_core/render_offline.hpp>
 #include <pianolab/live/audio_core.hpp>
@@ -564,11 +565,35 @@ TEST_CASE("the peak is the loudest sample since it was last taken") {
     for (const float sample : output) {
         loudest = std::max(loudest, std::abs(sample));
     }
-    // Plainly sounding: A4 struck hard peaks at about 0.09 (the loudest keys, C6 to C7, at about
-    // the gain).
+    // Plainly sounding: A4 struck hard peaks at about 0.15 (the loudest key, D6, at about the
+    // gain).
     CHECK(loudest > 0.05F);
     CHECK(live::takePeak(*links) == loudest);
     CHECK(live::takePeak(*links) == 0.0F); // taken
+}
+
+TEST_CASE("at the loudest volume the output stays inside full scale") {
+    // 20 dB above where the loudest key alone reaches full scale, a chord struck as hard as it
+    // goes would pass it many times over; the limiter keeps what the device gets inside it.
+    models::PianoConfig config;
+    config.render.sampleRate = sampleRate;
+    config.render.maxBlock = maxBlock;
+    config.string.gain = 10.0;
+    const auto validated = models::validate(config);
+    REQUIRE(validated.errors.empty());
+    auto links = live::makeAudioLinks(1);
+    auto state = live::makeAudioState(validated.config, &pianolab::testing::builtInBoard());
+    for (const int note : {48, 55, 60, 64, 67, 86}) {
+        live::receiveMidi(*links, 0, noteOnBytes(note, 127), 0.0);
+    }
+    const auto output = play(state, *links, 40);
+    float loudest = 0.0F;
+    for (const float sample : output) {
+        loudest = std::max(loudest, std::abs(sample));
+    }
+    CHECK(loudest <= ec::limiterCeiling);
+    CHECK(loudest > 0.9F * ec::limiterCeiling); // and it was needed
+    CHECK(live::takePeak(*links) == loudest);
 }
 
 TEST_CASE("a block counts as late only when rendering it took longer than it lasts") {
