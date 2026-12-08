@@ -1,17 +1,19 @@
 import ast
 
-from tests.style.limits import PROJECT_ROOT
+from tests.style.limits import PACKAGE_FOLDER, PROJECT_ROOT
 from tests.style.source_files import source_files
 
 
 def test_every_file_holds_at_most_one_function_or_class() -> None:
-    """Each file defines at most one function or class, and no function hides another inside it.
+    """Each package file defines at most one function or class, and none hides another inside it.
 
-    Style rule 1. Files of constants and empty package markers define none, which is fine.
+    Style rule 1; tests are exempt. Constants files and package markers define none, which is fine.
     A class's own methods are allowed, since a class (rare) is one definition.
     """
     problems: list[str] = []
     for path in source_files():
+        if not path.is_relative_to(PACKAGE_FOLDER):
+            continue
         tree = ast.parse(path.read_text(encoding="utf-8"))
         name = path.relative_to(PROJECT_ROOT)
 

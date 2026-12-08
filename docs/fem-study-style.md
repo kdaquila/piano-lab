@@ -14,6 +14,8 @@ The FEM study (`fem-study/`) is the owner's hands-on lane of the offline finite-
 - **Constants are grouped by theme** in their own files (steel's properties together, one string's dimensions together), not one per file.
 - **Folders group by topic** (`theory/`, `beam/`, `stepping/`, ...), so the tree reads as a table of contents.
 - **Tests mirror the tree:** `tests/theory/test_inharmonicity.py` tests `theory/inharmonicity.py`.
+- **One physical quantity, one function.** A simple equation's function is a one-line `return`. When an equation has an intermediate quantity worth a name (the wave speed inside f0, the bending stiffness inside B), that quantity becomes its own function and is passed in, rather than computed as a local variable.
+- **Tests are exempt from this rule.** The rules exist so the owner can read the code, and the owner doesn't plan to read the tests, so a test file may hold several tests and their helpers.
 
 ### 2. Functions are 100 lines or fewer
 - Counted from the `def` line to the function's last line, **not counting the docstring**, so documenting well never costs anything. Blank lines and comments count.
