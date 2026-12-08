@@ -70,7 +70,14 @@ npm run render -- <file> --settings <an empty file>
 
 ## 8.3 Where the sound goes
 
-- **Nothing to hear yet:** the directivity changes no render; the room (milestone 9) will be fed from it. Look instead: `npm run directivity` draws each band from above and from the player, with the lid off and on the full stick.
+- **Nothing to hear yet:** the directivity changes no render; the room (milestone 10) will be fed from it. Look instead: `npm run directivity` draws each band from above and from the player, with the lid off and on the full stick.
 - **Look for:** the treble shaded straight up by the open lid and thrown out to the treble side, about level with the board; the bass about the same all round.
 - **Measured instead:** with the lid up, 4 and 8 kHz are 7.6 dB weaker near straight up and about 2 dB stronger out to the treble side than back to the spine; each band's power within 0.4 dB of the lidless board's.
 - **Left out:** the bass going round the lid, where the knife edge is only a rough guide (a lobe at 63 Hz); several reflections between the lid and the board.
+
+## 9.1 Uneven unisons
+
+- **Listen for:** the "waah": middle C and A4 held for a few seconds at mf, against the main branch's build. The upper partials shouldn't dip to nothing and swell back within the first second any more. Then `hammer.unevenness` at 20 and 40: a longer, quieter tail after the first fall?
+- **Render:** middle C and A4 struck alone at mf and held 6 s, each on this branch and on main, and on this branch at each unevenness.
+- **Beside it:** Iowa's Steinway B (`iowa/`) and bitKlavier's Steinway D (`bitklavier-pianobar/`) at the same notes and loudness.
+- **Measured instead:** 115 measurements outside the references' spread, from 120; 45 decays outside, from 51; no compared partial rising in its first second. The middle's upper partials still fall too slowly (5 to 10 dB/s, the references 9 to 37), the next step's work.

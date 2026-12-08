@@ -15,7 +15,7 @@ So this milestone takes real recordings as the reference. The engine keeps defin
 **What it won't sound like yet.** The piano should sound like a real one heard close up, dry. Later milestones still have to add this:
 - Sympathy between the strings (6.6, which follows this milestone).
 - The rim and the lid, and how the piano throws its sound around (milestone 8).
-- The room (milestone 9).
+- The room (milestone 10).
 
 ## Steps
 

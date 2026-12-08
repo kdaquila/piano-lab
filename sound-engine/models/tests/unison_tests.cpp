@@ -58,10 +58,11 @@ std::complex<double> shareOf(const models::StringConfig& config, int note, doubl
            models::feltMobility(bridgeOf(note), frequency);
 }
 
-/// `models::unison` on the built-in board.
-models::Unison unisonOnBoard(const models::StringConfig& config, int note, double pitch,
-                             int number) {
-    return models::unison(config, note, pitch, number, bridgeOf(note));
+/// `models::unison` on the built-in board, struck as `weights` has it.
+models::Unison
+unisonOnBoard(const models::StringConfig& config, int note, double pitch, int number,
+              const std::array<double, models::maxStrings>& weights = models::evenStrike) {
+    return models::unison(config, note, pitch, number, bridgeOf(note), weights);
 }
 using Catch::Matchers::WithinAbs;
 using Catch::Matchers::WithinRel;
@@ -94,14 +95,17 @@ models::KeyBridge rigid() {
 /// string's displacement x_i (as a complex amplitude) obeys x_i' = d_i x_i - b sum x_j - q, d_i its
 /// own -loss + i omega and b the bridge's share, less the board's mode nearest ringing with them,
 /// which is worked out with them: its motion q obeys q' = p q + g sum x_j, p its pole and g the
-/// strings' T / L times its residue (`models::resonance`). Every string starts at 1 (a strike
-/// moves them alike), the board at rest; returns the strings' average at each of `times`, in
-/// seconds, by fourth-order Runge-Kutta in small steps, turning with the strings' average
-/// frequency so the steps stay small beside what changes.
-std::vector<Complex> coupledStrings(const models::StringConfig& config, int note, double pitch,
-                                    int number, std::span<const double> times) {
+/// strings' T / L times its residue (`models::resonance`). Each string starts at its weight in
+/// `weights` (a strike's push, split as the hammer splits it; all 1, alike), the board at rest;
+/// returns the strings' average at each of `times`, in seconds, by fourth-order Runge-Kutta in
+/// small steps, turning with the strings' average frequency so the steps stay small beside what
+/// changes.
+std::vector<Complex>
+coupledStrings(const models::StringConfig& config, int note, double pitch, int number,
+               std::span<const double> times,
+               const std::array<double, models::maxStrings>& weights = models::evenStrike) {
     const std::size_t strings = models::stringCount(config, note);
-    const double detune = ec::curveAt(config.unisonDetune, note);
+    const auto offsets = models::unisonOffsets(config, note);
     Complex bridge = shareOf(config, note, pitch, number);
     const double b = models::inharmonicity(config, note, pitch);
     const double frequency = pitch * models::partialRatio(number, b);
@@ -119,8 +123,8 @@ std::vector<Complex> coupledStrings(const models::StringConfig& config, int note
     const double own = models::decayRate(config, note, pitch, number, rigid());
     std::vector<Complex> d;
     for (std::size_t i = 0; i < strings; ++i) {
-        const double f = pitch * std::exp2(models::stringOffset(strings, i, detune) / 1200.0) *
-                         models::partialRatio(number, b);
+        const double f =
+            pitch * std::exp2(offsets.at(i) / 1200.0) * models::partialRatio(number, b);
         d.emplace_back(-own, 2.0 * std::numbers::pi * f);
     }
     Complex centre{};
@@ -148,7 +152,11 @@ std::vector<Complex> coupledStrings(const models::StringConfig& config, int note
         return x;
     };
     constexpr double step = 1e-4;
-    std::vector<Complex> x(strings, Complex{1.0, 0.0});
+    std::vector<Complex> x;
+    x.reserve(strings + 1);
+    for (std::size_t i = 0; i < strings; ++i) {
+        x.emplace_back(weights.at(i), 0.0);
+    }
     x.emplace_back();
     double t = 0.0;
     std::vector<Complex> result;
@@ -172,22 +180,26 @@ std::vector<Complex> coupledStrings(const models::StringConfig& config, int note
     return result;
 }
 
-/// The strings' average at `t` seconds after a push of 1, from the unison's modes.
-Complex fromModes(const models::Unison& unison, double t) {
+/// The strings' average at `t` seconds after a push of 1, from the unison's modes: split evenly,
+/// or with `struck`, as the hammer's weights split it.
+Complex fromModes(const models::Unison& unison, double t, bool struck = false) {
     Complex sum{};
     for (std::size_t e = 0; e < unison.count; ++e) {
         const models::UnisonMode& mode = unison.modes.at(e);
         const Complex lambda{-mode.decayRate, 2.0 * std::numbers::pi * mode.frequency};
-        sum += Complex{mode.shareRe, mode.shareIm} * std::exp(lambda * t);
+        const Complex share =
+            struck ? Complex{mode.struckRe, mode.struckIm} : Complex{mode.shareRe, mode.shareIm};
+        sum += share * std::exp(lambda * t);
     }
     return sum;
 }
 
-/// The shares of `unison`'s modes, added up.
-Complex shares(const models::Unison& unison) {
+/// The shares of `unison`'s modes, added up: even, or with `struck`, the hammer's.
+Complex shares(const models::Unison& unison, bool struck = false) {
     Complex sum{};
     for (std::size_t e = 0; e < unison.count; ++e) {
-        sum += Complex{unison.modes.at(e).shareRe, unison.modes.at(e).shareIm};
+        const models::UnisonMode& mode = unison.modes.at(e);
+        sum += struck ? Complex{mode.struckRe, mode.struckIm} : Complex{mode.shareRe, mode.shareIm};
     }
     return sum;
 }
@@ -280,6 +292,36 @@ TEST_CASE("a key's strings move as its unison's modes, which share out the strin
                     INFO("at " << times.at(i) << " s");
                     CHECK(std::abs(fromModes(unison, times.at(i)) - exact[i]) < near);
                 }
+                // Struck unevenly (step 9.1), 30% between strings: the shares of the hammer's
+                // push add up to it too, and follow the strings as they move apart.
+                models::HammerConfig hammer;
+                hammer.unevenness = {{ec::lowestNote, 30.0}};
+                const auto weights = models::strikeWeights(hammer, unison.count, note);
+                const models::Unison struck = unisonOnBoard(config, note, pitch, number, weights);
+                CHECK_THAT(shares(struck, true).real(), WithinAbs(1.0, 1e-9));
+                CHECK_THAT(shares(struck, true).imag(), WithinAbs(0.0, 1e-9));
+                const auto moved = coupledStrings(config, note, pitch, number, times, weights);
+                for (std::size_t i = 0; i < times.size(); ++i) {
+                    INFO("struck unevenly, at " << times.at(i) << " s");
+                    CHECK(std::abs(fromModes(struck, times.at(i), true) - moved[i]) < near);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("a hammer that strikes its strings evenly shares its push out as the bridge does") {
+    // With even weights the hammer's shares are the even ones: the strike is as it was before 9.1.
+    const models::StringConfig config;
+    for (const int note : {a1, c4, a4}) {
+        const double pitch = ec::equalTemperament(note, 440.0);
+        for (const int number : {1, 3, 8}) {
+            INFO("note " << note << ", partial " << number);
+            const models::Unison unison = unisonOnBoard(config, note, pitch, number);
+            for (std::size_t e = 0; e < unison.count; ++e) {
+                const models::UnisonMode& mode = unison.modes.at(e);
+                CHECK_THAT(mode.struckRe, WithinAbs(mode.shareRe, 1e-12));
+                CHECK_THAT(mode.struckIm, WithinAbs(mode.shareIm, 1e-12));
             }
         }
     }
@@ -332,8 +374,14 @@ TEST_CASE("near an exceptional point, the unison's modes stay renderable and rig
     // The strings' frequencies half the bridge's share apart each way of their average.
     const double exceptional =
         1200.0 * std::log2(1.0 + (2.0 * bridge / (2.0 * std::numbers::pi * pitch)));
+    // The strings' offsets are drawn (`unisonOffsets`): the setting that puts these two that far
+    // apart.
+    config.unisonDetune = {{ec::lowestNote, 1.0}};
+    const auto drawn = models::unisonOffsets(config, a1);
+    const double gap = std::abs(drawn.at(1) - drawn.at(0));
+    REQUIRE(gap > 0.1);
     for (int j = -20; j <= 20; ++j) {
-        const double detune = exceptional * (1.0 + (j * 2e-4));
+        const double detune = exceptional / gap * (1.0 + (j * 2e-4));
         config.unisonDetune = {{ec::lowestNote, detune}};
         INFO("detune " << detune << " cents");
         const models::Unison unison = unisonOnBoard(config, a1, pitch, 1);
@@ -380,13 +428,61 @@ TEST_CASE("each key has the strings its piano's scale gives it") {
             CHECK(total == 236);
         }
     }
-    // A trichord's strings sit at -d, 0 and +d; a bichord's at -d/2 and +d/2.
-    CHECK(models::stringOffset(3, 0, 1.5) == -1.5);
-    CHECK(models::stringOffset(3, 1, 1.5) == 0.0);
-    CHECK(models::stringOffset(3, 2, 1.5) == 1.5);
-    CHECK(models::stringOffset(2, 0, 1.5) == -0.75);
-    CHECK(models::stringOffset(2, 1, 1.5) == 0.75);
-    CHECK(models::stringOffset(1, 0, 1.5) == 0.0);
+}
+
+TEST_CASE("each key's strings are tuned and struck a little unevenly, its own way every time") {
+    // Step 9.1: drawn once a key from a fixed seed, so every render is the same, within 1.5 times
+    // the setting of the pitch (or of an even share), two of a key's strings about the setting
+    // apart on average across the keyboard, and no two keys alike.
+    models::StringConfig strings;
+    strings.unisonDetune = {{ec::lowestNote, 2.0}};
+    models::HammerConfig hammer;
+    hammer.unevenness = {{ec::lowestNote, 20.0}};
+    double detuned = 0.0;
+    double uneven = 0.0;
+    double pairs = 0.0;
+    std::array<double, models::maxStrings> before{};
+    for (int note = ec::lowestNote; note <= ec::highestNote; ++note) {
+        INFO("note " << note);
+        const std::size_t count = models::stringCount(strings, note);
+        const auto offsets = models::unisonOffsets(strings, note);
+        const auto weights = models::strikeWeights(hammer, count, note);
+        CHECK(offsets == models::unisonOffsets(strings, note));
+        CHECK(weights == models::strikeWeights(hammer, count, note));
+        if (count > 1) {
+            CHECK(offsets != before);
+            before = offsets;
+        }
+        double sum = 0.0;
+        for (std::size_t i = 0; i < models::maxStrings; ++i) {
+            if (i >= count) {
+                CHECK(offsets.at(i) == 0.0);
+                CHECK(weights.at(i) == 0.0);
+                continue;
+            }
+            CHECK(std::abs(offsets.at(i)) <= 3.0);
+            CHECK(weights.at(i) > 0.6);
+            CHECK(weights.at(i) < 1.4);
+            sum += weights.at(i);
+            for (std::size_t j = 0; j < i; ++j) {
+                detuned += std::abs(offsets.at(i) - offsets.at(j));
+                uneven += std::abs(weights.at(i) - weights.at(j));
+                pairs += 1.0;
+            }
+        }
+        CHECK_THAT(sum, WithinAbs(static_cast<double>(count), 1e-12));
+        if (count == 1) {
+            CHECK(offsets.at(0) == 0.0);
+            CHECK(weights.at(0) == 1.0);
+        }
+    }
+    CHECK_THAT(detuned / pairs, WithinRel(2.0, 0.15));
+    CHECK_THAT(uneven / pairs, WithinRel(0.2, 0.15));
+    // At its least, 0.01%, a hammer strikes evenly to a hundredth of a percent.
+    hammer.unevenness = {{ec::lowestNote, 0.01}};
+    for (const double weight : models::strikeWeights(hammer, 3, c4)) {
+        CHECK_THAT(weight, WithinAbs(1.0, 2e-4));
+    }
 }
 
 TEST_CASE("any stringing can be drawn, in whole strings") {
@@ -418,10 +514,12 @@ TEST_CASE("any stringing can be drawn, in whole strings") {
 
 TEST_CASE("a struck unison falls fast at first, then rings on; a single string falls evenly") {
     constexpr double window = 0.02;
-    // C4's three strings, a cent apart: the strings start together and push hard on the bridge,
-    // then drift apart and ring on. Moving together they lose what each loses itself and three
-    // times the bridge's share, so the first fall is near that.
-    const auto three = envelope(held(sineUnisons(1.0), c4, 6.0), window);
+    // D4's three strings, a cent apart on average (they drew 0.41, -0.40 and 0.95 cents from its
+    // pitch, `unisonOffsets`): the strings start together and push hard on the bridge, then
+    // drift apart and ring on. Moving together they lose what each loses itself and three times
+    // the bridge's share, so the first fall is near that. (Two strings drawn close, as C4's are,
+    // 0.38 cents apart, stay together for seconds, and their fall slows later.)
+    const auto three = envelope(held(sineUnisons(1.0), d4, 6.0), window);
     const double first = fall(three, window, 0.05, 0.6);
     const double later = fall(three, window, 4.0, 6.0);
     CHECK(first > 2.0 * later);

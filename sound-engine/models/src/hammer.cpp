@@ -1,10 +1,14 @@
+#include "unison_draw.hpp"
+
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/error.hpp>
 #include <pianolab/models/hammer.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -27,6 +31,25 @@ Hammer hammerFor(const HammerConfig& config, int note) noexcept {
             .stiffness = engine_core::curveAt(config.feltStiffness, note),
             .exponent = engine_core::curveAt(config.feltExponent, note),
             .loss = engine_core::curveAt(config.feltLoss, note)};
+}
+
+std::array<double, maxStrings> strikeWeights(const HammerConfig& config, std::size_t strings,
+                                             int note) noexcept {
+    std::array<double, maxStrings> weights{};
+    const std::size_t count = std::clamp<std::size_t>(strings, 1, maxStrings);
+    constexpr double percent = 0.01;
+    const double spread = 1.5 * engine_core::curveAt(config.unevenness, note) * percent;
+    double sum = 0.0;
+    for (std::size_t i = 0; i < count; ++i) {
+        weights.at(i) =
+            count == 1 ? 1.0
+                       : 1.0 + (spread * detail::unisonDraw(note, i, detail::UnisonDraw::Strike));
+        sum += weights.at(i);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        weights.at(i) *= static_cast<double>(count) / sum;
+    }
+    return weights;
 }
 
 engine_core::Validated<TouchConfig> validate(const TouchConfig& config, std::string_view prefix) {
