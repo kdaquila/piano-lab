@@ -811,11 +811,18 @@ def test_a_struck_unison_falls_fast_then_rings_on(midi: int, tmp_path: Path) -> 
 
 
 def test_a_detuned_unison_beats_and_a_perfect_one_doesnt(tmp_path: Path) -> None:
-    """A4's three strings tuned 8 cents apart (honky-tonk) beat at the difference between
-    neighbours, 2.0 Hz, or between the outer two, 4.1 Hz; tuned alike, they don't beat at all.
-    With one partial a string, the render's level is the fundamental's, measured whole: beats this
-    deep can look like a new note to the onset finder."""
-    neighbours = 440.0 * (2.0 ** (8.0 / 1200.0) - 1.0)
+    """A4's three strings tuned 8 cents apart on average (honky-tonk) beat at the difference
+    between two of them; tuned alike, they don't beat at all. Each string's offset is drawn for
+    the key (step 9.1, `unisonOffsets`): A4's are 0.90, -8.37 and 5.58 cents, so the pairs beat
+    at 2.35, 1.19 and 3.54 Hz. With one partial a string, the render's level is the
+    fundamental's, measured whole: beats this deep can look like a new note to the onset
+    finder."""
+    offsets = (0.90, -8.37, 5.58)
+    pairs = [
+        440.0 * abs(2.0 ** (a / 1200.0) - 2.0 ** (b / 1200.0))
+        for i, a in enumerate(offsets)
+        for b in offsets[i + 1 :]
+    ]
 
     def beat(detune: float, folder: str) -> float | None:
         played = play(
@@ -829,7 +836,7 @@ def test_a_detuned_unison_beats_and_a_perfect_one_doesnt(tmp_path: Path) -> None
 
     honky_tonk = beat(8.0, "honky")
     assert honky_tonk is not None
-    assert min(abs(honky_tonk - neighbours), abs(honky_tonk - 2 * neighbours)) < 0.1
+    assert min(abs(honky_tonk - pair) for pair in pairs) < 0.1
     assert beat(0.01, "perfect") is None
 
 

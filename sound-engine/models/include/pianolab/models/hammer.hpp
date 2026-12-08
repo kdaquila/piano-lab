@@ -4,6 +4,8 @@
 #include <pianolab/engine_core/curve.hpp>
 #include <pianolab/engine_core/keys.hpp>
 
+#include <array>
+#include <cstddef>
 #include <string_view>
 #include <tuple>
 
@@ -95,6 +97,16 @@ struct HammerConfig {
     /// compared measurements by more than an eighth of a margin, so they can't tell its value.
     engine_core::Curve feltLoss{{engine_core::lowestNote, 4.59e-3},
                                 {engine_core::highestNote, 7.31e-7}};
+    /// How unevenly the hammer meets a key's strings, in percent: the typical difference between
+    /// the force two of them take (step 9.1, see `strikeWeights`). Strings never sit exactly level
+    /// under a hammer: a tenth of a millimetre against a squash of about a millimetre, the felt's
+    /// force growing as about its 2.5th power, is about 20%, though no source measures it. Built
+    /// in at its least for now, 0.01%, even to a hundredth of a percent (the owner's choice was 0;
+    /// a curve's values must be positive, as it's drawn through their logarithms): the references
+    /// measure the piano closest without it, as an uneven strike leaves more in the strings moving
+    /// against each other, which ring on, and the middle's upper partials already fall too slowly
+    /// (step 9.1). Once each string's own loss is right, it's measured again.
+    engine_core::Curve unevenness{{engine_core::lowestNote, 0.01}};
 };
 
 /// Every `HammerConfig` setting, declared once: name, range, unit and description.
@@ -151,6 +163,18 @@ inline constexpr std::tuple hammerConfigFields{
         .unit = "s",
         .description = "Loss tau of each hammer's felt (force K (x^p + tau d(x^p)/dt)): more takes "
                        "more of the strike's energy",
+        .replacesLow = {},
+        .replacesHigh = {},
+        .integer = false,
+    },
+    engine_core::CurveField<HammerConfig>{
+        .name = "unevenness",
+        .member = &HammerConfig::unevenness,
+        .min = 0.01,
+        .max = 60.0,
+        .unit = "%",
+        .description = "How unevenly each hammer strikes its key's strings: the typical difference "
+                       "in force between two of them",
         .replacesLow = {},
         .replacesHigh = {},
         .integer = false,
@@ -226,6 +250,25 @@ struct Hammer {
 
 /// MIDI `note`'s hammer.
 [[nodiscard]] Hammer hammerFor(const HammerConfig& config, int note) noexcept;
+
+/// The most strings a key has.
+inline constexpr std::size_t maxStrings = 3;
+
+/// A hammer that strikes every string alike: each takes a weight of 1.
+inline constexpr std::array<double, maxStrings> evenStrike = [] {
+    std::array<double, maxStrings> weights{};
+    weights.fill(1.0);
+    return weights;
+}();
+
+/// How MIDI `note`'s hammer shares its blow among the key's `strings` strings: a weight each, the
+/// first `strings` of them averaging 1, the rest 0 (step 9.1). A real hammer never meets its
+/// strings quite level, so each takes a little more or less than the others. Each weight is drawn
+/// once for the key from a fixed seed, evenly within 1.5 times `unevenness` (as a fraction) of 1,
+/// which puts two of them that far apart on average, and then scaled so they average 1: every
+/// render is the same, and each key has its own. One string takes it all.
+[[nodiscard]] std::array<double, maxStrings> strikeWeights(const HammerConfig& config,
+                                                           std::size_t strings, int note) noexcept;
 
 /// The hammer's speed, in metres per second, for a key struck at `velocity` (0-1, a MIDI velocity
 /// over 127) through `touch`. MIDI velocity 1 gives the slowest hammer and 127 the fastest; between

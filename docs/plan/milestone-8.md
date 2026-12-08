@@ -1,14 +1,14 @@
 # Milestone 8: The piano's body
 
-**Goal:** the board heard as a whole piano throws it: round the rim and off the lid, differently in each direction. Since 6.5 the board has been heard from the player's seat with nothing round it, and since 7.4 its underside reaches the ears by one shortest way round a rim of a set depth. The body is part of the instrument's character, so it belongs to the piano; the room it plays in is milestone 9's.
+**Goal:** the board heard as a whole piano throws it: round the rim and off the lid, differently in each direction. Since 6.5 the board has been heard from the player's seat with nothing round it, and since 7.4 its underside reaches the ears by one shortest way round a rim of a set depth. The body is part of the instrument's character, so it belongs to the piano; the room it plays in is milestone 10's.
 
 **Done when:**
 - The underside's sound round the rim is measured against the whole edge, and the better of the two is kept (8.1: the shortest way stays; the A4 notch waits for the slow reference model).
 - A grand's lid can be closed or open on its stick, and the open lid reflects the top face's sound as a real lid does, measured against the binaural head at the pianist's seat.
-- How strongly the piano radiates in each direction, at each frequency, is worked out from the same board, rim and lid, and drawn, ready for the room (milestone 9) to be fed by it (8.3: `piano-lab directivity`, drawn by `npm run directivity`).
+- How strongly the piano radiates in each direction, at each frequency, is worked out from the same board, rim and lid, and drawn, ready for the room (milestone 10) to be fed by it (8.3: `piano-lab directivity`, drawn by `npm run directivity`).
 - Everything ringing still fits in half the time budget, and nothing here costs more while playing: the body only changes the gains worked out when the board is solved or the body changes.
 
-**What it won't sound like yet.** The room (milestone 9): the piano is still heard dry, as in an anechoic room, with only what the board, the rim and the lid send to the ears.
+**What it won't sound like yet.** The room (milestone 10): the piano is still heard dry, as in an anechoic room, with only what the board, the rim and the lid send to the ears.
 
 ## Steps
 
@@ -21,7 +21,7 @@
 **Decided before building it** (each Claude's call during the unattended run, for the owner's review):
 - **Measured against what we have.** No open recording measures a grand piano's directivity: the TU Berlin database of instrument directivities (Ackermann, Brinkmann and Weinzierl, 2023, arXiv 2307.02110) has no piano, and studies of grand pianos measure the soundboard, not the lid open and closed. So the rim and the lid are judged against the references milestone 7 already uses (the A4 notch and the levels against middle C, against the close references; the lean, against the binaural head at the seat), and the directivity against what the literature says of it in words: the treble leaves the board most strongly straight up, so the open lid throws it towards the open side, while the bass goes round everything (US patent 4,211,142, "Sound reflector for grand pianos"; room-acoustics lecture notes, arXiv 2111.01900).
 - **The body changes how the board is heard, never how it rings.** Like 7.4's rim depth, the rim's paths and the lid change only the gains from the board's modes and patches to the ears, worked out again when the body changes, and fade in as 6.5's do. So none of it costs anything while playing.
-- **Only grands have a lid here.** An upright's board stands behind its case's back, facing the wall; its top lid is small and over the action, not the board. Until the room brings walls (milestone 9), an upright's board is heard round the rim as 7.4 left it.
+- **Only grands have a lid here.** An upright's board stands behind its case's back, facing the wall; its top lid is small and over the action, not the board. Until the room brings walls (milestone 10), an upright's board is heard round the rim as 7.4 left it.
 
 ## 8.1 The rim
 
@@ -66,7 +66,7 @@
 
 **Includes:**
 - **Directivity, worked out and drawn:** how strongly the piano sends each band of frequencies in each direction round it, at a distance, with the lid off and open (a closed lid isn't modelled, 8.2). Drawn by the analysis (see below).
-- **The total power it sends out:** per band, which the room (milestone 9) needs to know how much of the piano it fills with, and from which side.
+- **The total power it sends out:** per band, which the room (milestone 10) needs to know how much of the piano it fills with, and from which side.
 
 **Acceptance checks:**
 - With the lid open, the treble goes most strongly up and out towards the open side, and the bass about equally everywhere, as the literature describes; taking the lid off takes the treble's lobe away.
@@ -74,7 +74,7 @@
 
 **Decided while building it** (each Claude's call during the unattended run, for the owner's review):
 - **The same ways as the ears, 20 m out.** `models::directivityOf` sends each patch of the board to a far point by the ways `makeBoardSound` and `heardDirectly` use for the ears: the face toward the point straight to it, the other face round the rim in opposite phase, and the top face again off the open lid, with its knife-edge Fresnel factor. The straight way up is shaded where it crosses the lid, by the same factor from the shadow's side; a way off the lid going down past the board's plane is stopped where it crosses inside the case's outline. Below the board's highest solved mode each mode rings alone at 1 m/s and the band's modes add as powers; above it each patch rings alone, its ways adding as powers, the top face reaching only above the board and off the lid, the underside only below (6.5's statistical board). Octave bands from 63 Hz to 8 kHz, every 10 degrees round and in ten bands of 18 degrees up and down, which tile the sphere with none in the board's plane, where its faces' ways part.
-- **Its power is per unit of motion, not what a note plays.** Each band's power is for every mode (or every patch, above the modes) at 1 m/s, so it compares directions and lids, not bands: the modal and the statistical bands aren't on one scale. The room (milestone 9) will weigh it by what is actually ringing.
+- **Its power is per unit of motion, not what a note plays.** Each band's power is for every mode (or every patch, above the modes) at 1 m/s, so it compares directions and lids, not bands: the modal and the statistical bands aren't on one scale. The room (milestone 10) will weigh it by what is actually ringing.
 - **Drawn by the analysis, not the web UI.** `npm run directivity` works it out with the lid off and on the full stick and draws each band from above and from the player (`analysis/pianolab_analysis/directivity.py`), as `npm run analyze` draws a render's spectrogram: it's a measurement for agents and the owner, and the web UI gains nothing to play with from it until the room uses it. It takes a few seconds, its directions shared among the machine's threads, so it isn't worked out live.
 - **What it shows** (the built-in piano): with the lid on the full stick, the 4 and 8 kHz bands are 7.6 dB weaker near straight up (81 degrees) than with no lid, and 1.7 to 2.3 dB stronger out to the treble side than back to the spine, within 27 degrees of the board's plane (the lid at 35 degrees sends what rises straight up out at 20 below the horizontal). The power stays within 0.4 dB of the lidless board's in every band (the lid moves it, it doesn't make or lose it, but for what the case stops). Without the lid the board sends exactly as much up as down, and above its modes the far field summed over the sphere is the baffled patches' power worked out apart, within 0.2 dB.
 - **A limit: the lid at 63 Hz.** The lid adds a lobe at 63 Hz, low out to the treble side, so with it the bass spreads over 6.8 dB round the piano, within about 4 dB of its average. There the lid is about half a wavelength long, where a knife edge's Fresnel factor is only a rough guide; the bass going round the lid would be better worked out by the reference model's boundary elements (milestone 7's slow reference lane). It changes no render: the ears are above the board and in front of the lid.

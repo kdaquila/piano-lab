@@ -81,9 +81,6 @@ namespace pianolab::models {
 /// The most modes a string can have: the upper bound of `StringConfig::detail`.
 inline constexpr std::size_t maxModes = 64;
 
-/// The most strings a key has.
-inline constexpr std::size_t maxStrings = 3;
-
 /// The most modes a key renders: each partial of each of its strings, as the unison's own modes
 /// (see `UnisonModeCoeffs`).
 inline constexpr std::size_t maxKeyModes = maxModes * maxStrings;
@@ -421,9 +418,15 @@ struct StrikeModeCoeffs {
 /// (what's heard) are the sums of the partial's modes. A hammer's push of the strings' average by
 /// x moves each mode by `share` times x, a complex number: the shares of a partial's modes add
 /// up to 1.
+///
+/// The hammer doesn't push the strings evenly (step 9.1, `strikeWeights`), so what it gives them
+/// is shared out by `struckRe` and `struckIm` instead: each mode's share of a push split among the
+/// strings as the hammer's is, which also add up to 1.
 struct UnisonModeCoeffs {
-    double shareRe = 0.0; ///< its share's real part
-    double shareIm = 0.0; ///< and its imaginary part
+    double shareRe = 0.0;  ///< its share's real part
+    double shareIm = 0.0;  ///< and its imaginary part
+    double struckRe = 0.0; ///< its share of the hammer's push, its real part
+    double struckIm = 0.0; ///< and its imaginary part
 };
 
 /// The key's hammer, ready to strike.
@@ -563,6 +566,11 @@ struct StringState {
     /// motion out among them again.
     std::array<ModeState, maxModes> shared{};
     std::size_t sharedCount = 0; ///< the partials in `shared`
+    /// Each partial's shared motion as the hammer met it, before it pushed: when the hammer leaves,
+    /// that part, turned on as the shared motion turns, goes back to the modes as it came from
+    /// them, and only the rest, what the hammer gave, by its uneven shares (step 9.1).
+    std::array<float, maxModes> metRe{};
+    std::array<float, maxModes> metIm{};
     /// True when the modes held anything at the strike, so they ring on under the hammer.
     bool ringingUnderHammer = false;
     HammerState hammer;
@@ -653,10 +661,13 @@ struct Losses {
 /// How many strings MIDI `note`'s key has: 1, 2 or 3, its `strings` curve there, rounded.
 [[nodiscard]] std::size_t stringCount(const StringConfig& config, int note) noexcept;
 
-/// Where string `index` of a key's `strings` strings is tuned, in cents from the key's pitch, with
-/// its strings `detune` cents apart: spread evenly around the pitch, so a trichord's at -detune,
-/// 0 and +detune and a bichord's at -detune/2 and +detune/2.
-[[nodiscard]] double stringOffset(std::size_t strings, std::size_t index, double detune) noexcept;
+/// Where each of MIDI `note`'s strings is tuned, in cents from the key's pitch: the first
+/// `stringCount` of them; the rest 0 (step 9.1). A tuner never sets a unison's strings exactly
+/// apart, so each is off in its own way: drawn once for the key from a fixed seed, evenly within
+/// 1.5 times its `unisonDetune` of the pitch, which puts two of them `unisonDetune` apart on
+/// average. Every render is the same, and each key has its own. A single string is at the pitch.
+[[nodiscard]] std::array<double, maxStrings> unisonOffsets(const StringConfig& config,
+                                                           int note) noexcept;
 
 /// One unison mode of a partial (see `UnisonModeCoeffs`).
 struct UnisonMode {
@@ -664,6 +675,9 @@ struct UnisonMode {
     double decayRate = 0.0; ///< nepers per second, as `decayRate`'s
     double shareRe = 1.0;   ///< its share of a push on the strings' average, as a complex number
     double shareIm = 0.0;   ///< its imaginary part
+    /// Its share of a push split among the strings by the hammer's weights (see `unison`).
+    double struckRe = 1.0;
+    double struckIm = 0.0;
 };
 
 /// The unison modes of a partial: one a string, or fewer where strings are tuned alike (the
@@ -716,8 +730,14 @@ struct Unison {
 /// render faithfully. There the strings' detune for that partial alone is moved by the least that
 /// keeps every share's size below 8 times what it'd be alone, a percent or so of the detune:
 /// hundredths of a cent.
+///
+/// The strings are tuned apart as `unisonOffsets` has them. Each mode's `struck` share is its
+/// share of a push split among the strings by `weights` (averaging 1; all 1, the default, splits
+/// it evenly), watched at their average: by Sherman and Morrison as for the even share, its share
+/// times b sum w_i / (d_i - lambda), which is 1 for an even push.
 [[nodiscard]] Unison unison(const StringConfig& config, int note, double pitch, int number,
-                            const KeyBridge& bridge) noexcept;
+                            const KeyBridge& bridge,
+                            const std::array<double, maxStrings>& weights = evenStrike) noexcept;
 
 /// The pitch MIDI `note`'s strings are tuned to so that, on `bridge`, their struck unison's first
 /// partial (their shared motion, `Unison::sharedFrequency`) sounds at `pitch` hertz, as a tuner

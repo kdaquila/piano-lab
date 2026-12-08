@@ -10,7 +10,7 @@
 
 **What it won't sound like yet.** Notes fade, beat and sing on as a piano's do, and loud bass notes have their bite. Later milestones still have to add these:
 - The soundboard's body, the strike's knock, and the other strings ringing in sympathy (milestone 6). Until then each key's bridge is a stand-in with a measured bridge's give, and the keys don't hear each other.
-- The room (milestone 9).
+- The room (milestone 10).
 
 ## Steps
 
