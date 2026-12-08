@@ -1,0 +1,62 @@
+# Milestone 8: The piano's body
+
+**Goal:** the board heard as a whole piano throws it: round the rim and off the lid, differently in each direction. Since 6.5 the board has been heard from the player's seat with nothing round it, and since 7.4 its underside reaches the ears by one shortest way round a rim of a set depth. The body is part of the instrument's character, so it belongs to the piano; the room it plays in is milestone 9's.
+
+**Done when:**
+- The underside's sound reaches the ears round the whole rim, not by one shortest way, so the two faces no longer cancel sharply at single pitches: the A4 notch the review found (7.6, about 17 measurements) is gone.
+- A grand's lid can be closed or open on its stick, and the open lid reflects the top face's sound as a real lid does, measured against the binaural head at the pianist's seat.
+- How strongly the piano radiates in each direction, at each frequency, is worked out from the same board, rim and lid, and drawn, ready for the room (milestone 9) to be fed by it.
+- Everything ringing still fits in half the time budget, and nothing here costs more while playing: the body only changes the gains worked out when the board is solved or the body changes.
+
+**What it won't sound like yet.** The room (milestone 9): the piano is still heard dry, as in an anechoic room, with only what the board, the rim and the lid send to the ears.
+
+## Steps
+
+| Step | What | Status |
+|---|---|---|
+| [8.1](#81-the-rim) | The rim: the underside heard round the whole edge, over many paths | Not started |
+| [8.2](#82-the-lid) | The lid: closed, or open on its stick, reflecting the top face's sound | Not started |
+| [8.3](#83-where-the-sound-goes) | Where the sound goes: the piano's radiation in every direction, drawn, for the room | Not started |
+
+**Decided before building it** (each Claude's call during the unattended run, for the owner's review):
+- **Measured against what we have.** No open recording measures a grand piano's directivity: the TU Berlin database of instrument directivities (Ackermann, Brinkmann and Weinzierl, 2023, arXiv 2307.02110) has no piano, and studies of grand pianos measure the soundboard, not the lid open and closed. So the rim and the lid are judged against the references milestone 7 already uses (the A4 notch and the levels against middle C, against the close references; the lean, against the binaural head at the seat), and the directivity against what the literature says of it in words: the treble leaves the board most strongly straight up, so the open lid throws it towards the open side, while the bass goes round everything (US patent 4,211,142, "Sound reflector for grand pianos"; room-acoustics lecture notes, arXiv 2111.01900).
+- **The body changes how the board is heard, never how it rings.** Like 7.4's rim depth, the rim's paths and the lid change only the gains from the board's modes and patches to the ears, worked out again when the body changes, and fade in as 6.5's do. So none of it costs anything while playing.
+- **Only grands have a lid here.** An upright's board stands behind its case's back, facing the wall; its top lid is small and over the action, not the board. Until the room brings walls (milestone 9), an upright's board is heard round the rim as 7.4 left it.
+
+## 8.1 The rim
+
+**What:** the board's underside heard round the whole rim, as a real edge sends it.
+
+**Includes:**
+- **Every point of the edge, not the shortest:** 7.4 takes each patch's underside round one point of the board's edge, the nearest, so the two faces interfere sharply at the pitches where that one path's delay puts them in antiphase. A real edge diffracts along its whole length, over paths whose delays spread, which fills such notches in. Here each patch's underside reaches each ear over the whole edge, each piece of it weighted as the edge diffracts it.
+- **The rim's outline from the board's:** the rim follows the board's edge, as the board's mesh already gives it, at `soundboard.rimDepth` below it.
+
+**Acceptance checks:**
+- A4's level against middle C, its partials' balance and its early brightness land within the references' spread (the 7.6 review's second gap), or the gaps left are written up with what's still missing.
+- The stereo picture still has the bass to the left and the treble to the right against the binaural head.
+- The cost while playing is unchanged; the time to rebuild the body when a setting changes is measured and stays short enough to feel live.
+
+## 8.2 The lid
+
+**What:** a grand's lid, closed or open on its stick.
+
+**Includes:**
+- **The lid as a reflector:** a rigid plate the shape of the rim's top, hinged along the straight side, held open at a fixed angle by its stick. It reflects the top face's sound wherever it's large against the wavelength, and lets the bass, much longer than it is wide, go round it.
+- **Closed:** the lid lies on the rim, and the top face's sound reaches the ears through it and round it, much reduced in the treble.
+- **A setting for it:** closed, the short stick or the full stick. The built-in piano is open on the full stick, as concert grands are usually played (how the references' lids were set isn't published). The angles come from a real grand's stick lengths and where they meet the lid, measured from sources when it's built.
+
+**Acceptance checks:**
+- With the lid open, the levels and the lean at the seat stay within the binaural head's spread, or move towards it; the 7.6 review's fifth gap (the lean) is rechecked.
+- Closing the lid makes the treble quieter at the seat, measured, and the bass about as loud.
+
+## 8.3 Where the sound goes
+
+**What:** the piano's radiation in every direction, at each frequency, from the same board, rim and lid.
+
+**Includes:**
+- **Directivity, worked out and drawn:** how strongly the piano sends each band of frequencies in each direction round it, at a distance, with the lid closed and open. Drawn in the web UI beside the board, and measured by the analysis.
+- **The total power it sends out:** per band, which the room (milestone 9) needs to know how much of the piano it fills with, and from which side.
+
+**Acceptance checks:**
+- With the lid open, the treble goes most strongly up and out towards the open side, and the bass about equally everywhere, as the literature describes; closing the lid takes the treble's lobe away.
+- The radiated power, summed over every direction, agrees with the board's radiation as the board's modes give it, with the lid closed and no rim (the same energy two ways).
