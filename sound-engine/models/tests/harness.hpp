@@ -92,7 +92,8 @@ inline engine_core::KeySound atBridge(std::span<float> out) {
     thread_local std::vector<float> right;
     left.assign(out.size(), 0.0F);
     right.assign(out.size(), 0.0F);
-    return {.body = out, .heard = {.left = std::span(left), .right = std::span(right)}};
+    return {
+        .body = out, .heard = {.left = std::span(left), .right = std::span(right)}, .drive = {}};
 }
 
 } // namespace pianolab::models::testing

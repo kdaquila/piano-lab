@@ -14,6 +14,7 @@ add_library(pianolab_models
     src/soundboard_modes.cpp
     src/string_key.cpp
     src/stretch_tuning.cpp
+    src/sympathy.cpp
 )
 add_library(pianolab::models ALIAS pianolab_models)
 target_include_directories(pianolab_models PUBLIC include)
@@ -33,7 +34,7 @@ pianolab_add_tests(pianolab_models_tests
     SOURCES tests/string_tests.cpp tests/unison_tests.cpp tests/hammer_tests.cpp
             tests/stretch_tuning_tests.cpp tests/stretch_tests.cpp tests/vector_unit_tests.cpp
             tests/soundboard_tests.cpp tests/soundboard_modes_tests.cpp
-            tests/bridge_mobility_tests.cpp tests/board_sound_tests.cpp
+            tests/bridge_mobility_tests.cpp tests/board_sound_tests.cpp tests/sympathy_tests.cpp
     LINK pianolab::models
 )
 if(TARGET pianolab_models_tests)

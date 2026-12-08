@@ -51,3 +51,11 @@ npm run render -- <file> --settings <an empty file>
 ## 7.7 Loud enough
 - **Listen for:** at the built-in 0 dB, and turned up to +10 and +20 dB on your monitors: is it loud enough now? Played hard, do loud chords and the treble around D6 stay clean, without a crackle, and does anything sound squashed or pumping after a big chord (the limiter letting go over a tenth of a second)? Your own volume, set before, now plays 8 dB quieter: turn it up.
 - **Measured instead:** at +20 dB, a full-velocity chord with D6 peaks at the limiter's ceiling (0.95) and no higher; below it the output is untouched.
+
+## 6.6 Sympathetic strings
+
+- **Listen for:** with the pedal down, a struck note blooming as the other strings answer it, and ringing on after it's let go; hold C4 down silently, strike C5 and let it go, and C4 sings on; without the pedal, the top octave and a half (no dampers) shimmering along with what's played.
+- **Render:** C5 struck and let go after 0.1 s, with the pedal down and with it up, and with C4 held silently (MIDI); a loud chord with the pedal down, held 6 s.
+- **Beside it:** a real piano with its pedal down, if one is to hand: the references are single notes, damped, so they don't hold sympathy.
+- **Measured instead:** a free C4 answers C5 over ten times as loud as a free C#4; all 88 keys struck with the pedal down die away steadily; a key alone rings as it would with no sympathy at all.
+- **Left out:** the hammer's knock setting the free strings ringing (only partials push partials); the duplex scale.

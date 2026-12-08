@@ -47,14 +47,15 @@ double decayOnBoard(const models::StringConfig& config, int note, double pitch, 
 }
 
 /// The bridge's share for partial `number` of `note`'s strings tuned to `pitch`: their tension
-/// over their length, times the board's mobility at their bridge point at the partial's frequency.
+/// over their length, times the board's mobility at their bridge point at the partial's frequency,
+/// as the strings feel it (`feltMobility`).
 std::complex<double> shareOf(const models::StringConfig& config, int note, double pitch,
                              int number) {
     const double length = pianolab::engine_core::curveAt(config.length, note) / 1000.0;
     const double frequency =
         pitch * models::partialRatio(number, models::inharmonicity(config, note, pitch));
     return models::tension(config, note, pitch) / length *
-           models::mobility(bridgeOf(note), frequency);
+           models::feltMobility(bridgeOf(note), frequency);
 }
 
 /// `models::unison` on the built-in board.

@@ -143,10 +143,10 @@ double ownDecayRate(const StringPhysics& string, double stringTension, int numbe
 }
 
 /// The bridge's share at `frequency` hertz (see `decayRate` and `unison`): the tension over the
-/// length, times the board's mobility there, in 1/s.
+/// length, times the board's mobility there as the strings feel it, in 1/s.
 std::complex<double> bridgeShare(const StringPhysics& string, double stringTension,
                                  const KeyBridge& bridge, double frequency) noexcept {
-    return stringTension / string.length * mobility(bridge, frequency);
+    return stringTension / string.length * feltMobility(bridge, frequency);
 }
 
 } // namespace
@@ -455,6 +455,13 @@ Unison unison(const StringConfig& config, int note, double pitch, int number,
         return free;
     };
     Unison found;
+    if (coupling.resonant) {
+        // Two resonances coupled by g split once g passes half the gap between their decays.
+        const double alone =
+            ownDecayRate(string, stringTension, number, pitch * partialRatio(number, b));
+        const double g = std::sqrt(static_cast<double>(strings) * std::abs(coupling.strength));
+        found.ringsWithBoard = 2.0 * g > std::abs(-coupling.pole.real() - alone);
+    }
     const auto solve = [&](double cents, double& amplification) {
         const auto free = freeAt(cents);
         const auto span = std::span(free).first(strings);
@@ -584,6 +591,11 @@ constexpr double maxFlight = 0.05;
 /// Below this share of the silence threshold a mode is silent beyond hearing: it stops here,
 /// before it decays on into denormals, which are slow on many CPUs.
 constexpr double silentModeShare = 1e-3;
+
+/// The same for a string the board is moving (6.6), which may be building up from far below it:
+/// what one chunk of the board's motion gives a mode at the edge of being heard can be a few
+/// thousandths of the threshold.
+constexpr double stirredModeShare = 1e-6;
 
 /// How many substeps a sample the strike needs to stay stable, at `sampleRate`. The stiffest
 /// contact is at the fastest hammer's deepest squash, which is deepest against a string that
@@ -808,6 +820,41 @@ void stretchString(StringCoeffs& coeffs, const StringPhysics& string, double str
 
 } // namespace
 
+namespace {
+
+/// Sets partial `n`'s part of `sympathy` (see `SympathyCoeffs`): its strings' shared motion,
+/// moving as `struck` says, `weight` newtons on the bridge per metre of it, its strings' modal
+/// mass together `mass`, at `sampleRate`.
+///
+/// The bridge's motion u pushes each string's mode by c u, c = `weight` over the strings, and
+/// the shared motion's velocity by c u / (modal mass), so its state (velocity over omega) by
+/// c u / (m omega) a second: `push`, for a sample.
+void sympathize(SympathyCoeffs& sympathy, std::size_t n, double weight, double mass,
+                const Unison& struck, double sampleRate) noexcept {
+    using std::numbers::pi;
+    const double omega = 2.0 * pi * struck.sharedFrequency;
+    if (!(omega > 0.0) || n >= maxModes) {
+        return;
+    }
+    const double decay = struck.sharedDecayRate / sampleRate;
+    sympathy.turn.at(n) = static_cast<float>(omega / sampleRate);
+    sympathy.decay.at(n) = static_cast<float>(decay);
+    const Complex chunk =
+        std::exp(Complex{-decay, omega / sampleRate} * static_cast<double>(chunkSize));
+    sympathy.chunkRe.at(n) = static_cast<float>(chunk.real());
+    sympathy.chunkIm.at(n) = static_cast<float>(chunk.imag());
+    sympathy.partials = std::max(sympathy.partials, n + 1);
+    if (struck.ringsWithBoard) {
+        // It and the board ring as one, which no fixed gain describes (see
+        // `Unison::ringsWithBoard`).
+        return;
+    }
+    sympathy.push.at(n) = static_cast<float>(weight / mass / omega / sampleRate);
+    sympathy.hold.at(n) = static_cast<float>(std::abs(weight) / std::max(decay, 1e-12));
+}
+
+} // namespace
+
 StringKey makeStringKey(int note, double frequency, const engine_core::Valid<StringConfig>& config,
                         const engine_core::Valid<HammerConfig>& hammer,
                         const engine_core::Valid<TouchConfig>& touch, double sampleRate,
@@ -839,6 +886,7 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
         .silenceThreshold = config->silenceThreshold / hearing.perNewton,
         .stretchPerSquare = 0.0,
         .longitudinal = {},
+        .sympathy = {},
     };
 
     const double damper = std::log(1000.0) / config->releaseT60;
@@ -917,7 +965,11 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
                                     .push = shape / (k * modalMass * omega),
                                     .cosStep = decay * std::cos(omega * step),
                                     .sinStep = decay * std::sin(omega * step)};
+        if (modes.sharedFrequency < sympathyTop) {
+            sympathize(coeffs.sympathy, n, weight, k * modalMass, modes, sampleRate);
+        }
     }
+    coeffs.sympathy.damper = damped;
 
     StringKey key{.coeffs = coeffs, .state = {}};
     stretchString(key.coeffs, string, stringTension, frequency, b, k, sampleRate);
@@ -1007,7 +1059,8 @@ void stretchOf(StringState& state, const StringCoeffs& coeffs) noexcept {
 /// decay has taken it over the last `chunkSize` samples, or wherever it is when the hammer, a
 /// release or new settings changed it between boundaries.
 void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState> modes) noexcept {
-    const double silent = coeffs.silenceThreshold * silentModeShare;
+    const double silent =
+        coeffs.silenceThreshold * (state.stirred ? stirredModeShare : silentModeShare);
     double loudness = 0.0;
     for (std::size_t n = 0; n < modes.size(); ++n) {
         ModeState& mode = modes[n];
@@ -1049,7 +1102,7 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
     }
     // Below the threshold the string has died away, held or not: it stops here, so it falls
     // silent and isn't rendered again until it's struck.
-    if (loudness < coeffs.silenceThreshold && !state.hammer.flying) {
+    if (loudness < coeffs.silenceThreshold && !state.hammer.flying && !state.stirred) {
         for (ModeState& mode : modes) {
             mode.radius = 0.0F;
             mode.cos = 0.0F;
@@ -1406,12 +1459,124 @@ void renderLongitudinal(StringState& state, const Motion* motion, engine_core::K
 
 } // namespace
 
+namespace {
+
+/// What `drive` (see `SympathyCoeffs`) could make the key push on its bridge, in newtons, once its
+/// partials answer it fully.
+double stirring(const SympathyCoeffs& sympathy, std::span<const float> drive) noexcept {
+    double most = 0.0;
+    const std::size_t partials = std::min(sympathy.partials, drive.size() / driveTerms);
+    for (std::size_t n = 0; n < partials; ++n) {
+        const float* terms = drive.data() + (n * driveTerms);
+        most = std::max(most,
+                        static_cast<double>(std::hypot(terms[0], terms[1]) * sympathy.hold.at(n)));
+    }
+    return most;
+}
+
+/// Each partial's shared motion's turn from the stretch's start to the end of the last piece of
+/// it taken (`moveStrings`).
+struct Turning {
+    std::array<float, maxModes> re;
+    std::array<float, maxModes> im;
+};
+
+/// Each partial takes what `drive` (see `SympathyCoeffs`) pushes on its shared motion over the
+/// `length` samples of the stretch from `from` on, carried on to their end; at a chunk's end
+/// (`ends`), it takes all it's been pushed since the modes were last put right, and shares it out
+/// among its unison modes. A string at rest takes its weights, as a strike would give them, so
+/// it's heard. Otherwise it carries it to the stretch's end, where the next takes it up. The
+/// pieces of a stretch are taken in order, from its start. (Its loudness is left to the next time
+/// the modes are put right: a push that could make it heard keeps it rendered till then.)
+void moveStrings(StringState& state, const StringCoeffs& coeffs, std::span<const float> drive,
+                 std::size_t from, std::size_t length, bool ends, Turning& turning) noexcept {
+    const SympathyCoeffs& sympathy = coeffs.sympathy;
+    const std::size_t strings = coeffs.strings;
+    const std::size_t partials = std::min(sympathy.partials, coeffs.modeCount);
+    if (ends && state.soundingModes < coeffs.renderedModes) {
+        for (std::size_t i = state.soundingModes; i < coeffs.renderedModes; ++i) {
+            const ModeCoeffs& mode = coeffs.modes.at(i);
+            state.modes.at(i) = {.cos = 0.0F,
+                                 .sin = 0.0F,
+                                 .radius = 0.0F,
+                                 .weight = mode.weight,
+                                 .left = mode.weight * mode.left,
+                                 .right = mode.weight * mode.right};
+        }
+        state.soundingModes = coeffs.renderedModes;
+    }
+    // Plain loops over the partials, side by side, so the compiler can vectorise them.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    alignas(32) std::array<float, maxModes> pushedRe;
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init)
+    alignas(32) std::array<float, maxModes> pushedIm;
+    // Turned on to the piece's end, p^end: a whole chunk on from the last piece, one more chunk's
+    // turn; otherwise (at most the first and last pieces of a stretch) worked out afresh.
+    if (from > 0 && length == chunkSize) {
+        for (std::size_t n = 0; n < partials; ++n) {
+            const float re =
+                (turning.re[n] * sympathy.chunkRe[n]) - (turning.im[n] * sympathy.chunkIm[n]);
+            turning.im[n] =
+                (turning.re[n] * sympathy.chunkIm[n]) + (turning.im[n] * sympathy.chunkRe[n]);
+            turning.re[n] = re;
+        }
+    } else {
+        const auto end = static_cast<float>(from + length);
+        for (std::size_t n = 0; n < partials; ++n) {
+            const float fade = std::exp(-sympathy.decay[n] * end);
+            const float angle = sympathy.turn[n] * end;
+            turning.re[n] = fade * std::cos(angle);
+            turning.im[n] = fade * std::sin(angle);
+        }
+    }
+    const auto span = static_cast<float>(length);
+    const float mid = static_cast<float>(from) + (0.5F * span);
+    const bool driven = drive.size() >= partials * driveTerms;
+    for (std::size_t n = 0; n < partials; ++n) {
+        float gotRe = state.movedRe[n];
+        float gotIm = state.movedIm[n];
+        if (driven) {
+            const float* terms = drive.data() + (n * driveTerms);
+            gotRe += span * (terms[0] + (mid * (terms[2] + (mid * terms[4]))));
+            gotIm += span * (terms[1] + (mid * (terms[3] + (mid * terms[5]))));
+        }
+        pushedRe[n] = (gotRe * turning.re[n]) - (gotIm * turning.im[n]);
+        pushedIm[n] = (gotRe * turning.im[n]) + (gotIm * turning.re[n]);
+    }
+    state.moving = !ends;
+    if (!ends) {
+        std::copy_n(pushedRe.begin(), partials, state.movedRe.begin());
+        std::copy_n(pushedIm.begin(), partials, state.movedIm.begin());
+        return;
+    }
+    for (std::size_t n = 0; n < partials; ++n) {
+        if (sympathy.push[n] == 0.0F) {
+            continue;
+        }
+        for (std::size_t e = 0; e < strings; ++e) {
+            ModeState& mode = state.modes[(n * strings) + e];
+            const UnisonModeCoeffs& unison = coeffs.unisonModes[(n * strings) + e];
+            const auto shareRe = static_cast<float>(unison.shareRe);
+            const auto shareIm = static_cast<float>(unison.shareIm);
+            mode.cos += (shareRe * pushedRe[n]) - (shareIm * pushedIm[n]);
+            mode.sin += (shareRe * pushedIm[n]) + (shareIm * pushedRe[n]);
+            mode.radius = std::sqrt((mode.cos * mode.cos) + (mode.sin * mode.sin));
+        }
+    }
+    std::fill_n(state.movedRe.begin(), partials, 0.0F);
+    std::fill_n(state.movedIm.begin(), partials, 0.0F);
+}
+
+} // namespace
+
 StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept {
     // Mutation on purpose: this is the per-sample hot loop, so it updates a local copy of the
     // state in place and returns it at the end.
     StringState& state = key.state;
     const StringCoeffs& coeffs = key.coeffs;
-    const auto modes = std::span(state.modes).first(state.soundingModes);
+    auto modes = std::span(state.modes).first(state.soundingModes);
+    const bool pushed = !out.drive.empty() && coeffs.sympathy.partials > 0;
+    const bool stirs = pushed && stirring(coeffs.sympathy, out.drive) >= coeffs.silenceThreshold;
     // The partials whose motion the drive takes, and the modes that record it: whole groups, so
     // the rows a chunk fills reach a little past them.
     const std::size_t strings = coeffs.strings;
@@ -1420,7 +1585,8 @@ StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept {
     const std::size_t rows = std::min(maxModes, (recorded + strings - 1) / strings);
     // Only the rows a chunk fills are cleared, and only when the stretch drives the longitudinal
     // modes: clearing all of it every block would cost the quiet keys too.
-    Motion motion; // NOLINT(cppcoreguidelines-pro-type-member-init)
+    Motion motion;   // NOLINT(cppcoreguidelines-pro-type-member-init)
+    Turning turning; // NOLINT(cppcoreguidelines-pro-type-member-init)
 
     // Chunks end every `chunkSize` samples of the string's own count, wherever the blocks split,
     // and that's when the modes are put back on their circles (see `trueUp`). So the sound doesn't
@@ -1428,11 +1594,13 @@ StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept {
     // sample.
     const auto part = [](engine_core::KeySound sound, std::size_t from, std::size_t count) {
         return engine_core::KeySound{.body = sound.body.subspan(from, count),
-                                     .heard = sound.heard.subspan(from, count)};
+                                     .heard = sound.heard.subspan(from, count),
+                                     .drive = {}};
     };
     for (std::size_t start = 0; start < out.body.size();) {
         const std::size_t length = std::min(chunkSize - state.sinceTrued, out.body.size() - start);
         const engine_core::KeySound chunk = part(out, start, length);
+        const std::size_t from = start;
         start += length;
         state.sinceTrued += length;
         // The stretch drives the longitudinal modes while the hammer is on the string, where the
@@ -1467,11 +1635,26 @@ StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept {
             renderLongitudinal(state, moving, chunk, coeffs.vectorUnit);
             state.longRinging = true;
         }
-        if (state.sinceTrued == chunkSize) {
+        const bool ends = state.sinceTrued == chunkSize;
+        if (ends) {
+            // Only a push that could make the string heard keeps it from falling silent.
+            state.stirred = stirs;
             trueUp(state, coeffs, modes);
+        }
+        if (pushed || state.moving) {
+            moveStrings(state, coeffs, out.drive, from, length, ends, turning);
+            modes = std::span(state.modes).first(state.soundingModes);
         }
     }
     return key;
+}
+
+bool undamped(const StringKey& key) noexcept {
+    return !key.state.released || !key.coeffs.sympathy.damper;
+}
+
+bool stirred(const StringKey& key, std::span<const float> drive) noexcept {
+    return undamped(key) && stirring(key.coeffs.sympathy, drive) >= key.coeffs.silenceThreshold;
 }
 
 namespace {

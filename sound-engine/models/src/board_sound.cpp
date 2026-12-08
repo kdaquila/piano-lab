@@ -407,6 +407,14 @@ bool isSilent(const BoardSound& board) noexcept {
     return !board.ringing && board.fading == 0;
 }
 
+void listen(BoardSound& board, std::span<const bool> keys) noexcept {
+    listen(board.sympathy, keys);
+}
+
+std::span<const float> motion(const BoardSound& board, std::size_t key) noexcept {
+    return motion(board.sympathy, key);
+}
+
 void adopt(BoardSound& live, const BoardSound& fresh) noexcept {
     const auto differ = [](const std::vector<float>& a, const std::vector<float>& b) {
         return !std::ranges::equal(a, b);
@@ -448,6 +456,7 @@ void adopt(BoardSound& live, const BoardSound& fresh) noexcept {
     live.modes = fresh.modes;
     live.silence = fresh.silence;
     live.vectorUnit = fresh.vectorUnit;
+    adopt(live.sympathy, fresh.sympathy);
 }
 
 } // namespace pianolab::models

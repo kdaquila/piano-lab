@@ -38,10 +38,13 @@ struct Stereo {
 
 /// Where a key's sound goes as it's rendered: `body`, the force it puts on what it's built into
 /// (a piano's soundboard), which the keyboard's body turns into sound; and `heard`, what of it
-/// reaches the listener directly. All three spans have the same length.
+/// reaches the listener directly. All three spans have the same length. And what comes in:
+/// `drive`, what the other keys do to it through the body over the stretch, in the key model's
+/// own terms (see `Carries`); empty where nothing does.
 struct KeySound {
     std::span<float> body;
     Stereo heard;
+    std::span<const float> drive;
 };
 
 /// What a key model must provide: a copyable value plus five functions, found by argument-
@@ -60,9 +63,14 @@ concept KeyModel = std::copyable<K> && requires(const K& key, float velocity, Ke
     { isSilent(key) } noexcept -> std::same_as<bool>;
 };
 
-/// The most samples a body takes at once: the keys render a whole block (up to `maxBlock`), and
-/// their forces go to the body this many samples at a time.
+/// The most samples a body takes at once: the keys render a whole stretch (up to `keyStretch`),
+/// and their forces go to the body this many samples at a time.
 inline constexpr std::size_t bodyBlock = 64;
+
+/// The most samples a key renders at once, however long the block: the keys' motion is handed
+/// from one to another (`Carries`) once a stretch this long, whatever the block size, so the
+/// sound doesn't depend on it.
+inline constexpr std::size_t keyStretch = 512;
 
 /// What the keys are built into, which turns the force each puts on it into what's heard (a
 /// piano's soundboard): `excite(body, key, force, out)` takes key number `key`'s force over a
@@ -81,6 +89,30 @@ concept Body = std::copyable<B> && requires(B& body, const B& fixed, std::size_t
     { isSilent(fixed) } noexcept -> std::same_as<bool>;
     { adopt(body, fixed) } noexcept;
 };
+
+/// A key that can be moved by its body as well as push on it (step 6.6): `undamped(key)` is true
+/// while nothing stops its strings (its damper is off), so the other keys can set them ringing;
+/// `stirred(key, drive)` is true when `drive`, what they do to it over a stretch (see
+/// `KeySound`), could make it heard. A silent key that's stirred is rendered, and wakes.
+template <typename K>
+concept Listens = KeyModel<K> && requires(const K& key, std::span<const float> drive) {
+    { undamped(key) } noexcept -> std::same_as<bool>;
+    { stirred(key, drive) } noexcept -> std::same_as<bool>;
+};
+
+/// A body that carries each key's motion to the other keys `K` (step 6.6). As each stretch
+/// starts, `share(body, index, key)` takes key number `index` as it is then, sounding or not;
+/// `listen(body, keys)` works out, for each key `keys` says is free to move, what the others do
+/// to it over the stretch; and `motion(body, index)` is that, in the key model's own terms (see
+/// `KeySound::drive`), empty where nothing. Real-time rules as for a key model.
+template <typename B, typename K>
+concept Carries =
+    Body<B> && Listens<K> &&
+    requires(B& body, const B& fixed, std::size_t index, const K& key, std::span<const bool> keys) {
+        { share(body, index, key) } noexcept;
+        { listen(body, keys) } noexcept;
+        { motion(fixed, index) } noexcept -> std::same_as<std::span<const float>>;
+    };
 
 /// A body that is only the place the keys push on: what's heard of each key is its force there, in
 /// both channels, as it is, added to what the key sends the listener directly. A string's own
@@ -162,7 +194,7 @@ template <KeyModel K, Body B = AtTheBridge> struct Keyboard {
     std::array<bool, keyCount> keysDown{};
     /// Whether the sustain pedal is down, lifting every damper.
     bool sustain = false;
-    /// Room for every key's force on the body over a block, a row of `maxBlock` samples a key,
+    /// Room for every key's force on the body over a stretch, a row of `maxBlock` samples a key,
     /// while it's handed on.
     std::vector<float> force;
 };
@@ -269,10 +301,13 @@ template <KeyModel K, Body B>
 }
 
 /// Renders every sounding key and the body into `out`, which must start silent, handing models at
-/// most `maxBlock` samples at a time: each key renders its force on the body and what it sends the
-/// listener directly; then, `bodyBlock` samples at a time, the body takes every key's force and
-/// rings, and makes that what's heard. (The keys render the whole block at once because handing
-/// one a stretch costs a copy of it: a string key's state is large.)
+/// most `maxBlock` (and `keyStretch`) samples at a time: each key renders its force on the body
+/// and what it sends the listener directly; then, `bodyBlock` samples at a time, the body takes
+/// every key's force and rings, and makes that what's heard. (The keys render a whole stretch at
+/// once because handing one a stretch costs a copy of it: a string key's state is large.) Where
+/// the body carries the keys' motion to one another (`Carries`), each key is shared with it as
+/// the stretch starts, and each whose strings are free is handed what the others do to it, and is
+/// rendered while it's sounding or stirred.
 template <KeyModel K, Body B> void renderSpan(Keyboard<K, B>& keyboard, Stereo out) noexcept {
     // Keyboard is a plain struct, so guard against a hand-built one with maxBlock 0 or no room.
     std::array<float, keyCount> spare{};
@@ -280,18 +315,35 @@ template <KeyModel K, Body B> void renderSpan(Keyboard<K, B>& keyboard, Stereo o
     const std::span<float> rows =
         room > 0 ? std::span<float>(keyboard.force) : std::span<float>(spare);
     const std::size_t stride = std::max<std::size_t>(room, 1);
-    const std::size_t step = std::clamp<std::size_t>(keyboard.maxBlock, 1, stride);
+    const std::size_t step =
+        std::clamp<std::size_t>(std::min(keyboard.maxBlock, keyStretch), 1, stride);
+    constexpr bool moving = Carries<B, K>;
     std::array<bool, keyCount> sounding{};
+    std::array<bool, keyCount> loose{};
     for (std::size_t start = 0; start < out.size(); start += step) {
         const std::size_t length = std::min(step, out.size() - start);
         const Stereo chunk = out.subspan(start, length);
+        if constexpr (moving) {
+            for (std::size_t index = 0; index < keyCount; ++index) {
+                share(keyboard.body, index, keyboard.keys[index]);
+                loose[index] = undamped(keyboard.keys[index]);
+            }
+            listen(keyboard.body, std::span<const bool>(loose));
+        }
         for (std::size_t index = 0; index < keyCount; ++index) {
             K& key = keyboard.keys[index];
             sounding[index] = !isSilent(key);
+            std::span<const float> drive{};
+            if constexpr (moving) {
+                if (loose[index]) {
+                    drive = motion(keyboard.body, index);
+                    sounding[index] = sounding[index] || (!drive.empty() && stirred(key, drive));
+                }
+            }
             if (sounding[index]) {
                 const std::span<float> force = rows.subspan(index * stride, length);
                 std::ranges::fill(force, 0.0F);
-                key = renderAdd(key, KeySound{.body = force, .heard = chunk});
+                key = renderAdd(key, KeySound{.body = force, .heard = chunk, .drive = drive});
             }
         }
         for (std::size_t piece = 0; piece < length; piece += bodyBlock) {

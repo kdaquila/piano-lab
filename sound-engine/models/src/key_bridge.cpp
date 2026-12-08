@@ -112,4 +112,21 @@ std::optional<BoardResonance> resonance(const KeyBridge& bridge, double frequenc
     return strongest;
 }
 
+std::complex<double> feltMobility(const KeyBridge& bridge, double frequency) noexcept {
+    using std::numbers::pi;
+    if (frequency >= sympathyTop || bridge.diffuse.empty()) {
+        return mobility(bridge, frequency);
+    }
+    const double omega = 2.0 * pi * frequency;
+    std::complex<double> sum{};
+    for (const auto* modes : {&bridge.modes, &bridge.diffuse}) {
+        for (const BridgeMode& mode : *modes) {
+            const double w = 2.0 * pi * mode.frequency;
+            sum += mode.weight /
+                   std::complex<double>{(w * w) - (omega * omega), bridge.lossFactor * w * omega};
+        }
+    }
+    return std::complex<double>{0.0, omega} * sum;
+}
+
 } // namespace pianolab::models

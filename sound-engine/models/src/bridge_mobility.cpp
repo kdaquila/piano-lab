@@ -113,6 +113,78 @@ std::vector<double> stripEdges(const SoundboardLayout& layout, const Frame& fram
     return edges;
 }
 
+/// The area inside `outline`, m^2.
+double areaInside(const std::vector<BoardPoint>& outline) noexcept {
+    double twice = 0.0;
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const BoardPoint a = outline[i];
+        const BoardPoint b = outline[(i + 1) % outline.size()];
+        twice += (a.x * b.y) - (b.x * a.y);
+    }
+    return std::abs(twice) / 2.0;
+}
+
+/// Gives every bridge point the board's stand-in modes, above what's solved up to `sympathyTop`
+/// (see `KeyBridge::diffuse`), on a board whose bridge points are laid out by `layout`.
+///
+/// They're as many per hertz as the plain plate has, 4 rho h A times its mean mobility (Skudrzyk's
+/// mean, which `KeyBridge::plate` is), averaged over the bridge points on the board, evenly
+/// spaced. Each is a bending wave on the spruce, of wavenumber sqrt(omega / rigidity), crossing the
+/// board in its own direction with its own phase: the directions step by the golden angle and the
+/// phases by the plastic number's reciprocal, so they spread evenly with no pattern among them and
+/// the same board always gets the same. Two points r apart then move alike as J0(k r) on average,
+/// as in a diffuse field. A mode's mean mobility, over the modes near it, is pi/2 times its
+/// shape's mean square times the modes per radian per second (each mode's real part integrates to
+/// pi/2 phi^2), so a cosine of amplitude sqrt(8 Re Y / n), n per hertz, gives each point its own
+/// mobility's real part Re Y on average.
+void addDiffuse(KeyBridges& bridges, const SoundboardLayout& layout) {
+    using std::numbers::pi;
+    const double area = areaInside(layout.outline);
+    double density = 0.0;
+    double rigidity = 0.0;
+    double from = 0.0;
+    std::size_t on = 0;
+    for (std::size_t key = 0; key < bridges.size(); ++key) {
+        const KeyBridge& bridge = bridges[key];
+        from = std::max(from, bridge.upTo);
+        if (layout.keys.at(key).onBoard && bridge.plate > 0.0 && bridge.rigidity > 0.0) {
+            density += 4.0 * bridge.surfaceMass * area * bridge.plate;
+            rigidity += bridge.rigidity;
+            ++on;
+        }
+    }
+    if (on == 0 || !(density > 0.0) || from >= sympathyTop) {
+        return;
+    }
+    density /= static_cast<double>(on);
+    rigidity /= static_cast<double>(on);
+    const auto count = std::min(
+        maxDiffuseModes, static_cast<std::size_t>(std::floor((sympathyTop - from) * density)));
+    if (count == 0) {
+        return;
+    }
+    const double spacing = (sympathyTop - from) / static_cast<double>(count);
+    const double goldenAngle = pi * (3.0 - std::sqrt(5.0));
+    constexpr double plastic = 0.75487766624669276; // 1 / the plastic number
+    for (std::size_t m = 0; m < count; ++m) {
+        const double frequency = from + ((static_cast<double>(m) + 0.5) * spacing);
+        const double k = std::sqrt(2.0 * pi * frequency / rigidity);
+        const double angle = goldenAngle * static_cast<double>(m);
+        const double turn = static_cast<double>(m) * plastic;
+        const double phase = 2.0 * pi * (turn - std::floor(turn));
+        for (std::size_t key = 0; key < bridges.size(); ++key) {
+            KeyBridge& bridge = bridges[key];
+            const BoardPoint p = layout.keys.at(key).bridge;
+            const double real = mobility(bridge, frequency).real();
+            const double size = real > 0.0 ? std::sqrt(8.0 * real / density) : 0.0;
+            const double shape =
+                size * std::cos((k * ((p.x * std::cos(angle)) + (p.y * std::sin(angle)))) + phase);
+            bridge.diffuse.push_back(
+                {.frequency = frequency, .weight = shape * shape, .shape = shape});
+        }
+    }
+}
+
 } // namespace
 
 KeyBridges keyBridges(const SoundboardConfig& current, const StringConfig& strings,
@@ -189,6 +261,7 @@ KeyBridges keyBridges(const SoundboardConfig& current, const StringConfig& strin
             }
         }
     }
+    addDiffuse(bridges, layout);
     return bridges;
 }
 

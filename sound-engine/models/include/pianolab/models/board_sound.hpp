@@ -7,6 +7,7 @@
 #include <pianolab/models/hearing.hpp>
 #include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/soundboard_modes.hpp>
+#include <pianolab/models/sympathy.hpp>
 
 #include <array>
 #include <cstddef>
@@ -39,8 +40,9 @@
 /// knock. Above what's solved, the board is statistical and has no modes of its own to ring:
 /// there each string's partials are also heard directly (`heardDirectly`), the statistical
 /// rest of the board's answer. The board's give to the strings, which
-/// sets their decay and pitch, stays the strings' own (6.4): the board doesn't push back into them
-/// here; sympathy, which it carries from key to key, is 6.6's.
+/// sets their decay and pitch, stays the strings' own (6.4); what it carries from one key's
+/// strings to another's, sympathy (6.6), is worked out alongside (`Sympathy`) and handed to the
+/// keys whose dampers are off (`engine_core::Carries`).
 namespace pianolab::models {
 
 /// The most modes the board rings with: a board whose solved modes are more (very close ribs)
@@ -108,6 +110,9 @@ struct BoardSound {
     bool ringing = false;
     /// The vector instructions it rings with (see `RenderConfig::vectorUnit`).
     engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
+    /// What it carries from one key's strings to another's (step 6.6): none until the keys are
+    /// built on it (`makePianoKeyboard`).
+    Sympathy sympathy;
 };
 
 /// The board solved as `modes`, heard by `listener` with its underside heard round a rim reaching
@@ -140,6 +145,14 @@ void ring(BoardSound& board, engine_core::Stereo out) noexcept;
 
 /// True when no mode rings and no change is fading in.
 [[nodiscard]] bool isSilent(const BoardSound& board) noexcept;
+
+/// Works out what the keys shared push on each key `keys` says is free (see
+/// `engine_core::Carries`). Real-time safe.
+void listen(BoardSound& board, std::span<const bool> keys) noexcept;
+
+/// What the other keys push on key number `key`'s strings over the stretch (see
+/// `engine_core::Carries`). Real-time safe.
+[[nodiscard]] std::span<const float> motion(const BoardSound& board, std::size_t key) noexcept;
 
 /// `live` takes `fresh`'s settings and rings on. A new loss factor changes how each mode turns,
 /// which its state carries through; a new level, listener or board fades in over `fadeSeconds`,

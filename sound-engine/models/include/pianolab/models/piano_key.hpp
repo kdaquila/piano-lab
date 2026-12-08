@@ -39,6 +39,16 @@ using PianoKey = std::variant<StringKey>;
 /// True when the model `key` holds is quiet enough to skip rendering.
 [[nodiscard]] bool isSilent(const PianoKey& key) noexcept;
 
+/// True while the other keys can move the strings of the model `key` holds: its damper is off.
+[[nodiscard]] bool undamped(const PianoKey& key) noexcept;
+
+/// True when `drive`, what the other keys push on the model `key` holds, could make it heard.
+[[nodiscard]] bool stirred(const PianoKey& key, std::span<const float> drive) noexcept;
+
+/// Hands the board key number `index`, the model `key` holds, as a stretch starts, so it can
+/// carry its strings' motion to the other keys' (see `engine_core::Carries`). Real-time safe.
+void share(BoardSound& board, std::size_t index, const PianoKey& key) noexcept;
+
 /// `live` with the settings of `fresh`, the same key built from new settings, keeping its sound
 /// (see the model's own `adopt`). If `fresh` is another model, it replaces `live` outright.
 [[nodiscard]] PianoKey adopt(const PianoKey& live, const PianoKey& fresh) noexcept;
