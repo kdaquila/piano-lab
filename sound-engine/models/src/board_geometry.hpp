@@ -2,10 +2,13 @@
 
 #include <pianolab/fem/plate.hpp>
 #include <pianolab/models/soundboard.hpp>
+#include <pianolab/models/soundboard_modes.hpp>
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
+#include <utility>
 #include <vector>
 
 /// What the board's modes (soundboard_modes.cpp) and its give at the bridges
@@ -114,6 +117,67 @@ inline bool inside(const std::vector<BoardPoint>& outline, BoardPoint p) noexcep
         }
     }
     return in;
+}
+
+/// The area of the quadrilateral `a b c d` (in order round it), m^2.
+inline double areaOf(BoardPoint a, BoardPoint b, BoardPoint c, BoardPoint d) noexcept {
+    const double twice = ((a.x * b.y) - (b.x * a.y)) + ((b.x * c.y) - (c.x * b.y)) +
+                         ((c.x * d.y) - (d.x * c.y)) + ((d.x * a.y) - (a.x * d.y));
+    return std::abs(twice) / 2.0;
+}
+
+/// The board's edge, from its mesh: the ends and the middle of every element side no other
+/// element shares.
+inline std::vector<BoardPoint> edgeOf(const BoardModes& modes) {
+    std::map<std::pair<std::size_t, std::size_t>, int> sides;
+    for (const auto& element : modes.elements) {
+        for (std::size_t corner = 0; corner < element.size(); ++corner) {
+            const std::size_t a = element.at(corner);
+            const std::size_t b = element.at((corner + 1) % element.size());
+            ++sides[{std::min(a, b), std::max(a, b)}];
+        }
+    }
+    std::vector<BoardPoint> edge;
+    for (const auto& [side, count] : sides) {
+        if (count == 1) {
+            const BoardPoint a = modes.nodes.at(side.first);
+            const BoardPoint b = modes.nodes.at(side.second);
+            edge.push_back(a);
+            edge.push_back({.x = (a.x + b.x) / 2.0, .y = (a.y + b.y) / 2.0});
+        }
+    }
+    return edge;
+}
+
+/// One patch of the board, for the Rayleigh integral: its middle and area.
+struct Patch {
+    BoardPoint middle;
+    double area = 0.0;
+};
+
+/// The board's patches, one per element of its mesh.
+inline std::vector<Patch> patchesOf(const BoardModes& modes) {
+    std::vector<Patch> patches;
+    patches.reserve(modes.elements.size());
+    for (const auto& element : modes.elements) {
+        const BoardPoint a = modes.nodes.at(element[0]);
+        const BoardPoint b = modes.nodes.at(element[1]);
+        const BoardPoint c = modes.nodes.at(element[2]);
+        const BoardPoint d = modes.nodes.at(element[3]);
+        patches.push_back(
+            {.middle = {.x = (a.x + b.x + c.x + d.x) / 4.0, .y = (a.y + b.y + c.y + d.y) / 4.0},
+             .area = areaOf(a, b, c, d)});
+    }
+    return patches;
+}
+
+/// Mode `m`'s mean deflection over element `e`, from its corners.
+inline double meanShape(const BoardModes& modes, std::size_t m, std::size_t e) {
+    const auto& shape = modes.shapes.at(m);
+    const auto& element = modes.elements.at(e);
+    return (shape.at(element[0]) + shape.at(element[1]) + shape.at(element[2]) +
+            shape.at(element[3])) /
+           4.0;
 }
 
 } // namespace pianolab::models::detail

@@ -3,6 +3,7 @@
 //   piano-lab-audio render ...    render a music file to WAV, fast and offline
 //   piano-lab-audio schema        print the settings it takes, for the web server's settings layer
 //   piano-lab-audio losses ...    print where each key's partials lose their energy, as JSON
+//   piano-lab-audio directivity . print where the piano's sound goes, by octave band, as JSON
 
 #include <pianolab/engine_core/render_config.hpp>
 #include <pianolab/live/pipe_io.hpp>
@@ -58,6 +59,10 @@ commands:
                   air, the steel, its heat and the bridge, and as a struck unison), in dB/s;
                   with --settings-stdin, for the settings on stdin (as 'piano-lab losses'
                   sends them), and otherwise for the built-in settings
+  directivity [--settings-stdin]
+                  print, as JSON, how strongly the piano sends each octave band each way, 20 m
+                  out (its board, round its rim and off its lid), and how much in all; with
+                  --settings-stdin, for the settings on stdin, and otherwise the built-in ones
 
 It never reads or writes settings.toml: piano-lab's web server does, and passes the settings
 on. Logs go to the logs folder next to piano-lab-audio, recordings to the recordings folder.
@@ -137,9 +142,10 @@ int runRender(std::span<const std::string_view> arguments) {
     return 0;
 }
 
-/// `piano-lab-audio losses [--settings-stdin]`: prints the losses table and returns the exit
-/// code.
-int runLosses(bool settingsGiven) {
+/// `piano-lab-audio losses|directivity [--settings-stdin]`: prints `json` of the settings
+/// (`lossesJson` or `directivityJson`) and returns the exit code.
+int printWithSettings(bool settingsGiven, std::expected<std::string, pianolab::engine_core::Error> (
+                                              *json)(const pianolab::render::GivenSettings&)) {
     pianolab::render::GivenSettings settings;
     if (settingsGiven) {
         auto given = settingsFromStdin();
@@ -152,12 +158,12 @@ int runLosses(bool settingsGiven) {
     for (const auto& warning : settings.warnings) {
         std::cerr << "warning: " << warning << '\n';
     }
-    const auto json = pianolab::render::lossesJson(settings);
-    if (!json) {
-        std::cerr << "error: " << json.error().message << '\n';
+    const auto printed = json(settings);
+    if (!printed) {
+        std::cerr << "error: " << printed.error().message << '\n';
         return 1;
     }
-    std::cout << *json;
+    std::cout << *printed;
     return 0;
 }
 
@@ -213,13 +219,15 @@ int run(std::span<const std::string_view> arguments) {
             std::cout << pianolab::pipe::schemaText(pianolab::live::settingsSchema()) << '\n';
             return 0;
         }
-        if (command == "losses" &&
-            (rest.empty() || (rest.size() == 1 && rest.front() == "--settings-stdin"))) {
-            return runLosses(!rest.empty());
-        }
-        if (command == "losses") {
-            std::cerr << "error: 'losses' takes only --settings-stdin\n\n" << usage;
-            return 1;
+        if (command == "losses" || command == "directivity") {
+            if (!rest.empty() && (rest.size() != 1 || rest.front() != "--settings-stdin")) {
+                std::cerr << std::format("error: '{}' takes only --settings-stdin\n\n", command)
+                          << usage;
+                return 1;
+            }
+            return printWithSettings(!rest.empty(), command == "losses"
+                                                        ? &pianolab::render::lossesJson
+                                                        : &pianolab::render::directivityJson);
         }
         if (command == "run" && rest.empty()) {
             return runAudioService();

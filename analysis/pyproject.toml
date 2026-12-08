@@ -13,6 +13,7 @@ piano-lab-analyze = "pianolab_analysis.cli:main"
 piano-lab-references = "pianolab_analysis.references:main"
 piano-lab-compare = "pianolab_analysis.compare:main"
 piano-lab-fit = "pianolab_analysis.fit:main"
+piano-lab-directivity = "pianolab_analysis.directivity:main"
 
 [build-system]
 requires = ["uv_build==0.13.9"]

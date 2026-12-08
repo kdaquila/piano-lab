@@ -6,6 +6,7 @@
 //   piano-lab render ...     render a music file to WAV: reads the settings, and hands both to
 //                            the audio service's program
 //   piano-lab losses ...     print where each key's partials lose their energy, as JSON
+//   piano-lab directivity .. print where the piano's sound goes, by octave band, as JSON
 
 import { spawn } from 'node:child_process';
 import { dirname, join } from 'node:path';
@@ -34,6 +35,9 @@ commands:
                   ('piano-lab render --help' for more)
   losses [--settings <file>]
                   print, as JSON, where each key's first 8 partials lose their energy, in dB/s
+  directivity [--settings <file>]
+                  print, as JSON, how strongly the piano sends each octave band each way, with
+                  its lid as the settings have it
   help            show this
 `;
 
@@ -216,11 +220,15 @@ async function render(args: readonly string[]): Promise<number> {
 }
 
 /**
- * `piano-lab losses [--settings <file>]`: reads the settings as `render` does, then runs the
- * audio service's own `losses`, which prints where each key's partials lose their energy, as
- * JSON (step 7.3). Returns its exit code.
+ * `piano-lab losses [--settings <file>]` and `piano-lab directivity [--settings <file>]`: read the
+ * settings as `render` does, then run the audio service's own command of that name, which prints
+ * JSON: where each key's partials lose their energy (step 7.3), or where the piano's sound goes
+ * (step 8.3). Returns its exit code.
  */
-async function losses(args: readonly string[]): Promise<number> {
+async function printWithSettings(
+    command: 'losses' | 'directivity',
+    args: readonly string[],
+): Promise<number> {
     const program = audioServiceProgram();
     if ('problem' in program) {
         console.error(`error: ${program.problem}`);
@@ -236,7 +244,7 @@ async function losses(args: readonly string[]): Promise<number> {
         return 1;
     }
     if (taken.rest.length > 0) {
-        console.error(`error: 'losses' takes only --settings <file>\n\n${usage}`);
+        console.error(`error: '${command}' takes only --settings <file>\n\n${usage}`);
         return 1;
     }
     const settings = await settingsInput(program.file, taken.file);
@@ -244,7 +252,7 @@ async function losses(args: readonly string[]): Promise<number> {
         console.error(`error: ${settings.error}`);
         return 1;
     }
-    return runProgram(program.file, ['losses', '--settings-stdin'], settings.input);
+    return runProgram(program.file, [command, '--settings-stdin'], settings.input);
 }
 
 /** The port settings.toml says piano-lab listens on (`[server] port`), or the built-in one. */
@@ -278,7 +286,8 @@ export async function runCli(args: readonly string[], port?: number): Promise<nu
         case 'render':
             return render(rest);
         case 'losses':
-            return losses(rest);
+        case 'directivity':
+            return printWithSettings(command, rest);
         case 'help':
         case '-h':
         case '--help':

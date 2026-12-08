@@ -9,9 +9,7 @@
 #include <complex>
 #include <cstddef>
 #include <limits>
-#include <map>
 #include <numbers>
-#include <utility>
 #include <vector>
 
 namespace pianolab::models {
@@ -22,13 +20,6 @@ using Complex = std::complex<double>;
 
 /// Modes are rung in groups this wide, so the compiler can turn them side by side.
 constexpr std::size_t lanes = 8;
-
-/// The area of the quadrilateral `a b c d` (in order round it), m^2.
-double areaOf(BoardPoint a, BoardPoint b, BoardPoint c, BoardPoint d) noexcept {
-    const double twice = ((a.x * b.y) - (b.x * a.y)) + ((b.x * c.y) - (c.x * b.y)) +
-                         ((c.x * d.y) - (d.x * c.y)) + ((d.x * a.y) - (a.x * d.y));
-    return std::abs(twice) / 2.0;
-}
 
 /// The area inside `outline`, m^2.
 double areaInside(const std::vector<BoardPoint>& outline) noexcept {
@@ -76,34 +67,9 @@ float filtered(HighPass& filter, std::size_t ear, float sample) noexcept {
     return static_cast<float>(x);
 }
 
-/// The board's edge, from its mesh: the ends and the middle of every element side no other
-/// element shares.
-std::vector<BoardPoint> edgeOf(const BoardModes& modes) {
-    std::map<std::pair<std::size_t, std::size_t>, int> sides;
-    for (const auto& element : modes.elements) {
-        for (std::size_t corner = 0; corner < element.size(); ++corner) {
-            const std::size_t a = element.at(corner);
-            const std::size_t b = element.at((corner + 1) % element.size());
-            ++sides[{std::min(a, b), std::max(a, b)}];
-        }
-    }
-    std::vector<BoardPoint> edge;
-    for (const auto& [side, count] : sides) {
-        if (count == 1) {
-            const BoardPoint a = modes.nodes.at(side.first);
-            const BoardPoint b = modes.nodes.at(side.second);
-            edge.push_back(a);
-            edge.push_back({.x = (a.x + b.x) / 2.0, .y = (a.y + b.y) / 2.0});
-        }
-    }
-    return edge;
-}
-
-/// One patch of the board, for the Rayleigh integral: its middle and area.
-struct Patch {
-    BoardPoint middle;
-    double area = 0.0;
-};
+using detail::areaOf;
+using detail::edgeOf;
+using detail::Patch;
 
 } // namespace
 
@@ -167,17 +133,7 @@ BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
     sound.direct = highPass(modes->upTo / std::numbers::sqrt2, sampleRate);
 
     // The board's patches, each element's middle and area, and each mode's mean shape on it.
-    std::vector<Patch> patches;
-    patches.reserve(modes->elements.size());
-    for (const auto& element : modes->elements) {
-        const BoardPoint a = modes->nodes.at(element[0]);
-        const BoardPoint b = modes->nodes.at(element[1]);
-        const BoardPoint c = modes->nodes.at(element[2]);
-        const BoardPoint d = modes->nodes.at(element[3]);
-        patches.push_back(
-            {.middle = {.x = (a.x + b.x + c.x + d.x) / 4.0, .y = (a.y + b.y + c.y + d.y) / 4.0},
-             .area = areaOf(a, b, c, d)});
-    }
+    const std::vector<Patch> patches = detail::patchesOf(*modes);
     // Each patch's way to each ear: how far, and from which side of the head.
     std::array<std::vector<double>, 2> distance;
     std::array<std::vector<double>, 2> facing;
