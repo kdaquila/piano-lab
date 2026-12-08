@@ -81,8 +81,8 @@ struct SoundboardConfig {
     std::size_t upright = 0;
     /// mm: how far the rim reaches below the board. The board's underside is heard round it
     /// (step 7.4): its sound goes along the board to the rim, down the rim and back up outside.
-    /// Fitted to the references (step 7.5).
-    double rimDepth = 240.0;
+    /// Fitted to the references (steps 7.5 and 8.1).
+    double rimDepth = 241.25;
 };
 
 /// Every `SoundboardConfig` setting, declared once: name, range, unit and description.

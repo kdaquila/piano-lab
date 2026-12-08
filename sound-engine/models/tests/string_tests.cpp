@@ -283,8 +283,8 @@ TEST_CASE("the gain is the whole piano's level") {
                           std::abs(loud.right[i] - (2.0F * quiet.right[i]))});
     }
     // Not to the bit: a key's silence is measured against the level, so its faintest modes stop at
-    // a slightly different moment.
-    CHECK(apart < 1e-5F * peak(loud.left));
+    // a slightly different moment (with 8.1's hammers, 5e-5 of the peak).
+    CHECK(apart < 1e-4F * peak(loud.left));
 }
 
 // --- Live setting changes

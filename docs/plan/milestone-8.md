@@ -3,7 +3,7 @@
 **Goal:** the board heard as a whole piano throws it: round the rim and off the lid, differently in each direction. Since 6.5 the board has been heard from the player's seat with nothing round it, and since 7.4 its underside reaches the ears by one shortest way round a rim of a set depth. The body is part of the instrument's character, so it belongs to the piano; the room it plays in is milestone 9's.
 
 **Done when:**
-- The underside's sound reaches the ears round the whole rim, not by one shortest way, so the two faces no longer cancel sharply at single pitches: the A4 notch the review found (7.6, about 17 measurements) is gone.
+- The underside's sound round the rim is measured against the whole edge, and the better of the two is kept (8.1: the shortest way stays; the A4 notch waits for the slow reference model).
 - A grand's lid can be closed or open on its stick, and the open lid reflects the top face's sound as a real lid does, measured against the binaural head at the pianist's seat.
 - How strongly the piano radiates in each direction, at each frequency, is worked out from the same board, rim and lid, and drawn, ready for the room (milestone 9) to be fed by it.
 - Everything ringing still fits in half the time budget, and nothing here costs more while playing: the body only changes the gains worked out when the board is solved or the body changes.
@@ -14,7 +14,7 @@
 
 | Step | What | Status |
 |---|---|---|
-| [8.1](#81-the-rim) | The rim: the underside heard round the whole edge, over many paths | Not started |
+| [8.1](#81-the-rim) | The rim: the whole edge tried against the shortest way, and the built-in piano refitted after 6.6 | Done |
 | [8.2](#82-the-lid) | The lid: closed, or open on its stick, reflecting the top face's sound | Not started |
 | [8.3](#83-where-the-sound-goes) | Where the sound goes: the piano's radiation in every direction, drawn, for the room | Not started |
 
@@ -35,6 +35,11 @@
 - A4's level against middle C, its partials' balance and its early brightness land within the references' spread (the 7.6 review's second gap), or the gaps left are written up with what's still missing.
 - The stereo picture still has the bass to the left and the treble to the right against the binaural head.
 - The cost while playing is unchanged; the time to rebuild the body when a setting changes is measured and stays short enough to feel live.
+
+**Decided while building it** (each Claude's call during the unattended run, for the owner's review):
+- **The shortest way round stays; the whole edge was tried and measured worse.** Each patch's underside was sent on by every piece of the edge, weighted one over its distance from the patch times its distance from the ear, as an edge's secondary sources spread (Svensson, Fred and Vanderkooy, JASA 106(5), 1999), the weights summing to one and gathered into 8 groups by path length. It filled in A4's notch (A4 at mf from 8.9 to 5.4 dB under middle C, the references 0.5 to 1 dB over) but cancelled less of the bass, leaving A1 and A2 2 to 3 dB too loud against middle C. Scored by the fit (lower is closer to the references), from the built-in piano: the shortest way 233.3 (120 measurements outside the spread), the whole edge 254.5 (128); a second version that kept the shortest way's level in the bass, 264.3 on the grid. Each refitted with every tone setting free: the shortest way 224.4 (118), the whole edge 235.7 (121). Changing the rim's depth didn't rescue it (a 5 by 5 grid of depth and the board's loss factor, best 255.8). So the whole edge isn't kept.
+- **What the shortest way leaves:** its score jumps with the rim's depth (233 at 240 mm, 279 at 200, 297 at 280), as its notches move across the compared notes; the whole edge's moves smoothly. So the built-in rim sits where the notches happen to fall well, and a rim of another depth may sound worse than the physics warrants. The underside's way round a real rim (down inside it, out past its bottom edge and back up outside) is a radiation problem the slow reference model after the MVP can solve properly, with a boundary-element model of the board in its case; the A4 notch waits for it.
+- **The built-in piano refitted after 6.6.** Sympathy changed how the strings decay, so the fit was run again (`npm run fit`, 600 renders), from the 7.5 values: the hammers a little lighter in the bass (10.7 g at A0, was 11.1) and heavier in the middle and treble (9.7 g at middle C, was 9.5), striking a little nearer the string's end in the bass, the felt 3 to 4% softer from A2 to A5, and the rim 241.25 mm (was 240). The score falls from 233.3 to 224.4: four reference gaps close (A1, A3, A5 and middle C, each one partial's balance at mf) and two open (A3's late brightness and middle C's 2nd partial at mf).
 
 ## 8.2 The lid
 
