@@ -375,6 +375,94 @@ def _load_theirs(path: Path) -> Theirs | None:
     return theirs
 
 
+#: How many values a pair grid tries of each knob, two steps either side of the start.
+GRID_POINTS = 5
+
+
+def grid_values(knob: Knob, here: float) -> list[float]:
+    """`GRID_POINTS` values of `knob`, evenly spaced from two steps below `here` to two above,
+    within its bounds."""
+    low = max(here - 2.0 * knob.step, knob.low)
+    high = min(here + 2.0 * knob.step, knob.high)
+    return [low + (high - low) * i / (GRID_POINTS - 1) for i in range(GRID_POINTS)]
+
+
+def grid_report(
+    a: str, a_values: list[float], b: str, b_values: list[float], scores: list[list[float]]
+) -> str:
+    """A pair grid's scores, `a` down and `b` across, with the best `b` for each `a`. Where the
+    measurements tell the two apart, the scores rise every way from one low; where one stands in
+    for the other, they lie low along a valley: the best `b` moves with `a`, and the score barely
+    changes along it."""
+    lines = [
+        f"# {a} against {b}",
+        "",
+        "The score at each pair of values, the rest held at the built-in piano (lower is closer "
+        "to the references).",
+        "",
+        f"| {a} \\ {b} | " + " | ".join(f"{v:.4g}" for v in b_values) + " | best |",
+        "|---|" + "---|" * (len(b_values) + 1),
+    ]
+    best_scores = []
+    for value, row in zip(a_values, scores, strict=True):
+        lowest = min(range(len(row)), key=lambda i: row[i])
+        best_scores.append(row[lowest])
+        cells = " | ".join(f"{s:.1f}" for s in row)
+        lines.append(f"| {value:.4g} | {cells} | {b_values[lowest]:.4g} |")
+    every = [s for row in scores for s in row]
+    along_valley = max(best_scores) - min(best_scores)
+    lines += [
+        "",
+        f"Along the valley (each row's best) the score spans {along_valley:.1f}; "
+        f"over the whole grid, {max(every) - min(every):.1f}.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def check_pair(labels: tuple[str, str]) -> None:
+    """Raises ValueError unless `labels` name two different knobs."""
+    known = {k.label for k in knobs()}
+    for label in labels:
+        if label not in known:
+            raise ValueError(f"no such knob: {label} (one of {', '.join(sorted(known))})")
+    if labels[0] == labels[1]:
+        raise ValueError(f"a grid needs two different knobs, not {labels[0]} twice")
+
+
+def pair_grid(
+    trial: Callable[[dict[str, float]], Trial],
+    start: dict[str, float],
+    labels: tuple[str, str],
+    out: Path,
+    log: Callable[[str], None],
+) -> None:
+    """Scores a grid of two knobs' values around `start` into `out`'s grid.md: a profile of two
+    settings the sensitivity map flags as standing in for each other."""
+    check_pair(labels)
+    by_label = {k.label: k for k in knobs()}
+    a, b = (by_label[label] for label in labels)
+    a_values, b_values = grid_values(a, start[a.label]), grid_values(b, start[b.label])
+    pairs = [start | {a.label: x, b.label: y} for x in a_values for y in b_values]
+    with ThreadPoolExecutor(2) as pool:
+        found = [t.score for t in pool.map(trial, pairs)]
+    scores = [found[i * len(b_values) : (i + 1) * len(b_values)] for i in range(len(a_values))]
+    (out / "grid.md").write_text(
+        grid_report(a.label, a_values, b.label, b_values, scores), encoding="utf-8"
+    )
+    log(f"wrote {out / 'grid.md'}")
+
+
+def _start(defaults: dict[str, object]) -> dict[str, float]:
+    """Every knob at the built-in piano: each curve's ratio flat, each single value its own."""
+    start = {k.label: 0.0 for k in knobs() if k.part is not None}
+    for knob in knobs():
+        if knob.part is None:
+            value = defaults[knob.name]
+            assert isinstance(value, (int, float))
+            start[knob.label] = float(value)
+    return start
+
+
 def _save_theirs(path: Path, theirs: Theirs) -> None:
     raw = [
         {"midi": midi, "loudness": loud, "sources": {s: asdict(m) for s, m in sources.items()}}
@@ -383,8 +471,8 @@ def _save_theirs(path: Path, theirs: Theirs) -> None:
     path.write_text(json.dumps(raw), encoding="utf-8")
 
 
-def main(argv: list[str] | None = None) -> int:
-    """`piano-lab-fit`: the built-in piano's tone settings fitted to the references."""
+def _parser() -> argparse.ArgumentParser:
+    """`piano-lab-fit`'s arguments."""
     parser = argparse.ArgumentParser(
         prog="npm run fit --",
         description="Fits piano-lab's tone settings, within physical bounds, to real pianos.",
@@ -397,7 +485,25 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="map what each setting moves, from the built-in piano, instead of fitting",
     )
-    args = parser.parse_args(argv)
+    parser.add_argument(
+        "--grid",
+        nargs=2,
+        metavar=("KNOB", "KNOB"),
+        help="score a grid of two knobs (e.g. hammer.feltStiffness.level "
+        "hammer.feltExponent.level) around the built-in piano, instead of fitting",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    """`piano-lab-fit`: the built-in piano's tone settings fitted to the references."""
+    args = _parser().parse_args(argv)
+    if args.grid:
+        try:
+            check_pair((args.grid[0], args.grid[1]))
+        except ValueError as error:
+            print(f"error: {error}", file=sys.stderr)
+            return 1
     cache: Path = args.cache or default_cache(Path.cwd())
     out: Path = args.out
     if not cache.exists():
@@ -432,14 +538,12 @@ def main(argv: list[str] | None = None) -> int:
                 trials.flush()
                 return result
 
-            start = {k.label: 0.0 for k in knobs() if k.part is not None}
-            for knob in knobs():
-                if knob.part is None:
-                    value = defaults[knob.name]
-                    assert isinstance(value, (int, float))
-                    start[knob.label] = float(value)
+            start = _start(defaults)
             if args.sensitivity:
                 sensitivity(judged, start, out, log)
+                return 0
+            if args.grid:
+                pair_grid(trial, start, (args.grid[0], args.grid[1]), out, log)
                 return 0
             best = search(trial, start, args.budget, log)
     except (OSError, ValueError, RuntimeError) as error:
