@@ -27,6 +27,8 @@ static_assert(engine_core::KeyModel<PianoKey>);
 static_assert(engine_core::AdoptsSettings<StringKey>);
 static_assert(engine_core::AdoptsSettings<PianoKey>);
 static_assert(engine_core::Body<BoardSound>);
+static_assert(engine_core::Listens<PianoKey>);
+static_assert(engine_core::Carries<BoardSound>);
 
 namespace {
 
@@ -77,6 +79,15 @@ PianoKey adopt(const PianoKey& live, const PianoKey& fresh) noexcept {
 
 bool isSilent(const PianoKey& key) noexcept {
     return dispatch<bool>(key, [](const auto& model) { return isSilent(model); }, true);
+}
+
+bool undamped(const PianoKey& key) noexcept {
+    return dispatch<bool>(key, [](const auto& model) { return undamped(model); }, false);
+}
+
+bool stirred(const PianoKey& key, std::span<const float> bridge) noexcept {
+    return dispatch<bool>(
+        key, [bridge](const auto& model) { return stirred(model, bridge); }, false);
 }
 
 engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {

@@ -159,6 +159,7 @@ BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
     sound.fadeLength =
         std::max<std::size_t>(1, static_cast<std::size_t>(std::lround(fadeSeconds * sampleRate)));
     sound.silence = static_cast<float>(silence);
+    sound.sympathy = makeSympathy(bridges, sampleRate);
     if (count == 0) {
         return sound;
     }
@@ -288,6 +289,12 @@ BoardSound makeBoardSound(const BoardModes* modes, const KeyBridges& bridges,
 }
 
 void excite(BoardSound& board, std::size_t key, std::span<const float> force,
+            std::span<const float> aside, engine_core::Stereo out) noexcept {
+    take(board.sympathy, key, force, aside);
+    excite(board, key, force, out);
+}
+
+void excite(BoardSound& board, std::size_t key, std::span<const float> force,
             engine_core::Stereo /*out*/) noexcept {
     const std::size_t count = board.modes;
     if (count == 0 || key >= engine_core::keyCount) {
@@ -322,6 +329,7 @@ float through(const BoardSound& board, std::size_t left) noexcept {
 
 void ring(BoardSound& board, engine_core::Stereo out) noexcept {
     const std::size_t length = std::min(out.size(), boardBlock);
+    carry(board.sympathy, length);
     const std::size_t count = board.ringing ? board.turning : 0;
     const bool fading = board.fading > 0;
     // What the modes make at each ear, sample by sample, with the gains and those fading out.
@@ -407,6 +415,14 @@ bool isSilent(const BoardSound& board) noexcept {
     return !board.ringing && board.fading == 0;
 }
 
+void listen(BoardSound& board, std::span<const bool> keys) noexcept {
+    listen(board.sympathy, keys);
+}
+
+bool motion(const BoardSound& board, std::size_t key, std::span<float> into) noexcept {
+    return motion(board.sympathy, key, into);
+}
+
 void adopt(BoardSound& live, const BoardSound& fresh) noexcept {
     const auto differ = [](const std::vector<float>& a, const std::vector<float>& b) {
         return !std::ranges::equal(a, b);
@@ -448,6 +464,7 @@ void adopt(BoardSound& live, const BoardSound& fresh) noexcept {
     live.modes = fresh.modes;
     live.silence = fresh.silence;
     live.vectorUnit = fresh.vectorUnit;
+    adopt(live.sympathy, fresh.sympathy);
 }
 
 } // namespace pianolab::models

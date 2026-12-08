@@ -56,6 +56,8 @@ void turnGroup(const Turn& turn, std::size_t first) noexcept {
     float wr[Width];
     float heardLeft[Width];
     float heardRight[Width];
+    float wa[Width];
+    float pushedAside[Width];
     // NOLINTEND(cppcoreguidelines-pro-type-member-init,modernize-avoid-c-arrays)
     for (std::size_t l = 0; l < Width; ++l) {
         c[l] = turn.cos[first + l];
@@ -68,6 +70,7 @@ void turnGroup(const Turn& turn, std::size_t first) noexcept {
         if constexpr (Heard) {
             wl[l] = turn.left[first + l];
             wr[l] = turn.right[first + l];
+            wa[l] = turn.aside != nullptr ? turn.asideWeight[first + l] : 0.0F;
         }
     }
     for (std::size_t i = 0; i < turn.length; ++i) {
@@ -86,6 +89,13 @@ void turnGroup(const Turn& turn, std::size_t first) noexcept {
             fold<Width>(heardRight);
             turn.soundLeft[i] += heardLeft[0];
             turn.soundRight[i] += heardRight[0];
+            if (turn.aside != nullptr) {
+                for (std::size_t l = 0; l < Width; ++l) {
+                    pushedAside[l] = wa[l] * s[l];
+                }
+                fold<Width>(pushedAside);
+                turn.aside[i] += pushedAside[0];
+            }
         }
         if constexpr (Push) {
             for (std::size_t l = 0; l < Width; ++l) {

@@ -7,6 +7,7 @@
 #include <pianolab/models/hammer.hpp>
 #include <pianolab/models/key_bridge.hpp>
 #include <pianolab/models/string_key.hpp>
+#include <pianolab/models/sympathy_path.hpp>
 
 #include <algorithm>
 #include <array>
@@ -142,11 +143,34 @@ double ownDecayRate(const StringPhysics& string, double stringTension, int numbe
     return ownLosses(string, stringTension, number, frequency).total();
 }
 
+/// The board's mobility at the bridge point as the strings feel it, at `frequency` hertz. Where
+/// the board carries one key's strings' motion to another's (below `sympathyTop`, step 6.6), it's
+/// the sum over the same modes that carry it, the solved ones and the stand-ins above them: so a
+/// string pulls on itself through the board as it pulls on the others, and the strings and board
+/// together only ever lose energy. (The board's smooth mobility above the solved modes is these
+/// stand-ins' average.) Above it, the smooth mobility.
+std::complex<double> feltMobility(const KeyBridge& bridge, double frequency) noexcept {
+    using std::numbers::pi;
+    if (frequency >= sympathyTop || bridge.diffuse.empty()) {
+        return mobility(bridge, frequency);
+    }
+    const double omega = 2.0 * pi * frequency;
+    std::complex<double> sum{};
+    for (const auto* modes : {&bridge.modes, &bridge.diffuse}) {
+        for (const BridgeMode& mode : *modes) {
+            const double w = 2.0 * pi * mode.frequency;
+            sum += mode.weight / std::complex<double>{(w * w) - (omega * omega),
+                                                      bridge.lossFactor * w * omega};
+        }
+    }
+    return std::complex<double>{0.0, omega} * sum;
+}
+
 /// The bridge's share at `frequency` hertz (see `decayRate` and `unison`): the tension over the
-/// length, times the board's mobility there, in 1/s.
+/// length, times the board's mobility there as the strings feel it, in 1/s.
 std::complex<double> bridgeShare(const StringPhysics& string, double stringTension,
                                  const KeyBridge& bridge, double frequency) noexcept {
-    return stringTension / string.length * mobility(bridge, frequency);
+    return stringTension / string.length * feltMobility(bridge, frequency);
 }
 
 } // namespace
@@ -455,6 +479,12 @@ Unison unison(const StringConfig& config, int note, double pitch, int number,
         return free;
     };
     Unison found;
+    if (coupling.resonant) {
+        // Two resonances coupled by g split once g passes half the gap between their decays.
+        const double alone = ownDecayRate(string, stringTension, number, pitch * partialRatio(number, b));
+        const double g = std::sqrt(static_cast<double>(strings) * std::abs(coupling.strength));
+        found.ringsWithBoard = 2.0 * g > std::abs(-coupling.pole.real() - alone);
+    }
     const auto solve = [&](double cents, double& amplification) {
         const auto free = freeAt(cents);
         const auto span = std::span(free).first(strings);
@@ -808,6 +838,77 @@ void stretchString(StringCoeffs& coeffs, const StringPhysics& string, double str
 
 } // namespace
 
+namespace {
+
+/// Sets partial `n`'s part of `sympathy` (see `SympathyCoeffs`): its strings' shared motion,
+/// moving as `struck` says, `weight` newtons on the bridge per metre of it, its strings' modal
+/// mass together `mass`, on `bridge`, at `sampleRate`.
+///
+/// The bridge's motion u pushes each string's mode by c u, c = `weight` over the strings, and
+/// the shared motion's velocity by c u / (modal mass), so its state (velocity over omega) by
+/// c u / (m omega) a second: `push`, which also carries it on over the delay at the shared
+/// motion's pace and undoes the way's response there.
+///
+/// Each unison mode hands itself back, through the stand-in modes, the co-turning half of the
+/// board's answer to its force F = -i `weight` z, z its state: u = X(s) F, X the stand-ins'
+/// displacement per newton at its complex frequency s. That comes round late and smoothed, and
+/// is gathered at the shared motion's pace, where the mode keeps its own: so it's worked out at
+/// the mode's own pace all the way, and taken back out exactly (`own`). The board takes each key's
+/// own share of its solved modes out itself (`Sympathy`).
+void sympathize(SympathyCoeffs& sympathy, std::size_t n, std::size_t strings, double weight,
+                double mass, const Unison& struck, const KeyBridge& bridge,
+                double sampleRate) noexcept {
+    using std::numbers::pi;
+    const double omega = 2.0 * pi * struck.sharedFrequency;
+    if (!(omega > 0.0) || n >= maxModes) {
+        return;
+    }
+    if (struck.ringsWithBoard) {
+        // It and the board ring as one: its decay already holds the mode, which the board would
+        // hand it a second time, free (see `Unison::ringsWithBoard`).
+        return;
+    }
+    const Complex s{-struck.sharedDecayRate, omega};
+    const Complex pole = std::exp(s / sampleRate);
+    const auto delay = static_cast<double>(sympathyDelay);
+    const Complex path = pathAt(struck.sharedFrequency, sampleRate);
+    const Complex push =
+        (weight / mass / omega / sampleRate) * std::exp(s * delay / sampleRate) / path;
+    for (std::size_t e = 0; e < struck.count && e < strings; ++e) {
+        const UnisonMode& mode = struck.modes.at(e);
+        const Complex se{-mode.decayRate, 2.0 * pi * mode.frequency};
+        Complex stands{0.0, 0.0};
+        for (const BridgeMode& standIn : bridge.diffuse) {
+            const double w = 2.0 * pi * standIn.frequency;
+            stands += standIn.weight / ((w * w) + (se * se) + (bridge.lossFactor * w * se));
+        }
+        // Its force's co-turning half, through the stand-ins and the way, the delay late; then
+        // gathered over a chunk, sample by sample, at the shared motion's pace, and turned once
+        // more (`moveStrings`).
+        const Complex ratio = pole / std::exp(se / sampleRate);
+        Complex gathered{0.0, 0.0};
+        Complex term{1.0, 0.0};
+        for (std::size_t j = 0; j < chunkSize; ++j) {
+            gathered += term;
+            term *= ratio;
+        }
+        const Complex own = push * ratio * Complex{0.0, -0.5} * weight * stands *
+                            pathAt(mode.frequency, sampleRate) *
+                            std::exp(-se * delay / sampleRate) * gathered;
+        sympathy.ownRe.at((n * strings) + e) = static_cast<float>(own.real());
+        sympathy.ownIm.at((n * strings) + e) = static_cast<float>(own.imag());
+    }
+    sympathy.poleRe.at(n) = static_cast<float>(pole.real());
+    sympathy.poleIm.at(n) = static_cast<float>(pole.imag());
+    sympathy.pushRe.at(n) = static_cast<float>(push.real());
+    sympathy.pushIm.at(n) = static_cast<float>(push.imag());
+    const double gathered = 1.0 / std::max(1.0 - std::abs(pole), 1e-12);
+    sympathy.wake = std::max(sympathy.wake, std::abs(weight) * std::abs(push) * gathered);
+    sympathy.partials = std::max(sympathy.partials, n + 1);
+}
+
+} // namespace
+
 StringKey makeStringKey(int note, double frequency, const engine_core::Valid<StringConfig>& config,
                         const engine_core::Valid<HammerConfig>& hammer,
                         const engine_core::Valid<TouchConfig>& touch, double sampleRate,
@@ -917,7 +1018,12 @@ StringKey makeStringKey(int note, double frequency, const engine_core::Valid<Str
                                     .push = shape / (k * modalMass * omega),
                                     .cosStep = decay * std::cos(omega * step),
                                     .sinStep = decay * std::sin(omega * step)};
+        if (modes.sharedFrequency < sympathyTop) {
+            sympathize(coeffs.sympathy, n, strings, weight, k * modalMass, modes, bridge,
+                       sampleRate);
+        }
     }
+    coeffs.sympathy.damper = damped;
 
     StringKey key{.coeffs = coeffs, .state = {}};
     stretchString(key.coeffs, string, stringTension, frequency, b, k, sampleRate);
@@ -1019,7 +1125,7 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
             mode.radius *= state.released ? turn.releasedChunkDecay : turn.heldChunkDecay;
         }
         const double heard = std::abs(static_cast<double>(mode.weight)) * mode.radius;
-        if (heard < silent || now <= 0.0F) {
+        if ((heard < silent && !state.stirred) || now <= 0.0F) {
             mode.radius = 0.0F;
             mode.cos = 0.0F;
             mode.sin = 0.0F;
@@ -1049,7 +1155,7 @@ void trueUp(StringState& state, const StringCoeffs& coeffs, std::span<ModeState>
     }
     // Below the threshold the string has died away, held or not: it stops here, so it falls
     // silent and isn't rendered again until it's struck.
-    if (loudness < coeffs.silenceThreshold && !state.hammer.flying) {
+    if (loudness < coeffs.silenceThreshold && !state.hammer.flying && !state.stirred) {
         for (ModeState& mode : modes) {
             mode.radius = 0.0F;
             mode.cos = 0.0F;
@@ -1221,8 +1327,11 @@ void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<
     alignas(32) std::array<float, maxKeyModes> weight;
     alignas(32) std::array<float, maxKeyModes> left;
     alignas(32) std::array<float, maxKeyModes> right;
+    alignas(32) std::array<float, maxKeyModes> asideWeight;
     // NOLINTEND(cppcoreguidelines-pro-type-member-init)
     alignas(32) std::array<float, chunkSize> sound{};
+    alignas(32) std::array<float, chunkSize> aside{};
+    const bool asides = chunk.aside.size() == length;
     alignas(32) std::array<float, chunkSize> soundLeft{};
     alignas(32) std::array<float, chunkSize> soundRight{};
     std::size_t firstHeard = count;
@@ -1246,6 +1355,7 @@ void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<
         // to it is what's heard (see `ModeState`).
         const bool heard = mode.left != 0.0F || mode.right != 0.0F;
         weight[m] = heard ? 0.0F : mode.weight;
+        asideWeight[m] = heard ? mode.weight : 0.0F;
         left[m] = mode.left;
         right[m] = mode.right;
         if (heard) {
@@ -1276,6 +1386,8 @@ void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<
                             .right = right.data(),
                             .soundLeft = soundLeft.data(),
                             .soundRight = soundRight.data(),
+                            .asideWeight = asideWeight.data(),
+                            .aside = asides ? aside.data() : nullptr,
                             .heardFrom = heardFrom,
                             .pushedUntil = pushedUntil};
     if (coeffs.vectorUnit == engine_core::VectorUnit::Avx2) {
@@ -1304,6 +1416,11 @@ void renderFree(const StringState& state, const StringCoeffs& coeffs, std::span<
         for (std::size_t i = 0; i < length; ++i) {
             chunk.heard.left[i] += soundLeft[i];
             chunk.heard.right[i] += soundRight[i];
+        }
+        if (asides) {
+            for (std::size_t i = 0; i < length; ++i) {
+                chunk.aside[i] += aside[i];
+            }
         }
     }
 }
@@ -1406,12 +1523,97 @@ void renderLongitudinal(StringState& state, const Motion* motion, engine_core::K
 
 } // namespace
 
+namespace {
+
+/// Gathers what the board's motion `bridge` pushes on each partial's shared motion over a stretch
+/// (see `SympathyCoeffs`): each partial's gathered push turns with it a sample, and takes the
+/// sample's motion.
+void gather(StringState& state, const SympathyCoeffs& sympathy,
+            std::span<const float> bridge) noexcept {
+    const std::size_t partials = sympathy.partials;
+    float* re = state.movedRe.data();
+    float* im = state.movedIm.data();
+    const float* poleRe = sympathy.poleRe.data();
+    const float* poleIm = sympathy.poleIm.data();
+    float most = 0.0F;
+    for (const float u : bridge) {
+        most = std::max(most, std::abs(u));
+        for (std::size_t n = 0; n < partials; ++n) {
+            const float turned = (re[n] * poleRe[n]) - (im[n] * poleIm[n]) + u;
+            im[n] = (re[n] * poleIm[n]) + (im[n] * poleRe[n]);
+            re[n] = turned;
+        }
+    }
+    if (most > 0.0F || state.movedFor > 0) {
+        state.movedFor += bridge.size();
+    }
+    state.movedMost = std::max(state.movedMost, most);
+}
+
+/// At a `chunkSize` boundary, the modes just put right: each partial takes what the board's motion
+/// pushed on its shared motion over the chunk, less what its own push handed back through the
+/// stand-in modes, and shares it out among its unison modes. A string at rest takes its weights,
+/// as a strike would give them, so it's heard.
+void moveStrings(StringState& state, const StringCoeffs& coeffs) noexcept {
+    const SympathyCoeffs& sympathy = coeffs.sympathy;
+    const std::size_t strings = coeffs.strings;
+    if (state.soundingModes < coeffs.renderedModes) {
+        for (std::size_t i = state.soundingModes; i < coeffs.renderedModes; ++i) {
+            const ModeCoeffs& from = coeffs.modes.at(i);
+            state.modes.at(i) = {.cos = 0.0F,
+                                 .sin = 0.0F,
+                                 .radius = 0.0F,
+                                 .weight = from.weight,
+                                 .left = from.weight * from.left,
+                                 .right = from.weight * from.right};
+        }
+        state.soundingModes = coeffs.renderedModes;
+    }
+    const float share = static_cast<float>(state.movedFor) / static_cast<float>(chunkSize);
+    const std::size_t partials = std::min(sympathy.partials, coeffs.modeCount);
+    for (std::size_t n = 0; n < partials; ++n) {
+        // One more turn: the last sample's push has rung through it.
+        const float gotRe = state.movedRe.at(n);
+        const float gotIm = state.movedIm.at(n);
+        const float atRe = (gotRe * sympathy.poleRe.at(n)) - (gotIm * sympathy.poleIm.at(n));
+        const float atIm = (gotRe * sympathy.poleIm.at(n)) + (gotIm * sympathy.poleRe.at(n));
+        float pushedRe = (atRe * sympathy.pushRe.at(n)) - (atIm * sympathy.pushIm.at(n));
+        float pushedIm = (atRe * sympathy.pushIm.at(n)) + (atIm * sympathy.pushRe.at(n));
+        // Less what each unison mode handed itself back through the stand-ins.
+        for (std::size_t e = 0; e < strings; ++e) {
+            const std::size_t i = (n * strings) + e;
+            const ModeState& mode = state.modes.at(i);
+            const float ownRe = sympathy.ownRe.at(i) * share;
+            const float ownIm = sympathy.ownIm.at(i) * share;
+            pushedRe -= (ownRe * mode.cos) - (ownIm * mode.sin);
+            pushedIm -= (ownRe * mode.sin) + (ownIm * mode.cos);
+        }
+        for (std::size_t e = 0; e < strings; ++e) {
+            ModeState& mode = state.modes.at((n * strings) + e);
+            const UnisonModeCoeffs& unison = coeffs.unisonModes.at((n * strings) + e);
+            const auto shareRe = static_cast<float>(unison.shareRe);
+            const auto shareIm = static_cast<float>(unison.shareIm);
+            mode.cos += (shareRe * pushedRe) - (shareIm * pushedIm);
+            mode.sin += (shareRe * pushedIm) + (shareIm * pushedRe);
+            mode.radius = std::hypot(mode.cos, mode.sin);
+        }
+        state.movedRe.at(n) = 0.0F;
+        state.movedIm.at(n) = 0.0F;
+    }
+    state.movedFor = 0;
+    state.movedMost = 0.0F;
+    state.loudness = loudnessOf(std::span(state.modes).first(state.soundingModes));
+}
+
+} // namespace
+
 StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept {
     // Mutation on purpose: this is the per-sample hot loop, so it updates a local copy of the
     // state in place and returns it at the end.
     StringState& state = key.state;
     const StringCoeffs& coeffs = key.coeffs;
-    const auto modes = std::span(state.modes).first(state.soundingModes);
+    auto modes = std::span(state.modes).first(state.soundingModes);
+    const bool moved = out.bridge.size() == out.body.size() && coeffs.sympathy.partials > 0;
     // The partials whose motion the drive takes, and the modes that record it: whole groups, so
     // the rows a chunk fills reach a little past them.
     const std::size_t strings = coeffs.strings;
@@ -1427,12 +1629,19 @@ StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept {
     // depend on how it's cut into blocks: a live render and an offline one match sample for
     // sample.
     const auto part = [](engine_core::KeySound sound, std::size_t from, std::size_t count) {
-        return engine_core::KeySound{.body = sound.body.subspan(from, count),
-                                     .heard = sound.heard.subspan(from, count)};
+        return engine_core::KeySound{
+            .body = sound.body.subspan(from, count),
+            .heard = sound.heard.subspan(from, count),
+            .bridge = {},
+            .aside = sound.aside.size() == sound.body.size() ? sound.aside.subspan(from, count)
+                                                            : std::span<float>{}};
     };
     for (std::size_t start = 0; start < out.body.size();) {
         const std::size_t length = std::min(chunkSize - state.sinceTrued, out.body.size() - start);
         const engine_core::KeySound chunk = part(out, start, length);
+        if (moved) {
+            gather(state, coeffs.sympathy, out.bridge.subspan(start, length));
+        }
         start += length;
         state.sinceTrued += length;
         // The stretch drives the longitudinal modes while the hammer is on the string, where the
@@ -1468,10 +1677,32 @@ StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept {
             state.longRinging = true;
         }
         if (state.sinceTrued == chunkSize) {
+            // Only a motion that could make the string heard keeps it from falling silent.
+            state.stirred = static_cast<double>(state.movedMost) * coeffs.sympathy.wake >=
+                            coeffs.silenceThreshold;
             trueUp(state, coeffs, modes);
+            if (state.movedFor > 0) {
+                moveStrings(state, coeffs);
+                modes = std::span(state.modes).first(state.soundingModes);
+            }
         }
     }
     return key;
+}
+
+bool undamped(const StringKey& key) noexcept {
+    return !key.state.released || !key.coeffs.sympathy.damper;
+}
+
+bool stirred(const StringKey& key, std::span<const float> bridge) noexcept {
+    if (!undamped(key) || key.coeffs.sympathy.partials == 0) {
+        return false;
+    }
+    float most = 0.0F;
+    for (const float u : bridge) {
+        most = std::max(most, std::abs(u));
+    }
+    return static_cast<double>(most) * key.coeffs.sympathy.wake >= key.coeffs.silenceThreshold;
 }
 
 namespace {

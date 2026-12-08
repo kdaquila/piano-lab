@@ -39,6 +39,12 @@ using PianoKey = std::variant<StringKey>;
 /// True when the model `key` holds is quiet enough to skip rendering.
 [[nodiscard]] bool isSilent(const PianoKey& key) noexcept;
 
+/// True while the board can move the strings of the model `key` holds: its damper is off.
+[[nodiscard]] bool undamped(const PianoKey& key) noexcept;
+
+/// True when the board's motion `bridge` at the model `key` holds could make it heard.
+[[nodiscard]] bool stirred(const PianoKey& key, std::span<const float> bridge) noexcept;
+
 /// `live` with the settings of `fresh`, the same key built from new settings, keeping its sound
 /// (see the model's own `adopt`). If `fresh` is another model, it replaces `live` outright.
 [[nodiscard]] PianoKey adopt(const PianoKey& live, const PianoKey& fresh) noexcept;

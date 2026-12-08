@@ -1,6 +1,7 @@
 #pragma once
 
 #include <complex>
+#include <cstddef>
 #include <optional>
 #include <vector>
 
@@ -15,6 +16,15 @@
 /// along them as waveguides, described by how many modes those have per hertz (eqs. 18, 19, 27,
 /// 28); between the two (only when the cutoff is above what's solved), the plain plate's mean.
 namespace pianolab::models {
+
+/// The highest frequency, in hertz, at which the strings ring along with each other (step 6.6):
+/// a little above C8's fundamental, so every string's first partials answer. Above it the board's
+/// mobility has fallen and the strings' own losses have risen, so what one string's partials hand
+/// another is lost under its own sound.
+inline constexpr double sympathyTop = 5'000.0;
+
+/// The most of the board's stand-in modes above its solved ones (`KeyBridge::diffuse`).
+inline constexpr std::size_t maxDiffuseModes = 512;
 
 /// One of the board's modes, as a key's bridge point feels it.
 struct BridgeMode {
@@ -64,6 +74,14 @@ struct KeyBridge {
     double surfaceMass = 0.0;
     double zeta = 1.0;
     double gamma = 0.0;
+    /// Above the modes solved, up to `sympathyTop`, the board as it carries one key's strings'
+    /// motion to another's (step 6.6): stand-in modes, the same at every key, as many per hertz as
+    /// the board has there, each with the shape of a bending wave crossing the board in its own
+    /// direction, so two bridge points near each other move alike and far ones independently, as
+    /// in a diffuse field. Each is as strong at this point as the board's mobility here says: their
+    /// mean mobility is its real part (see `keyBridges`). Only sympathy uses them: what's heard
+    /// and the strings' own losses take the board as `mobility` says.
+    std::vector<BridgeMode> diffuse;
 };
 
 /// The board's mobility at `bridge` at `frequency` hertz, in s/kg, as a complex number in the

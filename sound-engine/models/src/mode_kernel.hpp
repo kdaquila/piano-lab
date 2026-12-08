@@ -22,7 +22,9 @@ inline constexpr std::size_t lanes = 8;
 /// turns by its step, which also holds its decay over a sample. The modes from `heardFrom` on (a
 /// multiple of `lanes`) are heard directly: their sines times `left` and `right` are added into
 /// `soundLeft` and `soundRight`; and only those before `pushedUntil` (a multiple of `lanes`)
-/// are added into `sound`. The first `traced` modes (a multiple of `lanes`) also write
+/// are added into `sound`; with `aside`, those heard directly also add their force, their
+/// `asideWeight` times their sine, into it (the force the board carries to other strings but
+/// doesn't ring with, step 6.6). The first `traced` modes (a multiple of `lanes`) also write
 /// their sines before they turn into `trace`, sample by sample: mode `m`'s at sample `i` to
 /// `trace[i * traced + m]`.
 struct Turn {
@@ -40,6 +42,8 @@ struct Turn {
     const float* right = nullptr;
     float* soundLeft = nullptr;
     float* soundRight = nullptr;
+    const float* asideWeight = nullptr;
+    float* aside = nullptr;                    ///< none, unless set
     std::size_t heardFrom = ~std::size_t{0};   ///< none, unless set
     std::size_t pushedUntil = ~std::size_t{0}; ///< all, unless set
 };

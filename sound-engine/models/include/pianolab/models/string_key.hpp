@@ -455,6 +455,40 @@ struct Longitudinal {
     std::size_t partials = 0;
 };
 
+/// How the board's motion at the key's bridge point moves its strings (step 6.6). The far end of
+/// each string moves with the bridge, and that pushes partial n by T n pi / L times the motion,
+/// the very coupling by which the partial pushes on the bridge, as reciprocity has it; near the
+/// partial's frequency, which is all a partial answers, it's the same push from either side. Each
+/// partial below `sympathyTop` takes it on its strings' shared motion, as it takes the hammer's,
+/// and shares it out among its unison modes.
+///
+/// The motion comes `sympathyDelay` samples late and through the board's way (`pathAt`); at a
+/// partial's frequency that's a turn and a gain, which its push undoes, so the partial answers as
+/// it would to the motion as it happens. What reaches it of its own push through the board's
+/// stand-in modes is taken back out (`Sympathy`): that is already in its decay and pitch.
+struct SympathyCoeffs {
+    /// The partials the board's motion moves: the first this many.
+    std::size_t partials = 0;
+    /// Each partial's shared motion's turn in a sample: its strings moving together.
+    std::array<float, maxModes> poleRe{};
+    std::array<float, maxModes> poleIm{};
+    /// A metre of the bridge's motion for a sample, as a push on the shared motion, carried on
+    /// over the delay and with the way's response at the partial undone.
+    std::array<float, maxModes> pushRe{};
+    std::array<float, maxModes> pushIm{};
+    /// What the board's stand-in modes hand each unison mode's partial back of the mode's own push
+    /// over a chunk, as a share of the mode's state at its end, to be taken back out; laid out as
+    /// `StringCoeffs::modes`.
+    std::array<float, maxKeyModes> ownRe{};
+    std::array<float, maxKeyModes> ownIm{};
+    /// The most a metre of the motion could make the key push on its bridge, in newtons per metre,
+    /// once a partial has answered it fully: whether a motion can make the key heard (`stirred`).
+    double wake = 0.0;
+    /// True when the key has a damper, which keeps the board from moving its strings while it's
+    /// down.
+    bool damper = false;
+};
+
 /// Values derived once from the configuration, the key and the sample rate.
 struct StringCoeffs {
     /// The key's modes: partial n's unison modes at n `strings` up to n `strings` + `strings` - 1.
@@ -477,6 +511,8 @@ struct StringCoeffs {
     double stretchPerSquare = 0.0;
     /// The string's longitudinal modes, as the next strike sets them sounding.
     Longitudinal longitudinal;
+    /// How the board's motion moves it (step 6.6).
+    SympathyCoeffs sympathy;
     /// The vector instructions its modes are turned with: the CPU's, not a setting.
     engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
 };
@@ -554,6 +590,16 @@ struct StringState {
     std::array<LongModeState, maxLongModes> longModes{};
     /// True while a longitudinal mode still rings.
     bool longRinging = false;
+    /// What the board's motion has pushed on each partial's shared motion since the modes were
+    /// last put right, carried on to the last sample (step 6.6), and over how many samples.
+    std::array<float, maxModes> movedRe{};
+    std::array<float, maxModes> movedIm{};
+    std::size_t movedFor = 0;
+    /// The most the board moved the bridge over the chunk, in metres.
+    float movedMost = 0.0F;
+    /// True when the board moved the strings over the last chunk enough to make them heard (see
+    /// `stirred`): while it does, a quiet string isn't silenced, so its answer can build up.
+    bool stirred = false;
 };
 
 /// How many samples the string renders between putting its modes back on their circles, and the
@@ -631,6 +677,9 @@ struct Unison {
     /// for each string.
     double sharedFrequency = 0.0;
     double sharedDecayRate = 0.0;
+    /// True when the partial and the board's mode nearest it ring as one: their coupling splits
+    /// them past the point where their decays would merge (see `unison`).
+    bool ringsWithBoard = false;
 };
 
 /// The unison modes of partial `number` (1 the fundamental) of MIDI `note`'s strings, its key
@@ -657,6 +706,12 @@ struct Unison {
 /// their frequency and decay averaged by what each carries over its life (its share squared over
 /// its decay). Far from the mode that changes nothing heard; on it, the pair of modes a hair apart
 /// that would beat sounds as one, between them.
+///
+/// The strings and that mode ring as one (`ringsWithBoard`) when their coupling, sqrt(k g) for k
+/// strings, is past half the gap between their decay rates: there the pair splits in two rather
+/// than share one decay. The board then can't also carry the partial's motion to other keys'
+/// strings (6.6) as a free mode, which would hand it the mode a second time: that partial is
+/// left out of their sympathy.
 ///
 /// Where two of a partial's modes nearly coincide (an exceptional point, where the strings' detune
 /// matches what the bridge takes), they nearly cancel each other, which single precision can't
@@ -722,7 +777,9 @@ struct Unison {
 [[nodiscard]] StringKey lift(StringKey key) noexcept;
 
 /// Adds the string's force on its bridge into `out.body`, and what's heard of it directly into
-/// `out.heard`, and returns its new state.
+/// `out.heard`, and returns its new state. The board's motion in `out.bridge`, if any, moves its
+/// strings (see `SympathyCoeffs`); each partial takes what it's been pushed every `chunkSize`
+/// samples, when its modes are put right.
 [[nodiscard]] StringKey renderAdd(StringKey key, engine_core::KeySound out) noexcept;
 
 /// `live` with the settings of `fresh` (the same key, built from new settings), keeping its
@@ -736,5 +793,12 @@ struct Unison {
 /// True when the key has died away below its silence threshold, whether held or released, and
 /// its hammer has left the string.
 [[nodiscard]] bool isSilent(const StringKey& key) noexcept;
+
+/// True while the board can move the key's strings: its damper is off, or it has none (step 6.6).
+[[nodiscard]] bool undamped(const StringKey& key) noexcept;
+
+/// True when `bridge`, the board's motion at the key over a stretch, could make it heard, once its
+/// partials answer it: a silent key it stirs is woken.
+[[nodiscard]] bool stirred(const StringKey& key, std::span<const float> bridge) noexcept;
 
 } // namespace pianolab::models

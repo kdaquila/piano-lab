@@ -23,7 +23,7 @@
 | [6.3](#63-the-boards-modes) | The board's modes: meshed and solved by our own finite-element solver, off the audio thread | Done |
 | [6.4](#64-the-strings-on-the-board) | The strings on the board: its bridges in place of the stand-in, through its modes and its statistical part above | Done |
 | [6.5](#65-hearing-the-board) | Hearing the board: its sound in stereo from the player's seat, above 1 kHz as well as below, with the strike's knock | Done |
-| [6.6](#66-sympathetic-strings) | Sympathetic strings: every string whose damper is off rings along, both ways, through the board | Not started |
+| [6.6](#66-sympathetic-strings) | Sympathetic strings: every string whose damper is off rings along, both ways, through the board | Done |
 
 *Step 6.6 waits for milestone 7 (2026-12-07): sympathy builds on its hysteretic felt and the high partials' losses, and is checked against the references it brings.*
 
@@ -175,3 +175,12 @@
 - The undamped top strings ring along without the pedal.
 - Every string of every key ringing, pedal down, stays under half the time budget.
 - Manual: you play with the pedal down and hear the bloom, and hear a held key answer.
+
+**Decisions** (each Claude's call during the unattended run, for the owner's review):
+- **The board's motion is worked out once, a little late, for every free key.** The keys render a stretch of up to 512 samples (`keyStretch`) before the board takes their forces, so the board's motion reaches each free key's bridge a fixed 576 samples (12 ms) late, and each partial undoes that delay at its own frequency, where it's a narrow resonance. The alternative, stepping strings and board together every few samples, costs every key a call per few samples and gives up 6.1's speed.
+- **Up to 5 kHz, at 16 kHz.** The board's motion is worked out at the bridge points every third sample at 48 kHz (16 kHz or more), from each key's force smoothed by a sixth-order low-pass, for partials up to 5 kHz; above, sympathy is faint, and the strings ring as 6.4 left them. It's the board's solved modes (up to 512) plus stand-ins above them (up to 512): plane bending waves of the plate, one per mode the board has there, each as strong as the board's smooth mobility asks. So the statistical board carries sympathy too, with the right strength on average and its own peaks and dips.
+- **A string's own push isn't handed back to it.** Its decay and pitch already hold it (6.4). On the solved modes, the board follows each key's own share and takes it out exactly; on the stand-ins, the key takes back their steady answer to each of its unison modes at that mode's own pace.
+- **The strings feel the same board they move each other through.** Below 5 kHz a string's decay and pitch now come from the sum over those same modes rather than the smooth mobility above the solved range: the two differ by up to 30% at a given frequency, and where the coupling between strings outweighed a string's own loss, held strings fed each other and grew. Now the strings and the board only ever lose energy together. The decays in the middle and treble become a little uneven, as a real board's are, around the same average.
+- **A partial that rings as one with a board mode is left out.** Where a partial's strings and the board mode nearest them split apart (their coupling past half the gap between their decays, an exceptional point), 6.4 solves the two together, so the partial carries its own copy of the mode; the board carrying it between keys too would hand it a second, free copy, and three or more such strings on one mode grew without end. About one in eight partials below 5 kHz, all below the solved range's top; they still push on the board, and their strings still ring along through the partials that aren't.
+- **Heard-directly partials push on the board only for sympathy.** Above the solved modes, a partial is heard directly (6.5) and doesn't drive the heard board's modes; it does push on the board that carries motion between keys.
+- **Measured instead of heard:** stability with all 88 keys struck, pedal down (dies away over 30 s), and held chords and bass clusters falling every second; a held key alone decays as it does on a board that moves no strings (within 10% up to A4, B6 18% louder after two seconds); a free C4 answers C5 and a free C#4 barely does.
