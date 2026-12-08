@@ -143,7 +143,7 @@ TEST_CASE("a score renders to a WAV that sounds, then falls silent") {
     CHECK(samples.size() == static_cast<std::size_t>(std::lround(summary->seconds * 48'000.0)));
     const float peak = std::ranges::max(samples, {}, [](float s) { return std::abs(s); });
     // The score has no dynamics, so it's mf (velocity 80): through the built-in touch, about 13 dB
-    // below the loudest note's peak at the gain (0.25).
+    // below the loudest note's peak at the gain (1).
     CHECK(std::abs(peak) > 0.02F);
     CHECK(std::abs(samples.back()) < 1e-4F);
 }
@@ -351,13 +351,13 @@ TEST_CASE("settings given that aren't valid are refused, and nothing is written"
         {.input = folder / "a4.musicxml",
          .output = folder / "a4.wav",
          .sampleRate = std::nullopt,
-         .settings = {.source = "", .values = {{"string.gain", 2.0}}, .warnings = {}},
+         .settings = {.source = "", .values = {{"string.gain", 20.0}}, .warnings = {}},
          .settingsFromStdin = false,
          .help = false});
 
     REQUIRE_FALSE(summary);
     CHECK(summary.error().message ==
-          "the settings given aren't valid: string.gain: 2 is outside 0-1");
+          "the settings given aren't valid: string.gain: 20 is outside 0.001-10");
     CHECK_FALSE(fs::exists(folder / "a4.wav"));
 }
 
@@ -374,8 +374,8 @@ TEST_CASE("the losses table has every key's partials, and refuses settings that 
     CHECK(json->ends_with("]}\n]\n"));
 
     const auto refused =
-        render::lossesJson({.source = "", .values = {{"string.gain", 2.0}}, .warnings = {}});
+        render::lossesJson({.source = "", .values = {{"string.gain", 20.0}}, .warnings = {}});
     REQUIRE_FALSE(refused);
     CHECK(refused.error().message ==
-          "the settings given aren't valid: string.gain: 2 is outside 0-1");
+          "the settings given aren't valid: string.gain: 20 is outside 0.001-10");
 }

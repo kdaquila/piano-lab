@@ -59,8 +59,8 @@ TEST_CASE("every setting is described, in the file's order") {
     };
     const auto gain = find("string.gain");
     CHECK(gain.kind == settings::Kind::Number);
-    CHECK(gain.min == 0.0);
-    CHECK(gain.max == 1.0);
+    CHECK(gain.min == 0.001);
+    CHECK(gain.max == 10.0);
     CHECK(std::get<double>(gain.defaultValue) == pianolab::models::StringConfig{}.gain);
     CHECK_FALSE(gain.integer);
     CHECK_FALSE(gain.restartsDevices);
@@ -215,7 +215,7 @@ TEST_CASE("valid changes are applied by name") {
 }
 
 TEST_CASE("bad changes are rejected together, each with its reason") {
-    const auto changed = settings::withChanges({}, {{"string.gain", 2.0},
+    const auto changed = settings::withChanges({}, {{"string.gain", 20.0},
                                                     {"string.gian", 0.5},
                                                     {"tuning.a4Hz", std::string("high")},
                                                     {"audio.sampleRate", 1.0},
@@ -232,7 +232,7 @@ TEST_CASE("bad changes are rejected together, each with its reason") {
               "audio.bufferSize: expected a whole number, 0 or more, found 64.5",
               "midi.inputs: expected a list of names, found text",
               "tuning.a4Hz: expected a number, found text",
-              "string.gain: 2 is outside 0-1",
+              "string.gain: 20 is outside 0.001-10",
               "render.maxBlock: 0 samples is outside 1-8192 samples",
               "unknown setting 'render.sampleRate'",
               "unknown setting 'string.gian'",

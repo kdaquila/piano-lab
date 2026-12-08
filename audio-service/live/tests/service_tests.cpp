@@ -215,9 +215,9 @@ TEST_CASE("until settings.init, nothing else is done and no device is opened") {
 TEST_CASE("settings.init keeps the built-in value for one it can't use, and starts anyway") {
     Service service(false);
     const auto lines = service.send(R"({"jsonrpc":"2.0","id":1,"method":"settings.init","params":)"
-                                    R"({"string.gain":2,"tuning.a4Hz":442,"string.gian":1}})");
+                                    R"({"string.gain":20,"tuning.a4Hz":442,"string.gian":1}})");
     REQUIRE(lines.size() == 4);
-    CHECK(lines[0].contains(R"("string.gain":0.25)")); // the built-in value
+    CHECK(lines[0].contains(R"("string.gain":1)")); // the built-in value
     CHECK(lines[0].contains(R"("tuning.a4Hz":442)"));
     CHECK(service.state.started);
     REQUIRE(service.calls.restarts.size() == 1);
@@ -230,7 +230,7 @@ TEST_CASE("settings.init keeps the built-in value for one it can't use, and star
     }
     CHECK(warnings ==
           std::vector<std::string>{
-              "settings.init: string.gain: 2 is outside 0-1; using the built-in value",
+              "settings.init: string.gain: 20 is outside 0.001-10; using the built-in value",
               "settings.init: unknown setting 'string.gian'; using the built-in value"});
 }
 

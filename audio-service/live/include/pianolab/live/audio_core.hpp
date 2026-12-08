@@ -3,6 +3,7 @@
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/diagnostics.hpp>
 #include <pianolab/engine_core/keyboard.hpp>
+#include <pianolab/engine_core/limiter.hpp>
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/live/live_midi.hpp>
 #include <pianolab/models/piano_key.hpp>
@@ -186,6 +187,8 @@ struct AudioState {
     bool sustain = false;
     /// Whether each input holds the sustain pedal down: it comes up only once none does.
     std::array<bool, maxMidiInputs + 1> sustainBy{};
+    /// The output's limiter, which keeps what the device gets inside full scale.
+    engine_core::Limiter limiter{};
 };
 
 /// The audio thread's state for a piano built from `config` on its board's `modes` (see

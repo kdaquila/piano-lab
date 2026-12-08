@@ -296,14 +296,14 @@ describe('the requests', () => {
         expect((await call('GET', '/api/v0/settings')).body).toMatchObject({ 'tuning.a4Hz': 442 });
 
         const outOfRange = await call('POST', '/api/v0/settings', {
-            body: '{"string.gain":7,"string.gian":1}',
+            body: '{"string.gain":70,"string.gian":1}',
         });
         expect(outOfRange).toEqual({
             status: 422,
             body: {
                 error: {
                     code: 'refused',
-                    message: "string.gain: 7 is outside 0-1; unknown setting 'string.gian'",
+                    message: "string.gain: 70 is outside 0.001-10; unknown setting 'string.gian'",
                 },
             },
         });
@@ -537,11 +537,11 @@ describe('the WebSocket', () => {
         ]) {
             sender.socket.send(text);
         }
-        sender.socket.send(JSON.stringify({ type: 'settings.set', values: { 'string.gain': 7 } }));
+        sender.socket.send(JSON.stringify({ type: 'settings.set', values: { 'string.gain': 70 } }));
         await until(() => sender.events.filter((e) => e.type === 'error').length === 4);
         expect(sender.events.findLast((e) => e.type === 'error')).toEqual({
             type: 'error',
-            message: 'string.gain: 7 is outside 0-1',
+            message: 'string.gain: 70 is outside 0.001-10',
         });
         expect(other.events.some((e) => e.type === 'error')).toBe(false);
         sender.socket.close();

@@ -47,3 +47,7 @@ npm run render -- <file> --settings <an empty file>
 - **Beside it:** the Iowa Steinway B (`iowa/Piano.mf.C4.aiff`) and bitKlavier's Piano Bar (`bitklavier-pianobar/C4v8.wav`).
 - **Measured instead:** the comparison: 115 of 285 measurements outside the references' range (140 before), decay gaps 59 to 48, balance 54 to 39.
 - **Still known to be off:** A4 too quiet against middle C (the rim's dip); A6 far too quiet; the felt's stiffness and exponent, and the strike position and mass, which the references can't tell apart (7.6).
+
+## 7.7 Loud enough
+- **Listen for:** at the built-in 0 dB, and turned up to +10 and +20 dB on your monitors: is it loud enough now? Played hard, do loud chords and the treble around D6 stay clean, without a crackle, and does anything sound squashed or pumping after a big chord (the limiter letting go over a tenth of a second)? Your own volume, set before, now plays 8 dB quieter: turn it up.
+- **Measured instead:** at +20 dB, a full-velocity chord with D6 peaks at the limiter's ceiling (0.95) and no higher; below it the output is untouched.

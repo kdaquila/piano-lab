@@ -699,9 +699,9 @@ def test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up(
 #: MIDI velocities from pianissimo to fortissimo, evenly spaced.
 VELOCITIES = [1, 22, 43, 64, 85, 106, 127]
 
-#: The loudest notes at full scale, so the softest stay within the analysis's hearing: it misses
-#: notes much quieter than -45 dB.
-FULL_SCALE = "[string]\ngain = 1.0\n"
+#: The loudest notes at about 2.5 times full scale (see `at_full_scale`), so the softest stay within
+#: the analysis's hearing: it misses notes much quieter than -45 dB.
+FULL_SCALE = "[string]\ngain = 2.5\n"
 
 
 @pytest.mark.parametrize("midi", [36, 60, 84])

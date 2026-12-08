@@ -19,6 +19,7 @@ pianolab_add_tests(pianolab_engine_core_tests
         tests/curve_tests.cpp
         tests/diagnostics_tests.cpp
         tests/keyboard_tests.cpp
+        tests/limiter_tests.cpp
         tests/performance_tests.cpp
         tests/render_offline_tests.cpp
         tests/tuning_tests.cpp

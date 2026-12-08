@@ -15,7 +15,7 @@ Under **Settings → Touch**:
 - **The graph** shows the touch: velocity across, and roughly how loud a note is up, from the loudest down. Each note you play is marked on it for a few seconds, and the line below says which velocities you played. Play your softest and your loudest to see whether your keyboard reaches both ends.
 - **Light or heavy:** 0 is even in decibels. Heavier (above 0) needs more force for a loud note, which suits a keyboard that sends high velocities easily. Lighter (below 0) needs less, for a keyboard that hardly reaches the top.
 - **Softest hammer**, in m/s: the speed at velocity 1. Slower makes pianissimo softer and the range wider.
-- **Loudest hammer**, in m/s: the speed at velocity 127. The loudest note always peaks at the volume you set, so a faster loudest hammer makes fortissimo brighter, not louder, and widens the range; it never clips.
+- **Loudest hammer**, in m/s: the speed at velocity 127. The loudest note always peaks at the volume you set, so a faster loudest hammer makes fortissimo brighter, not louder, and widens the range; above 0 dB the output's limiter keeps it from clipping.
 
 ## In settings.toml
 ```toml

@@ -4,7 +4,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { SettingInfo } from '@piano-lab/web-api';
-import { App } from '../src/App.tsx';
+import { App, formatVolume } from '../src/App.tsx';
 import { PianoProvider } from '../src/piano.tsx';
 import { confirmWithinMs, formatValue } from '../src/SettingSlider.tsx';
 import { createPianoStore } from '../src/store.ts';
@@ -85,7 +85,7 @@ describe('the web UI', () => {
         const { store, sender } = setUp();
         connect(store);
         const volume = screen.getByRole('slider', { name: 'Volume' });
-        expect(volume.getAttribute('aria-valuetext')).toBe('25%');
+        expect(volume.getAttribute('aria-valuetext')).toBe('-12 dB');
         const release = screen.getByRole('slider', { name: 'Release' });
         expect(release.getAttribute('aria-valuetext')).toBe('0.25 s');
 
@@ -161,17 +161,17 @@ describe('the web UI', () => {
             const volume = screen.getByRole('slider', { name: 'Volume' });
             fireEvent.keyDown(volume, { key: 'PageUp' });
             // Not confirmed yet: the slider keeps the new value rather than snapping back.
-            expect(volume.getAttribute('aria-valuetext')).toBe('30%');
+            expect(volume.getAttribute('aria-valuetext')).toBe('-10 dB');
             act(() =>
                 store.getState().setSettings({ 'string.gain': 0.3, 'string.releaseT60': 0.25 }),
             );
-            expect(volume.getAttribute('aria-valuetext')).toBe('30%');
+            expect(volume.getAttribute('aria-valuetext')).toBe('-10 dB');
 
             // A change piano-lab never confirms gives way to the value it has.
             fireEvent.keyDown(volume, { key: 'PageUp' });
-            expect(volume.getAttribute('aria-valuetext')).toBe('35%');
+            expect(volume.getAttribute('aria-valuetext')).toBe('-9 dB');
             act(() => vi.advanceTimersByTime(confirmWithinMs));
-            expect(volume.getAttribute('aria-valuetext')).toBe('30%');
+            expect(volume.getAttribute('aria-valuetext')).toBe('-10 dB');
         } finally {
             vi.useRealTimers();
         }
@@ -208,5 +208,14 @@ describe('the web UI', () => {
         expect(formatValue(0.012345, 's')).toBe('0.0123 s');
         expect(formatValue(440, 'Hz')).toBe('440 Hz');
         expect(formatValue(0.25, '')).toBe('0.25');
+    });
+});
+
+describe('formatVolume', () => {
+    it('shows the volume in decibels from where the loudest key just reaches full scale', () => {
+        expect(formatVolume(1)).toBe('0 dB');
+        expect(formatVolume(10)).toBe('+20 dB');
+        expect(formatVolume(0.1)).toBe('-20 dB');
+        expect(formatVolume(0.001)).toBe('-60 dB');
     });
 });

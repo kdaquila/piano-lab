@@ -1,6 +1,7 @@
 #include <pianolab/engine_core/config.hpp>
 #include <pianolab/engine_core/diagnostics.hpp>
 #include <pianolab/engine_core/keyboard.hpp>
+#include <pianolab/engine_core/limiter.hpp>
 #include <pianolab/engine_core/note_event.hpp>
 #include <pianolab/live/audio_core.hpp>
 #include <pianolab/live/live_midi.hpp>
@@ -244,7 +245,10 @@ AudioState makeAudioState(const engine_core::Valid<models::PianoConfig>& config,
                       .eventCount = 0,
                       .publishedProblems = 0,
                       .held = {},
-                      .heldBy = {}};
+                      .heldBy = {},
+                      .sustain = false,
+                      .sustainBy = {},
+                      .limiter = engine_core::makeLimiter(config->render.sampleRate)};
 }
 
 bool sustainDown(const AudioLinks& links) noexcept {
@@ -326,6 +330,8 @@ void processBlock(AudioState& state, AudioLinks& links, engine_core::Stereo out)
         engine_core::render(state.keyboard, out, events); // a zero-length block still plays notes
     }
 
+    // What the device gets, heard and recorded: kept inside full scale.
+    engine_core::limit(state.limiter, out);
     raisePeak(links, out);
 
     if (const auto session = links.recordingSession.load(std::memory_order_acquire); session != 0) {
