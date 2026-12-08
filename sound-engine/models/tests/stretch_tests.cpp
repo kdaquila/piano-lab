@@ -303,8 +303,9 @@ TEST_CASE("phantom partials appear at sums of partials and grow faster than the 
 
 TEST_CASE("soft playing doesn't stretch the strings audibly") {
     // A piano (velocity 0.25) across the keyboard: the longitudinal modes add nothing within
-    // 40 dB of the note, and the glide is a twentieth of a cent at most, a hundred times less
-    // than anyone hears.
+    // 34 dB of the note, and the glide is a twentieth of a cent at most, a hundred times less
+    // than anyone hears. (The hammers fitted in 7.5 strike the lowest bass harder softly, its
+    // felt flatter and so firmer at a small squash: A0 adds about 38 dB down, where it was 42.)
     const auto keyboard = models::testing::makeTestKeyboard(models::testing::unisonConfig());
     for (const int note : {ec::lowestNote, e1, g1, a2, c4, 69, 84, ec::highestNote}) {
         INFO("note " << note);
@@ -314,7 +315,7 @@ TEST_CASE("soft playing doesn't stretch the strings audibly") {
         for (std::size_t i = 0; i < with.size(); ++i) {
             added[i] = with[i] - without[i];
         }
-        CHECK(rms(added) < 0.01 * rms(without));
+        CHECK(rms(added) < 0.02 * rms(without));
         models::StringKey key = models::strike(stringKey(keyboard, note), 0.25F);
         std::vector<float> out(seconds(0.05));
         key = models::renderAdd(key, models::testing::atBridge(out));

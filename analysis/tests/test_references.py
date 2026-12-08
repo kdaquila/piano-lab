@@ -2,7 +2,7 @@
 within the spread between the two Steinways (widened by a margin; see `compare`), and leans as the
 binaural head hears it.
 
-The known gaps, listed in reference_gaps.txt, are the work list for steps 7.2 to 7.5: each is
+The known gaps, listed in reference_gaps.txt, are the work list for steps 7.2 to 7.6: each is
 expected to fail, and reports how far it is. Once one passes, it fails until it's taken off the
 list, so the list stays true.
 

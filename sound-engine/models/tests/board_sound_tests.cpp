@@ -136,7 +136,8 @@ TEST_CASE("from the bench, the middle leans left and the treble right") {
     // ear better; the treble's bridge is close and to the right, and the head shades its high
     // partials from the left ear. The lowest notes are about even: they bend round the head.
     // Heard from both faces (7.4), the middle leans less than 6.5's top face alone had it (about
-    // 1 dB, where the binaural reference has it within 3 dB of even), but still left.
+    // 1 dB, where the binaural reference has it within 3 dB of even), but still left: with the
+    // rim fitted to the references (7.5, 240 mm), by about 0.2 dB.
     double middle = 0.0;
     for (const int note : {55, 58, 61, 64, 67}) {
         middle += leansLeft(note) / 5.0;
@@ -146,7 +147,7 @@ TEST_CASE("from the bench, the middle leans left and the treble right") {
         top += leansLeft(note) / 4.0;
     }
     INFO("middle " << middle << " dB, top " << top << " dB");
-    CHECK(middle > 0.5);
+    CHECK(middle > 0.0);
     CHECK(top < -5.0);
 }
 

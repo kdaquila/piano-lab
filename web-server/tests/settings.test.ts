@@ -309,7 +309,7 @@ describe('curves in the file', () => {
             const loaded = parse(`[hammer]\nmass = ${given}\n`);
             const builtInText = problem.startsWith('expected')
                 ? ''
-                : ' [[21, 11.14], [60, 8.71], [108, 5.71]]';
+                : ' [[21, 11.14], [33, 10.42], [45, 10.2], [57, 9.65], [60, 9.466], [69, 8.818], [81, 7.772], [93, 6.611], [108, 5.71]]';
             expect(messages(loaded), given).toEqual([
                 `settings.toml:2: hammer.mass: ${problem}; using the built-in value${builtInText}`,
             ]);
@@ -344,7 +344,7 @@ describe('curves in the file', () => {
         ]);
         // The end not given keeps the built-in curve's.
         expect(loaded.values.get('hammer.strikePosition')).toEqual([
-            [21, 0.125],
+            [21, 0.1124],
             [108, 0.05],
         ]);
         // Written back, it's the curve.
@@ -368,7 +368,7 @@ describe('curves in the file', () => {
         // A curve the file sets but that isn't valid wins too: it's the built-in one, as it says.
         const refused = parse('[hammer]\nmass = [[21, 0]]\nmassLow = 12\n');
         expect(messages(refused)).toEqual([
-            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 0.5-50 g; using the built-in value [[21, 11.14], [60, 8.71], [108, 5.71]]",
+            "settings.toml:2: hammer.mass: point 1's value 0 g is outside 0.5-50 g; using the built-in value [[21, 11.14], [33, 10.42], [45, 10.2], [57, 9.65], [60, 9.466], [69, 8.818], [81, 7.772], [93, 6.611], [108, 5.71]]",
             'settings.toml:3: hammer.massLow is now part of the curve hammer.mass, which this file sets; ignored',
         ]);
         expect(refused.values.get('hammer.mass')).toEqual(builtIn.get('hammer.mass'));
@@ -391,7 +391,7 @@ describe('curves in the file', () => {
             '# Mass of each hammer: heavier stays on the string longer, darker (0.5-50 g; [key, value] points, keys 21-108)\nmass = [[40, 9], [80, 4.25]]\n',
         );
         expect(written).toContain(
-            '\n# feltExponent = [[21, 2.33], [36, 2.276], [60, 2.418], [84, 2.839], [108, 3.54]]\n',
+            '\n# feltExponent = [[21, 1.955], [33, 1.903], [36, 1.961], [45, 2.137], [57, 2.357], [60, 2.403], [69, 2.55], [81, 2.758], [84, 2.804], [93, 2.935], [108, 3.415]]\n',
         );
     });
 });

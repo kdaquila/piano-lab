@@ -10,7 +10,7 @@ How long a hammer stays on its string at full speed: about 3 ms in the bass, und
 ## The settings
 Under **Settings → Voicing along the keyboard**, each of these is a [curve](voicing-curves.md) along the keyboard:
 
-- **Strike position:** where the hammer hits, as a fraction of the string's length from its end (1/8 in the bass, 1/16 at the top). An overtone with a still point there can't be sounded at all.
+- **Strike position:** where the hammer hits, as a fraction of the string's length from its end (about 1/9 in the bass, 1/16 at the top). An overtone with a still point there can't be sounded at all.
 - **Hammer mass**, in grams: a heavier hammer stays on the string longer, and the note is darker.
 - **Felt stiffness:** how hard the felt is (K, in newtons per metre to the power p). Harder felt is brighter.
 - **Felt hardening (exponent):** how much harder the felt gets as it's squashed (p). A higher value brightens loud notes more than soft ones.
