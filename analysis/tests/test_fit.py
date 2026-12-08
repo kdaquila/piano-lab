@@ -8,8 +8,12 @@ from pianolab_analysis.compare import MARGIN_DB, MARGIN_RATE, Check
 from pianolab_analysis.fit import (
     CURVES,
     PARTS,
+    Knob,
+    check_pair,
     curve_at,
     effects,
+    grid_report,
+    grid_values,
     knobs,
     score,
     sensitivity_report,
@@ -99,6 +103,29 @@ def test_a_knobs_effect_is_how_far_each_measurement_moves_in_margins() -> None:
     assert "33 mf balance 2" not in moved  # one side can't measure it
     # A step cut short by a bound is scaled up to the full span.
     assert effects(up, down, base, 2.0)["33 mf level"] == pytest.approx(12.0 / MARGIN_DB)
+
+
+def test_a_pair_grid_spans_two_steps_either_side_within_bounds() -> None:
+    knob = Knob("soundboard.rimDepth", None, 100.0, 350.0, 40.0)
+    assert grid_values(knob, 240.0) == pytest.approx([160.0, 200.0, 240.0, 280.0, 320.0])
+    assert grid_values(knob, 120.0)[0] == pytest.approx(100.0)  # held to its bound
+
+
+def test_a_pair_grid_needs_two_different_knobs_it_knows() -> None:
+    check_pair(("hammer.mass.level", "soundboard.rimDepth"))
+    with pytest.raises(ValueError, match="no such knob"):
+        check_pair(("hammer.mass.levl", "soundboard.rimDepth"))
+    with pytest.raises(ValueError, match="two different"):
+        check_pair(("hammer.mass.level", "hammer.mass.level"))
+
+
+def test_a_pair_grid_shows_the_valley_where_one_stands_in_for_the_other() -> None:
+    # The best b moves with a, and the score is flat along it: a valley.
+    scores = [[1.0, 5.0, 9.0], [5.0, 1.0, 5.0], [9.0, 5.0, 1.0]]
+    report = grid_report("a", [0.0, 1.0, 2.0], "b", [0.0, 1.0, 2.0], scores)
+    assert "| 0 | 1.0 | 5.0 | 9.0 | 0 |" in report
+    assert "| 2 | 9.0 | 5.0 | 1.0 | 2 |" in report
+    assert "the score spans 0.0; over the whole grid, 8.0" in report
 
 
 def test_knobs_that_move_the_same_measurements_alike_are_flagged() -> None:

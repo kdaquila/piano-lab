@@ -1,8 +1,9 @@
-// fit [-o <folder>] [--cache <folder>] [--budget <renders>] [--sensitivity]: builds piano-lab and
-// fits its tone settings, within physical bounds, to the real pianos' recordings that
+// fit [-o <folder>] [--cache <folder>] [--budget <renders>] [--sensitivity | --grid <a> <b>]: builds
+// piano-lab and fits its tone settings, within physical bounds, to the real pianos' recordings that
 // `npm run references` fetched (step 7.5): renders the compared notes over and over, measuring each
 // try as `npm run compare` does. Writes fitted.toml (the settings found), fitted.json and
-// trials.jsonl; with --sensitivity, instead maps what each setting moves (sensitivity.md). See
+// trials.jsonl; with --sensitivity, instead maps what each setting moves (sensitivity.md); with
+// --grid, scores a grid of two settings (grid.md). See
 // docs/rendering.md. Paths are relative to the folder npm was run from.
 
 import { join } from 'node:path';
