@@ -174,17 +174,21 @@ PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
     board.upright = config->soundboard.upright;
     const SoundboardLayout layout = layOutSoundboard(board, config->string);
     const Listener listener = listenerFor(board, layout);
+    // The lid is the settings' own, as the pose is: it doesn't change the board's modes.
+    board.lid = config->soundboard.lid;
+    const Lid lid = lidFor(board, layout);
     const BoardSize size = boardSize(board, layout, modes);
     const double level = config->string.gain / fullScalePressure;
     std::vector<KeyHearing> hearing;
     hearing.reserve(engine_core::keyCount);
     for (std::size_t key = 0; key < engine_core::keyCount; ++key) {
         const KeyBridge& bridge = bridges.at(key);
-        hearing.push_back(keyHearing(listener, layout.keys.at(key).bridge, bridge, bridge.upTo,
+        hearing.push_back(keyHearing(listener, lid, layout.keys.at(key).bridge, bridge, bridge.upTo,
                                      size.mass, size.area, level));
     }
-    BoardSound sound = makeBoardSound(modes, bridges, listener, config->soundboard.rimDepth, level,
-                                      config->string.silenceThreshold, config->render.sampleRate);
+    BoardSound sound =
+        makeBoardSound(modes, bridges, listener, lid, config->soundboard.rimDepth, level,
+                       config->string.silenceThreshold, config->render.sampleRate);
     sound.vectorUnit = config->render.vectorUnit;
     PianoKeyboard keyboard =
         stringsOn(config, bridges, std::move(sound), Directly{.keys = &hearing});

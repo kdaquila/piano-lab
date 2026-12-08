@@ -59,3 +59,11 @@ npm run render -- <file> --settings <an empty file>
 - **Beside it:** a real piano with its pedal down, if one is to hand: the references are single notes, damped, so they don't hold sympathy.
 - **Measured instead:** a free C4 answers C5 over ten times as loud as a free C#4; all 88 keys struck with the pedal down die away steadily; a key alone rings as it would with no sympathy at all.
 - **Left out:** the hammer's knock setting the free strings ringing (only partials push partials); the duplex scale.
+
+## 8.2 The lid
+
+- **Listen for:** the treble from the bench with `soundboard.lid` on 2 (the full stick, built in), 1 (the short stick) and 0 (off): brighter and a little nearer with it up? Does the middle sound pulled to the left?
+- **Render:** a C major scale over three octaves from C4, and C4, A4 and C7 struck alone, at each lid setting.
+- **Beside it:** bitKlavier's binaural head at the pianist's seat (`bitklavier-binaural/`), whose lid isn't published.
+- **Measured instead:** with the lid up, 120 measurements outside the references' spread against 118 without; A4 closer to middle C's level, but the bass louder against it and the middle leaning further left.
+- **Left out:** a closed lid; the lid shading the direct sound.

@@ -15,7 +15,7 @@
 | Step | What | Status |
 |---|---|---|
 | [8.1](#81-the-rim) | The rim: the whole edge tried against the shortest way, and the built-in piano refitted after 6.6 | Done |
-| [8.2](#82-the-lid) | The lid: closed, or open on its stick, reflecting the top face's sound | Not started |
+| [8.2](#82-the-lid) | The lid: off, or open on its short or full stick, reflecting the board's sound | Done |
 | [8.3](#83-where-the-sound-goes) | Where the sound goes: the piano's radiation in every direction, drawn, for the room | Not started |
 
 **Decided before building it** (each Claude's call during the unattended run, for the owner's review):
@@ -53,6 +53,12 @@
 **Acceptance checks:**
 - With the lid open, the levels and the lean at the seat stay within the binaural head's spread, or move towards it; the 7.6 review's fifth gap (the lean) is rechecked.
 - Closing the lid makes the treble quieter at the seat, measured, and the bass about as loud.
+
+**Decided while building it** (each Claude's call during the unattended run, for the owner's review):
+- **The lid is open or off; a closed lid isn't modelled.** Closed, the board's top face sounds into the space under the lid and out at its edges: a cavity, not a reflector, which needs more than the board's gains to its two ears. So `soundboard.lid` is 0 (off, as before), 1 (the short stick) or 2 (the full stick).
+- **The sticks hold it at about 7 and 35 degrees,** as Decca's recording guide gives them ("Classical Recording: A Practical Guide in the Decca Tradition", Routledge, ch. 5); Sound on Sound's 10 and 38 were quoted second-hand. The lid hinges along the spine 0.2 m above the board: our estimate from a grand's case (about 1 m to the closed lid's top, the keys about 0.72 m up), as no source gives the board's height in the case.
+- **A mirror image, faded at the lid's edges.** Each patch of the board is heard a second time, from its mirror image in the lid's plane, where that way meets the lid; how much of it comes back is a knife-edge's Fresnel integral at the lid's nearest edge (half at the edge, whole a few Fresnel zones in, fading beyond), so the long waves pass the lid by. The board's modes add it with its delay; above them, where the board is statistical, it adds power. The lid doesn't shade the direct way: from the bench the ears are under the lid's plane, as the board is.
+- **Built in: the full stick, though it doesn't match the references better.** With it, 120 measurements fall outside the references' spread, against 118 with no lid: A4 comes up against middle C (pp from 13.3 to 9.3 dB under it, now inside the spread) and middle C's 2nd partial at mf and ff comes inside; but A1 and A2 come up about 2 dB against middle C, and middle C and A4 lean 2 to 2.5 dB further left, away from the binaural head (C4 at mf 7.1 dB, the head 0.2). No reference tells a lid open from closed or off, and the binaural head's own lid isn't published, so the measurements can't settle it; a grand is played with its lid up, which is the physical default (the owner's rule: real-piano defaults, every setting free). The lean is the 7.6 review's fifth gap, now wider in the middle.
 
 ## 8.3 Where the sound goes
 

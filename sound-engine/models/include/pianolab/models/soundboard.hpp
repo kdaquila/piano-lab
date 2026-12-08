@@ -83,6 +83,9 @@ struct SoundboardConfig {
     /// (step 7.4): its sound goes along the board to the rim, down the rim and back up outside.
     /// Fitted to the references (steps 7.5 and 8.1).
     double rimDepth = 241.25;
+    /// A grand's lid (step 8.2): 0 off, 1 open on its short stick, 2 on its full stick. Open, it
+    /// reflects the board's sound (hearing.hpp). An upright has none over its board.
+    std::size_t lid = 2;
 };
 
 /// Every `SoundboardConfig` setting, declared once: name, range, unit and description.
@@ -378,6 +381,16 @@ inline constexpr std::tuple soundboardConfigFields{
         .unit = "mm",
         .description = "How far the rim reaches below the board: the board's underside is heard "
                        "round it, so a deeper rim cancels less of the bass",
+    },
+    engine_core::Field<SoundboardConfig, std::size_t>{
+        .name = "lid",
+        .member = &SoundboardConfig::lid,
+        .min = 0,
+        .max = 2,
+        .unit = "",
+        .description =
+            "A grand's lid: 0 off, 1 open on its short stick (about 7 degrees), 2 on its "
+            "full stick (about 35 degrees), reflecting the board's sound",
     },
 };
 
