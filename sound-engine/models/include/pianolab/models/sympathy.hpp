@@ -1,114 +1,106 @@
 #pragma once
 
 #include <pianolab/engine_core/keyboard.hpp>
-#include <pianolab/engine_core/keys.hpp>
 #include <pianolab/models/bridge_mobility.hpp>
-#include <pianolab/models/sympathy_path.hpp>
+#include <pianolab/models/string_key.hpp>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <numbers>
 #include <span>
 #include <vector>
 
 /// The board carrying one key's strings' motion to another's (step 6.6): sympathetic strings.
 ///
-/// Every key's strings push on the board (`BoardSound`), and the board moves every bridge point:
-/// a string whose damper is off is moved at its far end, and its partials that the motion finds
-/// ring along. Here the board's motion at each free key's bridge point is worked out from what
-/// every other key puts on it, and handed to the keys (`engine_core::Carries`).
+/// Every key's strings push on the board, and the board moves every bridge point: a string whose
+/// damper is off is moved at its far end, and its partials that the motion finds ring along. The
+/// board answers within a few of its own cycles, far faster than a string's partial changes, so
+/// at a partial's frequency it's a fixed complex gain from one bridge point to another, X(f): its
+/// displacement at one per newton at the other, summed over the board's modes, the solved ones and
+/// the stand-ins above them (`KeyBridge::diffuse`), up to `sympathyTop`. So the board is left out:
+/// each partial of each key is pushed directly by the other keys' partials near its frequency,
+/// each through X at the bridge points of the two keys, X_rs, which is the same both ways
+/// (reciprocity). It is how a key's own strings couple through their bridge (Weinreich, "Coupled
+/// piano strings", JASA 62(6), 1977), between keys. A string's own push through the board is its
+/// decay and pitch already (6.4), worked out over the same modes (see `unison`), so the strings and
+/// the board only ever lose energy together; a partial that rings as one with a board mode is left
+/// out
+/// (`Unison::ringsWithBoard`).
 ///
-/// It's the board's modes again, below what's solved, and above it the stand-in modes that make
-/// it a diffuse field (`KeyBridge::diffuse`), up to `sympathyTop`, all worked out a stride of
-/// samples apart (`sympathy_path.hpp`). A string's own push on the board is already in its decay
-/// and pitch (6.4), so each key is moved only by the others: the key takes its own share back out
-/// itself, as the board's steady answer to each of its unison modes, at that mode's own pace
-/// (`StringKey`). So that the strings
-/// and the board only ever lose energy together, a string's decay takes the board's mobility as
-/// the sum over these same modes, and a partial that rings as one with a board mode isn't moved
-/// at all (`Unison::ringsWithBoard`).
+/// It's worked out once a stretch (`engine_core::keyStretch`): each key's modes as the stretch
+/// starts (`share`), each carried on over the stretch at its own pace, push on each free key's
+/// partials (`listen`). Over a stretch, a sender a little off a partial's frequency drifts from it
+/// by under half a radian, which `sympathyReach` keeps it to, so what it pushes is a slow curve in
+/// the partial's own turning, three terms of which are handed to the key (`StringKey`'s drive): A +
+/// B t + C t^2, t the samples since the stretch began. Further off, a sender's push on a partial
+/// turns against it and is mostly lost; that's left out.
 namespace pianolab::models {
 
-/// The most modes the board's motion is worked out on: its solved ones, as many as it rings
-/// with, and the stand-ins above them.
-inline constexpr std::size_t maxSympathyModes = 1024;
-/// Of those, the most solved ones it follows each key's share of.
-inline constexpr std::size_t maxSympathySolved = 512;
+/// The most pairs of partials one key pushes another's through: room enough for a full piano.
+inline constexpr std::size_t maxCouplings = std::size_t{1} << 16U;
 
-/// How many samples of each key's motion are kept: a power of two over the delay and a stretch.
-inline constexpr std::size_t motionKept = 2048;
+/// How far off a partial's frequency another key's may be and still push it, as a share of the
+/// sample rate: the drift over a stretch, 2 pi df `keyStretch` / rate, kept to half a radian.
+inline constexpr double sympathyReach =
+    0.5 / (2.0 * std::numbers::pi * static_cast<double>(engine_core::keyStretch));
 
-/// The board's motion at the bridge points. Each array has room for the most there may be, so
-/// `adopt` never allocates.
-struct Sympathy {
-    /// Samples between two of the times it's worked out (`sympathyStride`).
-    std::size_t stride = 1;
-    /// The modes, padded to whole vector lanes with silent ones, and how many of the first are
-    /// the board's solved ones.
-    std::size_t modes = 0;
-    std::size_t solved = 0;
-    /// Each mode's turn over a stride.
-    std::vector<float> poleRe;
-    std::vector<float> poleIm;
-    /// Each key's push on each mode, per newton of its smoothed force, over a stride: its shape
-    /// at the key's bridge point times the stride (`maxSympathyModes` a key).
-    std::vector<float> push;
-    /// How far each mode's state moves each key's bridge point, in metres: its shape there over
-    /// its modal mass's frequency (`maxSympathyModes` a key).
-    std::vector<float> sense;
-    /// The modes' states, which sum the pushes (as `BoardSound`'s).
-    std::vector<float> re;
-    std::vector<float> im;
-    /// The smoothing (`sympathySections`) and each key's state in it, and which are still
-    /// settling.
-    std::array<Section, 3> sections{};
-    std::array<std::array<std::array<float, 2>, 3>, engine_core::keyCount> smoothing{};
-    std::array<bool, engine_core::keyCount> smoothed{};
-    /// Each key's smoothed force at the strides of the stretch being rung (`maxTaken` a key), and
-    /// whether it pushed on the board over it.
-    std::vector<float> taken;
-    std::array<bool, engine_core::keyCount> pushed{};
-    /// Which keys' strings are free to move (`listen`).
-    std::array<bool, engine_core::keyCount> listening{};
-    /// Samples rung so far.
-    std::size_t clock = 0;
-    /// Each key's motion, sample by sample, the last `motionKept` (`motionKept` a key), and its
-    /// motion at the last stride.
-    std::vector<float> motion;
-    std::array<float, engine_core::keyCount> last{};
-    /// True while any mode moves or any key pushes; the loudest the modes have been since.
-    bool ringing = false;
-    float peak = 0.0F;
-    /// The vector instructions it's worked out with (see `RenderConfig::vectorUnit`).
-    engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
+/// One key's partial pushing another's: which key and which partial, and how hard, as a share of
+/// each of the partial's unison modes' state a sample (see `StringKey`'s drive).
+struct Coupling {
+    std::uint16_t key = 0;
+    std::uint16_t partial = 0;
+    float re = 0.0F;
+    float im = 0.0F;
 };
 
-/// The most strides in a body's block.
-inline constexpr std::size_t maxTaken = engine_core::bodyBlock + 1;
+/// The keys' partials pushing one another. Each array has room for the most there may be, so
+/// `adopt` never allocates.
+struct Sympathy {
+    /// Partial n of key r is pushed by the couplings from `first[r maxModes + n]` up to the next.
+    std::vector<std::uint32_t> first;
+    std::vector<Coupling> couplings;
+    /// Each key's partials that take part, and its strings.
+    std::array<std::size_t, engine_core::keyCount> partials{};
+    std::array<std::size_t, engine_core::keyCount> strings{};
+    /// Each key's unison modes' turn over a sample, and their decay over one while it's held and
+    /// once it's released (`maxKeyModes` a key).
+    std::vector<float> turn;
+    std::vector<float> held;
+    std::vector<float> let;
+    /// Each key's partials' shared motion's turn and decay over a sample (`maxModes` a key).
+    std::vector<float> sharedTurn;
+    std::vector<float> sharedDecay;
+    /// Each key's unison modes as the stretch starts (`share`), and whether it's sounding, and
+    /// released.
+    std::vector<float> re;
+    std::vector<float> im;
+    std::array<bool, engine_core::keyCount> sounding{};
+    std::array<bool, engine_core::keyCount> released{};
+    /// Which keys' strings are free to move, and what the others push on each one's partials over
+    /// the stretch: `driveTerms` floats a partial, `maxModes` a key, and whether any is pushed.
+    std::array<bool, engine_core::keyCount> listening{};
+    std::vector<float> drive;
+    std::array<bool, engine_core::keyCount> driven{};
+};
 
-/// The board's motion at the bridge points `bridges`, at `sampleRate`. Setup code: allocates.
-[[nodiscard]] Sympathy makeSympathy(const KeyBridges& bridges, double sampleRate);
+/// The keys `keys` (each key's, A0 first; none where it isn't a string key) pushing one another
+/// through the board at their bridge points `bridges`, at `sampleRate`. Setup code: allocates.
+[[nodiscard]] Sympathy makeSympathy(std::span<const StringKey* const> keys,
+                                    const KeyBridges& bridges, double sampleRate);
 
-/// Key number `key`'s force on the board over the stretch about to be rung, and its force `aside`
-/// (none, or as long), which only the strings feel. Real-time safe.
-void take(Sympathy& sympathy, std::size_t key, std::span<const float> force,
-          std::span<const float> aside) noexcept;
+/// Takes key number `index`'s modes as the stretch starts. Real-time safe.
+void share(Sympathy& sympathy, std::size_t index, const StringKey& key) noexcept;
 
-/// Works out the board's motion over the next `length` samples (at most a body's block), from the
-/// forces taken. Real-time safe.
-void carry(Sympathy& sympathy, std::size_t length) noexcept;
-
-/// Says which keys' strings are free to move (see `engine_core::Carries`). Real-time safe.
+/// Works out what the keys shared push on the partials of each key `keys` says is free, over the
+/// stretch. Real-time safe.
 void listen(Sympathy& sympathy, std::span<const bool> keys) noexcept;
 
-/// Fills `into` with the board's motion at key number `key`, `sympathyDelay` samples late (see
-/// `engine_core::Carries`). Real-time safe.
-bool motion(const Sympathy& sympathy, std::size_t key, std::span<float> into) noexcept;
+/// What the other keys push on key number `index`'s partials over the stretch (see
+/// `StringKey`'s drive); empty where nothing does. Real-time safe.
+[[nodiscard]] std::span<const float> motion(const Sympathy& sympathy, std::size_t index) noexcept;
 
-/// True when no mode moves and no key's force is still settling.
-[[nodiscard]] bool isQuiet(const Sympathy& sympathy) noexcept;
-
-/// `live` takes `fresh`'s board: the same modes carry on; a different board starts still.
-/// Real-time safe.
+/// `live` takes `fresh`'s couplings. Real-time safe.
 void adopt(Sympathy& live, const Sympathy& fresh) noexcept;
 
 } // namespace pianolab::models

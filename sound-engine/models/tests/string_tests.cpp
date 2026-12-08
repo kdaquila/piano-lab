@@ -426,15 +426,15 @@ TEST_CASE("a held string decays by what it loses inside it, to the air and to th
     CHECK_THAT(t60(config, 60, pitch(60), 10, rigid()), WithinRel(5.02, 0.05));
     CHECK_THAT(t60(config, ec::highestNote, pitch(ec::highestNote), 1, rigid()),
                WithinRel(4.19, 0.05));
-    // On the board, the bridge takes about T / L times the real part of the board's mobility there,
-    // at the partial's frequency, on top.
+    // On the board, the bridge takes about T / L times the real part of the board's mobility there
+    // as the strings feel it (`feltMobility`), at the partial's frequency, on top.
     const auto share = [&](int note, int number) {
         const double frequency =
             pitch(note) *
             models::partialRatio(number, models::inharmonicity(config, note, pitch(note)));
         return models::tension(config, note, pitch(note)) /
                (ec::curveAt(config.length, note) / 1000.0) *
-               models::mobility(bridgeOf(note), frequency).real();
+               models::feltMobility(bridgeOf(note), frequency).real();
     };
     const auto loss = [&](int note, int number) {
         return bridgeLoss(config, note, pitch(note), number, bridgeOf(note));

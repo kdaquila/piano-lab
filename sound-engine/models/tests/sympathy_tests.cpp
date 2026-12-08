@@ -7,6 +7,7 @@
 #include <pianolab/models/key_bridge.hpp>
 #include <pianolab/models/piano_key.hpp>
 #include <pianolab/models/string_key.hpp>
+#include <pianolab/models/sympathy.hpp>
 #include <pianolab/testing/board.hpp>
 
 #include <catch2/catch_test_macros.hpp>
@@ -72,9 +73,8 @@ TEST_CASE("a free string answers a partial it shares far more than one it doesn'
 }
 
 TEST_CASE("a held key alone rings as it would on a board that moves no strings") {
-    // Its own push on the board comes back to it only as the decay and pitch it already has. (Not
-    // quite: what the stand-ins hand back is taken out a tenth of a radian off at the top, which
-    // keeps B6 18% louder after two seconds.)
+    // Its own push on the board comes back to it only as the decay and pitch it already has: the
+    // board carries only what the other keys push. (The same to rounding.)
     for (const int note : {40, 69, 95}) {
         const std::vector<ec::TimedEvent> events{ec::noteOn(0, note, 1.0F)};
         auto p = models::testing::makeTestPiano(allDamped());
@@ -82,7 +82,7 @@ TEST_CASE("a held key alone rings as it would on a board that moves no strings")
         static_cast<void>(ec::renderOffline(p, events, seconds(2.0)));
         static_cast<void>(ec::renderOffline(q, events, seconds(2.0)));
         INFO("note " << note);
-        CHECK_THAT(loudness(p, note), WithinRel(loudness(q, note), 0.25));
+        CHECK_THAT(loudness(p, note), WithinRel(loudness(q, note), 1e-4));
     }
 }
 
@@ -115,6 +115,15 @@ TEST_CASE("with the pedal down, held strings ringing together still die away") {
     CHECK(last < early / 2.0);
 }
 
+TEST_CASE("every pair of partials near each other fits, with room to spare") {
+    // Past `maxCouplings` the highest partials would silently lose theirs.
+    const auto piano = models::testing::makeTestPiano(models::testing::unisonConfig());
+    const std::size_t used = piano.body.sympathy.first.back();
+    INFO("couplings " << used);
+    CHECK(used > 0);
+    CHECK(used < models::maxCouplings / 2);
+}
+
 TEST_CASE("only partials near a board mode ring as one with it") {
     const auto config = models::testing::unisonConfig();
     const auto& bridges = pianolab::testing::builtInBridges();
@@ -143,7 +152,8 @@ TEST_CASE("only partials near a board mode ring as one with it") {
 TEST_CASE("without the pedal, the top strings, which have no dampers, ring along") {
     // C5's partials reach the undamped top: E7's fundamental is near C5's fifth partial.
     auto piano = models::testing::makeTestPiano(models::testing::unisonConfig());
-    const std::vector<ec::TimedEvent> events{ec::noteOn(0, 72, 1.0F), ec::noteOff(seconds(0.1), 72)};
+    const std::vector<ec::TimedEvent> events{ec::noteOn(0, 72, 1.0F),
+                                             ec::noteOff(seconds(0.1), 72)};
     static_cast<void>(ec::renderOffline(piano, events, seconds(1.0)));
     double top = 0.0;
     for (int note = 91; note <= ec::highestNote; ++note) {

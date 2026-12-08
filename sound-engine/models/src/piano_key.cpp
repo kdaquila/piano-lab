@@ -12,6 +12,7 @@
 #include <pianolab/models/stretch_tuning.hpp>
 #include <pianolab/models/string_key.hpp>
 
+#include <array>
 #include <cstddef>
 #include <iterator>
 #include <span>
@@ -27,8 +28,7 @@ static_assert(engine_core::KeyModel<PianoKey>);
 static_assert(engine_core::AdoptsSettings<StringKey>);
 static_assert(engine_core::AdoptsSettings<PianoKey>);
 static_assert(engine_core::Body<BoardSound>);
-static_assert(engine_core::Listens<PianoKey>);
-static_assert(engine_core::Carries<BoardSound>);
+static_assert(engine_core::Carries<BoardSound, PianoKey>);
 
 namespace {
 
@@ -85,9 +85,14 @@ bool undamped(const PianoKey& key) noexcept {
     return dispatch<bool>(key, [](const auto& model) { return undamped(model); }, false);
 }
 
-bool stirred(const PianoKey& key, std::span<const float> bridge) noexcept {
-    return dispatch<bool>(
-        key, [bridge](const auto& model) { return stirred(model, bridge); }, false);
+bool stirred(const PianoKey& key, std::span<const float> drive) noexcept {
+    return dispatch<bool>(key, [drive](const auto& model) { return stirred(model, drive); }, false);
+}
+
+void share(BoardSound& board, std::size_t index, const PianoKey& key) noexcept {
+    if (const auto* string = std::get_if<StringKey>(&key)) {
+        share(board.sympathy, index, *string);
+    }
 }
 
 engine_core::Validated<PianoConfig> validate(const PianoConfig& config) {
@@ -181,8 +186,15 @@ PianoKeyboard makePianoKeyboard(const engine_core::Valid<PianoConfig>& config,
     BoardSound sound = makeBoardSound(modes, bridges, listener, config->soundboard.rimDepth, level,
                                       config->string.silenceThreshold, config->render.sampleRate);
     sound.vectorUnit = config->render.vectorUnit;
-    sound.sympathy.vectorUnit = config->render.vectorUnit;
-    return stringsOn(config, bridges, std::move(sound), Directly{.keys = &hearing});
+    PianoKeyboard keyboard =
+        stringsOn(config, bridges, std::move(sound), Directly{.keys = &hearing});
+    // The keys' strings, pushing one another through the board (step 6.6).
+    std::array<const StringKey*, engine_core::keyCount> strings{};
+    for (std::size_t key = 0; key < engine_core::keyCount; ++key) {
+        strings.at(key) = std::get_if<StringKey>(&keyboard.keys[key]);
+    }
+    keyboard.body.sympathy = makeSympathy(strings, bridges, config->render.sampleRate);
+    return keyboard;
 }
 
 std::vector<KeyLosses> lossesTable(const engine_core::Valid<PianoConfig>& config,

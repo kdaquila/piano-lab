@@ -5,6 +5,5 @@
 #define PIANOLAB_KERNEL_DRIVE drivePlain
 #define PIANOLAB_KERNEL_PUSH pushPlain
 #define PIANOLAB_KERNEL_RING ringPlain
-#define PIANOLAB_KERNEL_STRIDE stridePlain
 // NOLINTEND(cppcoreguidelines-macro-usage)
 #include "mode_kernel_body.inl"

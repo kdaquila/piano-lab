@@ -1,4 +1,4 @@
-# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5 and 7.7): the work
+# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5, 7.7 and 6.6): the work
 # list for 7.6. Each is expected to fail; take one off once it passes. Note, loudness, quantity:
 A1 pp balance 2
 A1 pp balance 3
@@ -34,14 +34,12 @@ A3 pp balance 3
 A3 pp balance 4
 A3 pp balance 5
 A3 pp balance 6
-A3 pp decay 3
 A3 pp decay 6
 A3 pp decay 7
 A3 pp decay 8
 A3 mf balance 3
 A3 mf balance 4
 A3 mf balance 5
-A3 mf brightness late
 A3 mf decay 3
 A3 mf decay 6
 A3 ff balance 4
@@ -50,15 +48,12 @@ A3 ff balance 6
 A3 ff decay 3
 A3 ff decay 6
 C4 pp balance 3
-C4 pp decay 2
 C4 pp decay 3
-C4 pp decay 4
 C4 pp decay 5
 C4 pp decay 6
 C4 pp decay 7
 C4 mf balance 4
 C4 mf brightness early
-C4 mf decay 2
 C4 mf decay 4
 C4 mf decay 5
 C4 mf decay 6
@@ -117,3 +112,13 @@ A6 mf level
 A4 pp balance 5
 A4 pp decay 5
 A6 mf balance 2
+# Opened by 6.6, whose undamped top strings now ring along and beat with the notes struck:
+A3 mf decay 7
+A3 ff decay 8
+A4 mf brightness late
+A4 mf decay 4
+A5 pp decay 1
+A5 ff balance 3
+A6 mf decay 1
+A6 ff balance 4
+A6 ff decay 1

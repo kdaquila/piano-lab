@@ -14,8 +14,7 @@
 #include <cstddef>
 
 #if !defined(PIANOLAB_KERNEL_SPACE) || !defined(PIANOLAB_KERNEL_TURN) ||                          \
-    !defined(PIANOLAB_KERNEL_DRIVE) || !defined(PIANOLAB_KERNEL_PUSH) ||                           \
-    !defined(PIANOLAB_KERNEL_RING) || !defined(PIANOLAB_KERNEL_STRIDE)
+    !defined(PIANOLAB_KERNEL_DRIVE) || !defined(PIANOLAB_KERNEL_PUSH) || !defined(PIANOLAB_KERNEL_RING)
 #error "Define PIANOLAB_KERNEL_SPACE and the entry points' names first"
 #endif
 
@@ -42,8 +41,8 @@ template <std::size_t Width> void fold(float* heard) noexcept {
 
 /// Turns the `Width` modes from `first` on over the whole `turn`: with `Trace`, writing their sines
 /// into its trace too; with `Push`, adding their force into its sound; with `Heard`, adding what's
-/// heard of them directly into its two channels; with `Aside`, adding their force into its aside.
-template <std::size_t Width, bool Trace, bool Push, bool Heard, bool Aside>
+/// heard of them directly into its two channels.
+template <std::size_t Width, bool Trace, bool Push, bool Heard>
 void turnGroup(const Turn& turn, std::size_t first) noexcept {
     // Plain arrays, not std::array: see the top of this file. Each set fully before it's read.
     // NOLINTBEGIN(cppcoreguidelines-pro-type-member-init,modernize-avoid-c-arrays)
@@ -57,8 +56,6 @@ void turnGroup(const Turn& turn, std::size_t first) noexcept {
     float wr[Width];
     float heardLeft[Width];
     float heardRight[Width];
-    float wa[Width];
-    float pushedAside[Width];
     // NOLINTEND(cppcoreguidelines-pro-type-member-init,modernize-avoid-c-arrays)
     for (std::size_t l = 0; l < Width; ++l) {
         c[l] = turn.cos[first + l];
@@ -71,9 +68,6 @@ void turnGroup(const Turn& turn, std::size_t first) noexcept {
         if constexpr (Heard) {
             wl[l] = turn.left[first + l];
             wr[l] = turn.right[first + l];
-        }
-        if constexpr (Aside) {
-            wa[l] = turn.asideWeight[first + l];
         }
     }
     for (std::size_t i = 0; i < turn.length; ++i) {
@@ -92,13 +86,6 @@ void turnGroup(const Turn& turn, std::size_t first) noexcept {
             fold<Width>(heardRight);
             turn.soundLeft[i] += heardLeft[0];
             turn.soundRight[i] += heardRight[0];
-        }
-        if constexpr (Aside) {
-            for (std::size_t l = 0; l < Width; ++l) {
-                pushedAside[l] = wa[l] * s[l];
-            }
-            fold<Width>(pushedAside);
-            turn.aside[i] += pushedAside[0];
         }
         if constexpr (Push) {
             for (std::size_t l = 0; l < Width; ++l) {
@@ -120,28 +107,19 @@ void turnGroup(const Turn& turn, std::size_t first) noexcept {
     }
 }
 
+template <bool Trace, bool Push, bool Heard>
+void turnAll(const Turn& turn, std::size_t first, std::size_t end) noexcept {
+    for (; first + widest <= end; first += widest) {
+        turnGroup<widest, Trace, Push, Heard>(turn, first);
+    }
+    for (; first < end; first += lanes) {
+        turnGroup<lanes, Trace, Push, Heard>(turn, first);
+    }
+}
+
 /// `at` held between `first` and `end`.
 constexpr std::size_t within(std::size_t at, std::size_t first, std::size_t end) noexcept {
     return at < first ? first : (at > end ? end : at);
-}
-
-template <bool Trace, bool Push, bool Heard, bool Aside>
-void turnAll(const Turn& turn, std::size_t first, std::size_t end) noexcept {
-    for (; first + widest <= end; first += widest) {
-        turnGroup<widest, Trace, Push, Heard, Aside>(turn, first);
-    }
-    for (; first < end; first += lanes) {
-        turnGroup<lanes, Trace, Push, Heard, Aside>(turn, first);
-    }
-}
-
-/// Turns the heard modes from `first` to `end`, those before `turn.asideUntil` adding their force
-/// into its aside, if it has one.
-template <bool Trace, bool Push>
-void turnHeard(const Turn& turn, std::size_t first, std::size_t end) noexcept {
-    const std::size_t aside = turn.aside != nullptr ? within(turn.asideUntil, first, end) : first;
-    turnAll<Trace, Push, true, true>(turn, first, aside);
-    turnAll<Trace, Push, true, false>(turn, aside, end);
 }
 
 /// Turns the modes from `first` to `end`: those before `turn.heardFrom` only pushing, those from
@@ -149,9 +127,9 @@ void turnHeard(const Turn& turn, std::size_t first, std::size_t end) noexcept {
 template <bool Trace> void turnSome(const Turn& turn, std::size_t first, std::size_t end) noexcept {
     const std::size_t heard = within(turn.heardFrom, first, end);
     const std::size_t pushed = within(turn.pushedUntil, heard, end);
-    turnAll<Trace, true, false, false>(turn, first, heard);
-    turnHeard<Trace, true>(turn, heard, pushed);
-    turnHeard<Trace, false>(turn, pushed, end);
+    turnAll<Trace, true, false>(turn, first, heard);
+    turnAll<Trace, true, true>(turn, heard, pushed);
+    turnAll<Trace, false, true>(turn, pushed, end);
 }
 
 /// Works out `Width` samples of `drive` from `first` on: each sample's sum is kept apart while
@@ -304,34 +282,6 @@ void PIANOLAB_KERNEL_RING(const Ring& ring) noexcept {
         PIANOLAB_KERNEL_SPACE::ringAll<true>(ring);
     } else {
         PIANOLAB_KERNEL_SPACE::ringAll<false>(ring);
-    }
-}
-
-void PIANOLAB_KERNEL_STRIDE(const Stride& stride) noexcept {
-    float* re = stride.re;
-    float* im = stride.im;
-    for (std::size_t m = 0; m < stride.count; ++m) {
-        const float turned = (re[m] * stride.poleRe[m]) - (im[m] * stride.poleIm[m]);
-        im[m] = (re[m] * stride.poleIm[m]) + (im[m] * stride.poleRe[m]);
-        re[m] = turned;
-    }
-    for (std::size_t k = 0; k < stride.pushes; ++k) {
-        const float f = stride.force[k];
-        const float* push = stride.push + (stride.pushing[k] * stride.row);
-        for (std::size_t m = 0; m < stride.count; ++m) {
-            re[m] += push[m] * f;
-        }
-    }
-    for (std::size_t k = 0; k < stride.listeners; ++k) {
-        const float* sense = stride.sense + (stride.listener[k] * stride.row);
-        float sum[lanes] = {}; // NOLINT(modernize-avoid-c-arrays): see the top of this file
-        for (std::size_t m = 0; m < stride.count; m += lanes) {
-            for (std::size_t l = 0; l < lanes; ++l) {
-                sum[l] += sense[m + l] * im[m + l];
-            }
-        }
-        PIANOLAB_KERNEL_SPACE::fold<lanes>(sum);
-        stride.moved[k] = sum[0];
     }
 }
 

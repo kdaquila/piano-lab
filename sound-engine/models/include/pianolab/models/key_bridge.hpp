@@ -89,6 +89,14 @@ struct KeyBridge {
 /// the bridge's springiness (positive) or its mass (negative).
 [[nodiscard]] std::complex<double> mobility(const KeyBridge& bridge, double frequency) noexcept;
 
+/// The board's mobility at `bridge` at `frequency` hertz as the strings feel it, in s/kg (step
+/// 6.6). Where the board carries one key's strings' motion to another's (below `sympathyTop`),
+/// it's the sum over the same modes that carry it, the solved ones and the stand-ins above them
+/// (`diffuse`): so a string pulls on itself through the board as it pulls on the others, and the
+/// strings and board together only ever lose energy. (The board's smooth mobility above the solved
+/// modes is these stand-ins' average.) Above it, or with no stand-ins, `mobility`.
+[[nodiscard]] std::complex<double> feltMobility(const KeyBridge& bridge, double frequency) noexcept;
+
 /// One of the board's modes as a term of its mobility, residue / (s - pole), s the Laplace
 /// variable (i omega on the frequency axis): its pole, -eta omega_n / 2 + i omega_n
 /// sqrt(1 - eta^2 / 4), and its residue there, phi^2 pole / (pole - conj(pole)), in s/kg per

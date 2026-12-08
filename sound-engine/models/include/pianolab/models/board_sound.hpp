@@ -41,7 +41,7 @@
 /// there each string's partials are also heard directly (`heardDirectly`), the statistical
 /// rest of the board's answer. The board's give to the strings, which
 /// sets their decay and pitch, stays the strings' own (6.4); what it carries from one key's
-/// strings to another's, sympathy (6.6), it works out alongside (`Sympathy`) and hands back to the
+/// strings to another's, sympathy (6.6), is worked out alongside (`Sympathy`) and handed to the
 /// keys whose dampers are off (`engine_core::Carries`).
 namespace pianolab::models {
 
@@ -110,7 +110,8 @@ struct BoardSound {
     bool ringing = false;
     /// The vector instructions it rings with (see `RenderConfig::vectorUnit`).
     engine_core::VectorUnit vectorUnit = engine_core::VectorUnit::Plain;
-    /// Its motion at the bridge points, which moves the strings that are free (step 6.6).
+    /// What it carries from one key's strings to another's (step 6.6): none until the keys are
+    /// built on it (`makePianoKeyboard`).
     Sympathy sympathy;
 };
 
@@ -137,26 +138,21 @@ struct BoardSize {
 void excite(BoardSound& board, std::size_t key, std::span<const float> force,
             engine_core::Stereo out) noexcept;
 
-/// The same, with its force `aside`: what its partials heard directly push, which the board carries
-/// to the other keys' strings (`Sympathy`) but doesn't ring with. Real-time safe.
-void excite(BoardSound& board, std::size_t key, std::span<const float> force,
-            std::span<const float> aside, engine_core::Stereo out) noexcept;
-
 /// The modes ring over the stretch the keys have just pushed on. `out` holds what the keys sent
 /// the ears directly over it, in pascals; the board adds its own sound, and makes the whole a
 /// sample at the piano's level. Real-time safe.
 void ring(BoardSound& board, engine_core::Stereo out) noexcept;
 
-/// True when no mode rings and no change is fading in. (What it still moves the strings by, once
-/// every key and its own sound have died away, can't make them heard.)
+/// True when no mode rings and no change is fading in.
 [[nodiscard]] bool isSilent(const BoardSound& board) noexcept;
 
-/// Says which keys' strings are free to move (see `engine_core::Carries`). Real-time safe.
+/// Works out what the keys shared push on each key `keys` says is free (see
+/// `engine_core::Carries`). Real-time safe.
 void listen(BoardSound& board, std::span<const bool> keys) noexcept;
 
-/// The board's motion at key number `key`'s bridge point over the stretch about to be rendered,
-/// from every other key (see `engine_core::Carries`). Real-time safe.
-bool motion(const BoardSound& board, std::size_t key, std::span<float> into) noexcept;
+/// What the other keys push on key number `key`'s strings over the stretch (see
+/// `engine_core::Carries`). Real-time safe.
+[[nodiscard]] std::span<const float> motion(const BoardSound& board, std::size_t key) noexcept;
 
 /// `live` takes `fresh`'s settings and rings on. A new loss factor changes how each mode turns,
 /// which its state carries through; a new level, listener or board fades in over `fadeSeconds`,

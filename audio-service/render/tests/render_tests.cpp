@@ -137,9 +137,10 @@ TEST_CASE("a score renders to a WAV that sounds, then falls silent") {
     REQUIRE(summary);
     CHECK(summary->warnings.empty());
     const auto samples = readWav(folder / "a4.wav");
-    // Half a second of note, then the release tail, well before the 30 s cap.
+    // Half a second of note, then the release tail, well before the 30 s cap: a little longer
+    // than the damped A4 alone, as the top strings, which have no dampers, ring on with it (6.6).
     CHECK(summary->seconds > 0.5);
-    CHECK(summary->seconds < 2.0);
+    CHECK(summary->seconds < 4.0);
     CHECK(samples.size() == static_cast<std::size_t>(std::lround(summary->seconds * 48'000.0)));
     const float peak = std::ranges::max(samples, {}, [](float s) { return std::abs(s); });
     // The score has no dynamics, so it's mf (velocity 80): through the built-in touch, about 13 dB

@@ -22,9 +22,7 @@ inline constexpr std::size_t lanes = 8;
 /// turns by its step, which also holds its decay over a sample. The modes from `heardFrom` on (a
 /// multiple of `lanes`) are heard directly: their sines times `left` and `right` are added into
 /// `soundLeft` and `soundRight`; and only those before `pushedUntil` (a multiple of `lanes`)
-/// are added into `sound`; with `aside`, those heard directly also add their force, their
-/// `asideWeight` times their sine, into it, up to `asideUntil` (a multiple of `lanes`): the force
-/// the board carries to other strings but doesn't ring with, step 6.6. The first `traced` modes (a multiple of `lanes`) also write
+/// are added into `sound`. The first `traced` modes (a multiple of `lanes`) also write
 /// their sines before they turn into `trace`, sample by sample: mode `m`'s at sample `i` to
 /// `trace[i * traced + m]`.
 struct Turn {
@@ -42,9 +40,6 @@ struct Turn {
     const float* right = nullptr;
     float* soundLeft = nullptr;
     float* soundRight = nullptr;
-    const float* asideWeight = nullptr;
-    float* aside = nullptr;                    ///< none, unless set
-    std::size_t asideUntil = ~std::size_t{0};  ///< all, unless set
     std::size_t heardFrom = ~std::size_t{0};   ///< none, unless set
     std::size_t pushedUntil = ~std::size_t{0}; ///< all, unless set
 };
@@ -106,28 +101,6 @@ struct Ring {
     float* wasRight = nullptr;
 };
 
-/// One stride of the board that carries the strings' motion between keys (sympathy.hpp): its
-/// `count` modes (a multiple of `lanes`), each a point (`re`, `im`), turn by their poles; each of
-/// the `pushes` keys that push (`pushing`) adds its force (`force`) times its row of `push` to
-/// `re`; and each of the `listeners` keys (`listener`) finds its motion, its row of `sense` times
-/// `im`, summed lane by lane and then across them, into `moved`. Rows are `row` floats apart.
-struct Stride {
-    float* re = nullptr;
-    float* im = nullptr;
-    const float* poleRe = nullptr;
-    const float* poleIm = nullptr;
-    std::size_t count = 0;
-    std::size_t row = 0;
-    const float* push = nullptr;
-    const std::size_t* pushing = nullptr;
-    const float* force = nullptr;
-    std::size_t pushes = 0;
-    const float* sense = nullptr;
-    const std::size_t* listener = nullptr;
-    std::size_t listeners = 0;
-    float* moved = nullptr;
-};
-
 /// Turns `turn`'s modes with plain code, for any CPU.
 void turnPlain(const Turn& turn) noexcept;
 
@@ -145,8 +118,5 @@ void pushAvx2(const Push& push) noexcept;
 /// Rings `ring`'s modes with plain code, for any CPU; and allowed AVX2.
 void ringPlain(const Ring& ring) noexcept;
 void ringAvx2(const Ring& ring) noexcept;
-/// Steps `stride` with plain code, and with AVX2.
-void stridePlain(const Stride& stride) noexcept;
-void strideAvx2(const Stride& stride) noexcept;
 
 } // namespace pianolab::models::kernel

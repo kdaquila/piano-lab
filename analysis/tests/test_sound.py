@@ -331,20 +331,27 @@ def test_a_held_note_dies_away_in_its_decay_time(midi: int, tmp_path: Path) -> N
 
 
 def test_the_top_keys_have_no_dampers(tmp_path: Path) -> None:
-    """Above F#6 a released key rings on at its own pace (its fundamental's, `held_pace`), as on
-    a grand; F#6 is damped."""
+    """Above F#6 a released key rings on, as on a grand; F#6 is damped. What rings on after F#6's
+    damper comes down is the undamped top answering its upper partials (its second is F#7), and
+    that ringing holds up the top keys' own level a little: no faster than their fundamental."""
     for midi, damped in [(90, True), (91, False), (100, False)]:
         played = play([Note(midi, start=0.0, beats=0.5)], tmp_path / str(midi))
         (note,) = played.report.notes
+        held, *after = note.decay
+        fundamental = fundamental_of(note).t60
+        assert fundamental is not None, midi
+        assert held.t60 is not None, midi
         if damped:
-            held, released = note.decay
             assert held_pace(note, held), midi
-            assert released.t60 == pytest.approx(0.25, rel=0.05)
+            # Released at 0.5 s, the damper cuts it at once: far faster than it was dying.
+            released = after[0]
+            assert released.start == pytest.approx(0.5, abs=0.1)
+            assert released.t60 is not None
+            assert released.t60 < held.t60 / 3.0
         else:
-            (ringing,) = note.decay
-            assert held_pace(note, ringing), midi
-            # Released at 0.5 s, it rings on past it, in one stage, at its own pace.
-            assert ringing.end > 0.6
+            # It rings on past the release in one stage, at about its own pace or slower.
+            assert held.end > 0.6, midi
+            assert 0.5 * fundamental < held.t60 <= 1.5 * fundamental, midi
 
 
 def test_notes_start_when_they_are_played(tmp_path: Path) -> None:
