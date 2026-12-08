@@ -1,0 +1,43 @@
+[project]
+name = "piano-lab-fem-study"
+version = "0.1.0"
+description = "The owner's hands-on finite-element study of piano physics, starting with one string."
+requires-python = ">=3.15"
+dependencies = []
+
+[build-system]
+requires = ["uv_build==0.13.9"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+module-name = "fem_study"
+
+[dependency-groups]
+dev = [
+    "pyrefly==1.5.2",
+    "pytest==9.2.0",
+    "ruff==0.17.6",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.pyrefly]
+project-includes = ["fem_study", "tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# ANN: every function is type-hinted. D: every function and class has a docstring.
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "NPY", "ANN", "D"]
+# PLR2004: physics is full of literal numbers. PLR0913: physics functions take many inputs.
+# PLR0915: ruff's own 50-statement cap; our 100-line limit (tests/style) governs length instead.
+# D100/D104: modules and packages need no docstring, since each file is named after its one function.
+# D401: a docstring may open with a noun phrase ("The string's inharmonicity ..."), not only a verb.
+ignore = ["PLR2004", "PLR0913", "PLR0915", "D100", "D104", "D401"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "pep257"
