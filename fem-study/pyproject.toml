@@ -3,7 +3,12 @@ name = "piano-lab-fem-study"
 version = "0.1.0"
 description = "The owner's hands-on finite-element study of piano physics, starting with one string."
 requires-python = ">=3.15"
-dependencies = []
+dependencies = [
+    "beartype==0.23.1",
+    "jaxtyping==0.3.11",
+    "meshio==5.3.5",
+    "numpy==2.5.5",
+]
 
 [build-system]
 requires = ["uv_build==0.13.9"]
@@ -37,10 +42,13 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "NPY", "ANN", 
 # PLR0915: ruff's own 50-statement cap; our 100-line limit (tests/style) governs length instead.
 # D100/D104: modules and packages need no docstring, since each file is named after its one function.
 # D401: a docstring may open with a noun phrase ("The string's inharmonicity ..."), not only a verb.
-ignore = ["PLR2004", "PLR0913", "PLR0915", "D100", "D104", "D401"]
+# PLR0917: positional arguments, for the same reason as PLR0913.
+# F722: jaxtyping's array shapes ("nodes 3") are strings ruff misreads as Python; jaxtyping's
+# documentation says to switch it off (docs.kidger.site/jaxtyping/faq).
+ignore = ["PLR2004", "PLR0913", "PLR0915", "PLR0917", "D100", "D104", "D401", "F722"]
 # Greek letters are physics symbols here (ρ density, μ mass per metre, ν Poisson's ratio, ...),
 # not look-alikes of Latin ones.
-allowed-confusables = ["α", "γ", "ε", "κ", "μ", "ν", "ρ", "σ", "φ", "ω"]
+allowed-confusables = ["×", "–", "α", "γ", "ε", "κ", "μ", "ν", "ρ", "σ", "φ", "ω"]
 
 [tool.ruff.lint.pydocstyle]
 convention = "pep257"

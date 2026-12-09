@@ -76,3 +76,6 @@ desktop.ini
 # npm run compare's report
 /comparison/
 /fit/
+
+# FEM study run outputs (meshes, snapshots, traces)
+fem-study/results/
