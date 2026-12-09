@@ -425,10 +425,11 @@ TEST_CASE("a new keyboard's settings reach the ringing piano at the next block")
     const double stepBefore = std::asin(static_cast<double>(a4.coeffs.modes[0].sinStep));
     static_cast<void>(play(state, *links, 1));
     // A4's strings sit a little apart (their unison), so its first mode isn't exactly at A4, but
-    // the whole key moves up with the tuning, within the tenth of a cent the board's give,
-    // which isn't quite the same at 442 Hz, moves that mode differently (step 6.4).
+    // the whole key moves up with the tuning, within the half cent the board's give, which isn't
+    // quite the same at 442 Hz, moves that mode differently (step 6.4; since 9.3, A4 lies near
+    // the board's 418 Hz mode, where its give changes faster).
     const double stepAfter = std::asin(static_cast<double>(a4.coeffs.modes[0].sinStep));
-    CHECK_THAT(stepAfter / stepBefore, Catch::Matchers::WithinRel(442.0 / 440.0, 1e-4));
+    CHECK_THAT(stepAfter / stepBefore, Catch::Matchers::WithinRel(442.0 / 440.0, 3e-4));
     CHECK(state.keyboard.maxBlock == 64);
     CHECK(a4.state.loudness > before * 0.9); // still ringing
     CHECK_FALSE(links->keyboards.tryPop().has_value());

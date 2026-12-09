@@ -65,6 +65,27 @@ inline PlainPlate plainPlate(const SoundboardConfig& board, double h) {
             .mass = wood.density * h};
 }
 
+/// A rib's height (metres) at `fromEnd` metres from its nearer end: `ribEndHeight` there,
+/// rising straight to `ribHeight` at `ribTaper` in.
+inline double ribHeightAt(const SoundboardConfig& board, double fromEnd) {
+    const double full = board.ribHeight * metresPerMillimetre;
+    const double end = board.ribEndHeight * metresPerMillimetre;
+    const double taper = board.ribTaper * metresPerMillimetre;
+    const double share = taper > 0.0 ? std::clamp(fromEnd / taper, 0.0, 1.0) : 1.0;
+    return end + ((full - end) * share);
+}
+
+/// The side area (square metres) of a rib `length` metres long, scalloped as `ribHeightAt`:
+/// its full height along the middle and a trapezium at each end. A rib shorter than its two
+/// scallops is two trapezia meeting in the middle, short of the full height.
+inline double ribSideArea(const SoundboardConfig& board, double length) {
+    const double each = std::min(board.ribTaper * metresPerMillimetre, length / 2.0);
+    const double middle = length - (2.0 * each);
+    const double end = ribHeightAt(board, 0.0);
+    const double top = ribHeightAt(board, each);
+    return (middle * ribHeightAt(board, length / 2.0)) + (each * (end + top));
+}
+
 /// The board's thickness (metres) at `depth` metres in from its rim, the deepest any part of it
 /// lies being `deepest`: `edgeThickness` at the rim, thickening to `thickness` halfway in.
 inline double thicknessAt(const SoundboardConfig& board, double depth, double deepest) {

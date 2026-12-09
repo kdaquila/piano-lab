@@ -216,6 +216,8 @@ export function SoundboardDesign(): ReactNode {
             <SettingSlider name="soundboard.ribAngle" label="Rib angle" />
             <SettingSlider name="soundboard.ribWidth" label="Rib width" />
             <SettingSlider name="soundboard.ribHeight" label="Rib height" />
+            <SettingSlider name="soundboard.ribEndHeight" label="Rib height at its ends" />
+            <SettingSlider name="soundboard.ribTaper" label="Rib scallop length" />
             <Typography variant="subtitle2" component="h4">
                 The board and its spruce
             </Typography>
