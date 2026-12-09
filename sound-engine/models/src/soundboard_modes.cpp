@@ -29,6 +29,7 @@ using detail::Nearest;
 using detail::nearestOnSegment;
 using detail::plainPlate;
 using detail::PlainPlate;
+using detail::ribHeightAt;
 using detail::spruceOf;
 using detail::thicknessAt;
 
@@ -223,8 +224,9 @@ std::optional<BoardModes> solveBoardModes(const SoundboardConfig& board,
         }
     }
 
-    // The cross-section at each point: the rib under the board where there is one, the board
-    // itself, thinning toward the rim, and the bridge on top where there is one.
+    // The cross-section at each point: the rib under the board where there is one, scalloped toward
+    // its ends; the board itself, thinning toward the rim; and the bridge on top where there is
+    // one.
     double deepest = 0.0; // the farthest any element's centre lies from the rim
     for (const auto& element : plate.elements) {
         BoardPoint centre;
@@ -243,7 +245,6 @@ std::optional<BoardModes> solveBoardModes(const SoundboardConfig& board,
         }
     }
     const fem::Wood spruce = spruceOf(board);
-    const double ribHeight = board.ribHeight * metresPerMillimetre;
     const double halfBridge = board.bridgeWidth * metresPerMillimetre / 2.0;
     plate.section = [&](fem::Point point) {
         const BoardPoint p{.x = point.x, .y = point.y};
@@ -259,9 +260,10 @@ std::optional<BoardModes> solveBoardModes(const SoundboardConfig& board,
         const double v = dot(p, across);
         for (const RibSpan& rib : ribs) {
             if (std::abs(v - rib.across) <= halfRib && u >= rib.from && u <= rib.to) {
-                if (ribHeight > 0.0) {
+                const double height = ribHeightAt(board, std::min(u - rib.from, rib.to - u));
+                if (height > 0.0) {
                     layers[count++] = {
-                        .wood = spruce, .grainAngle = ribAngle, .bottom = -ribHeight, .top = 0.0};
+                        .wood = spruce, .grainAngle = ribAngle, .bottom = -height, .top = 0.0};
                 }
                 break;
             }

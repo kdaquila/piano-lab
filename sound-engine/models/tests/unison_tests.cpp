@@ -267,12 +267,12 @@ double fall(std::span<const double> env, double window, double from, double to) 
 TEST_CASE("a key's strings move as its unison's modes, which share out the strings' average") {
     // Worked out directly, the strings and the board's mode nearest ringing with them: the modes
     // follow them once the board's own mode, which isn't rendered, has rung out (a few tenths of
-    // a second). Clear of the board's modes, to within a percent. A1's 2nd and 5th partials are
-    // on two of them (110 Hz on the board's 108 Hz mode), where a string and the mode ring as
-    // one, as two modes a hair apart that beat; the board's is folded into the string's
-    // (`models::unison`), which can't beat, so there they're checked once the beating has
-    // died down, to within 5%: from 1.7 s on, as the built-in board's loss (0.0119 since 7.5)
-    // lets its mode ring 1.7 times as long as at 0.02.
+    // a second). Clear of the board's modes, to within a percent. Some partials are on one of
+    // them (A1's 1st, 2nd and 5th, middle C's 1st and 2nd, A4's 1st and 2nd, on the scalloped
+    // board since 9.3), where a string and the mode ring as one, as two modes a hair apart that
+    // beat; the board's is folded into the string's (`models::unison`), which can't beat, so there
+    // they're checked once the beating has died down, at 2.5 s, to within 7%: the built-in
+    // board's modes, as damped as a real board's (0.023 since 9.3), ring a few tenths of a second.
     for (const double detune : {1.0, 8.0}) {
         models::StringConfig config;
         config.unisonDetune = {{ec::lowestNote, detune}};
@@ -284,9 +284,10 @@ TEST_CASE("a key's strings move as its unison's modes, which share out the strin
                 CHECK(unison.count == models::stringCount(config, note));
                 CHECK_THAT(shares(unison).real(), WithinAbs(1.0, 1e-9));
                 CHECK_THAT(shares(unison).imag(), WithinAbs(0.0, 1e-9));
-                const bool onMode = note == a1 && (number == 2 || number == 5);
-                const double near = onMode ? 0.05 : 0.01;
-                const auto times = onMode ? std::vector{1.7, 2.5} : std::vector{0.3, 1.0, 2.5};
+                const bool onMode = (note == a1 && (number <= 2 || number == 5)) ||
+                                    ((note == c4 || note == a4) && number <= 2);
+                const double near = onMode ? 0.07 : 0.01;
+                const auto times = onMode ? std::vector{2.5} : std::vector{0.3, 1.0, 2.5};
                 const auto exact = coupledStrings(config, note, pitch, number, times);
                 for (std::size_t i = 0; i < times.size(); ++i) {
                     INFO("at " << times.at(i) << " s");
@@ -331,13 +332,17 @@ TEST_CASE("strings moving together lose to the bridge once for each string") {
     // Tuned alike, a key's strings only ever move together, as one mode losing the bridge's share
     // k times over (Weinreich 1977): a single string's own decay, and the bridge's share k - 1
     // times more, to within a percent (the board gives a little differently where they ring).
+    // Clear of the board's modes, where it gives evenly across the strings' small spread: D3 (since
+    // 9.3's scalloped ribs, A4's fundamental lies near the 418 Hz mode, and the middle's modes are
+    // close enough together that its mobility sways more than a percent across them).
     models::StringConfig config;
     config.unisonDetune = {{ec::lowestNote, 0.01}};
-    const double pitch = 440.0;
-    const Complex bridge = shareOf(config, a4, pitch, 1);
-    const models::Unison unison = unisonOnBoard(config, a4, pitch, 1);
+    constexpr int note = 50;
+    const double pitch = ec::equalTemperament(note, 440.0);
+    const Complex bridge = shareOf(config, note, pitch, 1);
+    const models::Unison unison = unisonOnBoard(config, note, pitch, 1);
     CHECK_THAT(unison.sharedDecayRate,
-               WithinRel(decayOnBoard(config, a4, pitch, 1) + (2.0 * bridge.real()), 0.01));
+               WithinRel(decayOnBoard(config, note, pitch, 1) + (2.0 * bridge.real()), 0.01));
     // Struck, they barely drift apart in a second: the strings' average falls at that pace.
     const double t = 1.0;
     CHECK_THAT(std::abs(fromModes(unison, t)),
@@ -345,7 +350,7 @@ TEST_CASE("strings moving together lose to the bridge once for each string") {
 }
 
 TEST_CASE("on the board, every key is tuned so its struck unison sounds at its pitch") {
-    // Even where its first partial meets one of the board's modes (E2 on the 82 Hz one), where
+    // Even where its first partial meets one of the board's modes (A1 on the 54.5 Hz one), where
     // the sound moves less than the strings as they're tuned.
     const models::StringConfig strings;
     const auto bridges = pianolab::testing::builtInBridges(strings);
@@ -364,27 +369,29 @@ TEST_CASE("on the board, every key is tuned so its struck unison sounds at its p
 }
 
 TEST_CASE("near an exceptional point, the unison's modes stay renderable and right") {
-    // A1's two strings, tuned apart by about what the bridge takes from each, have two modes that
-    // nearly coincide and nearly cancel. Swept finely across that point, no share grows past 8 and
-    // the modes still give the strings' motion, within what moving the detune a little changes.
+    // F1's two strings (clear of the board's modes: A1's, until 9.3, now lie on its 54.5 Hz one),
+    // tuned apart by about what the bridge takes from each, have two modes that nearly coincide and
+    // nearly cancel. Swept finely across that point, no share grows past 8 and the modes still give
+    // the strings' motion, within what moving the detune a little changes.
+    constexpr int f1 = 29;
     models::StringConfig config;
-    const double pitch = ec::equalTemperament(a1, 440.0);
+    const double pitch = ec::equalTemperament(f1, 440.0);
     // The bridge's resistance: its springiness moves both strings alike.
-    const double bridge = shareOf(config, a1, pitch, 1).real();
+    const double bridge = shareOf(config, f1, pitch, 1).real();
     // The strings' frequencies half the bridge's share apart each way of their average.
     const double exceptional =
         1200.0 * std::log2(1.0 + (2.0 * bridge / (2.0 * std::numbers::pi * pitch)));
     // The strings' offsets are drawn (`unisonOffsets`): the setting that puts these two that far
     // apart.
     config.unisonDetune = {{ec::lowestNote, 1.0}};
-    const auto drawn = models::unisonOffsets(config, a1);
+    const auto drawn = models::unisonOffsets(config, f1);
     const double gap = std::abs(drawn.at(1) - drawn.at(0));
     REQUIRE(gap > 0.1);
     for (int j = -20; j <= 20; ++j) {
         const double detune = exceptional / gap * (1.0 + (j * 2e-4));
         config.unisonDetune = {{ec::lowestNote, detune}};
         INFO("detune " << detune << " cents");
-        const models::Unison unison = unisonOnBoard(config, a1, pitch, 1);
+        const models::Unison unison = unisonOnBoard(config, f1, pitch, 1);
         double largest = 0.0;
         for (std::size_t e = 0; e < unison.count; ++e) {
             largest = std::max(largest,
@@ -393,7 +400,7 @@ TEST_CASE("near an exceptional point, the unison's modes stay renderable and rig
         CHECK(largest <= 8.0);
         CHECK_THAT(shares(unison).real(), WithinAbs(1.0, 1e-9));
         const std::array times{0.3, 1.0, 3.0};
-        const auto exact = coupledStrings(config, a1, pitch, 1, times);
+        const auto exact = coupledStrings(config, f1, pitch, 1, times);
         for (std::size_t i = 0; i < times.size(); ++i) {
             INFO("at " << times.at(i) << " s");
             CHECK(std::abs(fromModes(unison, times.at(i)) - exact[i]) < 0.03);
@@ -532,9 +539,11 @@ TEST_CASE("a struck unison falls fast at first, then rings on; a single string f
 
 TEST_CASE("a perfect unison doesn't beat and dies sooner; a detuned one beats and rings on") {
     constexpr double window = 0.02;
-    // D4, where the board takes most of what its strings lose.
-    const auto perfect = envelope(held(sineUnisons(0.01), d4, 4.0), window);
-    const auto tuned = envelope(held(sineUnisons(1.0), d4, 4.0), window);
+    // C5, where the board takes most of what its strings lose (near its 529 Hz mode: since 9.3's
+    // scalloped ribs D4 lies between modes, where the board takes too little to show it).
+    constexpr int c5 = 72;
+    const auto perfect = envelope(held(sineUnisons(0.01), c5, 4.0), window);
+    const auto tuned = envelope(held(sineUnisons(1.0), c5, 4.0), window);
     const auto honkyTonk = envelope(held(sineUnisons(8.0), a4, 4.0), window);
     // Perfectly in tune, the strings never drift apart: the envelope only falls, over its first
     // 100 dB. (Below that, about to fall silent, the hundredth of a cent between them shows.)

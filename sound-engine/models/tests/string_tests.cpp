@@ -323,12 +323,14 @@ TEST_CASE("a ringing key takes new settings without a click") {
                          models::testing::struckPeak(sineConfig(), a4);
     CHECK(maxStep(out) < limit);
     // At the new pitch: as a key tuned there from the start sounds then, which a fortissimo's
-    // stretch still holds a little sharp.
+    // stretch still holds a little sharp. Not quite as sharp: its first 0.2 s, at 440 Hz, lost a
+    // little differently to the board's modes nearby (since 9.3's, closer together), so it rings
+    // a little louder and its stretch holds it up to 0.25 Hz sharper, the gap closing as both die.
     auto tuned = models::testing::makeTestKeyboard(retuned);
     static_cast<void>(models::testing::renderBridge(tuned, events, seconds(0.2)));
     CHECK_THAT(
         measureFrequency(after),
-        WithinAbs(measureFrequency(models::testing::renderBridge(tuned, {}, seconds(0.5))), 0.1));
+        WithinAbs(measureFrequency(models::testing::renderBridge(tuned, {}, seconds(0.5))), 0.25));
     // It keeps ringing where it was: the loudest point is right after the change.
     CHECK_THAT(peak(after), WithinRel(heldLevel(models::StringConfig{}, 0.2), 0.02));
     CHECK(keyboard.diagnostics.total == 0);
@@ -440,23 +442,27 @@ TEST_CASE("a held string decays by what it loses inside it, to the air and to th
         return bridgeLoss(config, note, pitch(note), number, bridgeOf(note));
     };
     // Clear of the board's modes, to within a few percent: the board gives a little differently
-    // at the frequency the partial rings at, and its modes, less damped since 7.5 (loss 0.0119),
-    // sway its mobility a little more between them (C6 by 2.2%).
-    for (const int note : {ec::lowestNote, 48, 63, 84}) {
+    // at the frequency the partial rings at, and its modes, less damped from 7.5 (loss 0.0119)
+    // to 9.3 (0.023), sway its mobility a little more between them (C3 by 1.6%). Since 9.3's
+    // scalloped ribs the board's modes lie closer, so fewer notes are clear of them: A4 is, C6 no
+    // longer.
+    for (const int note : {ec::lowestNote, 48, 63, 69}) {
         INFO("note " << note);
         CHECK(share(note, 1) > 0.0);
         CHECK_THAT(loss(note, 1), WithinRel(share(note, 1), 0.03));
     }
     // Above the modes solved, where the board is smooth, exactly: C8.
     CHECK_THAT(loss(ec::highestNote, 1), WithinRel(share(ec::highestNote, 1), 1e-9));
-    // On one of them, E2 on the board's 82 Hz mode, the string and the mode ring as one and share
-    // the mode's loss: the string loses half the mode's rate, where T / L Re(Y) would have it lose
-    // twice the mode's rate.
-    REQUIRE(models::resonance(bridgeOf(40), pitch(40)).has_value());
+    // On one of them, A1 on the board's 54.5 Hz mode (since 9.3), the string and the mode ring as
+    // one and share the mode's loss: the string loses about half the mode's rate, where T / L
+    // Re(Y) would have it lose about the mode's whole rate, twice what it does.
+    constexpr int a1 = 33;
+    REQUIRE(models::resonance(bridgeOf(a1), pitch(a1)).has_value());
     const double modeRate =
-        -models::resonance(bridgeOf(40), pitch(40)).value_or(models::BoardResonance{}).pole.real();
-    CHECK(share(40, 1) > 2.0 * modeRate);
-    CHECK_THAT(loss(40, 1), WithinRel(modeRate / 2.0, 0.1));
+        -models::resonance(bridgeOf(a1), pitch(a1)).value_or(models::BoardResonance{}).pole.real();
+    CHECK_THAT(share(a1, 1), WithinRel(modeRate, 0.2));
+    CHECK_THAT(loss(a1, 1), WithinRel(modeRate / 2.0, 0.2));
+    CHECK(loss(a1, 1) < share(a1, 1) / 2.0);
 }
 
 TEST_CASE("the high partials die fastest") {
@@ -963,7 +969,10 @@ TEST_CASE("a stiff string's peak wanders near a harmonic one's, and it's no quie
     // peak wanders: never more than a few tenths above a harmonic string's. In the middle a stiff
     // string is about as loud (its RMS, within about 1 dB) as a harmonic one. In the bass, the
     // bridge feels a harmonic string as sharp pulses, every partial in step, which stiffness smears
-    // out: at the same peak the stiff string carries more, so it's louder (A0 about 4 dB).
+    // out: at the same peak the stiff string carries more, so it was louder (A0 about 4 dB). On
+    // 9.3's scalloped board, A0's low partials meet its lowest modes (54.5 and 80.6 Hz), which
+    // take more from the stiff string's, a little sharp, than the harmonic one's: about as loud
+    // now (0.2 dB quieter), no more than 1 dB quieter.
     const auto render = [](int note, double inharmonicity) {
         models::PianoConfig config = models::testing::testConfig();
         config.string.inharmonicity = inharmonicity;
@@ -989,7 +998,7 @@ TEST_CASE("a stiff string's peak wanders near a harmonic one's, and it's no quie
         if (note == a4) {
             CHECK_THAT(louder, WithinRel(1.0, 0.13));
         } else {
-            CHECK(louder > 1.0);
+            CHECK(louder > 0.89);
             CHECK(louder < 2.0);
         }
         CHECK(peak(settled(stiff)) < 1.4 * peak(harmonic));
@@ -1068,12 +1077,20 @@ TEST_CASE("each partial decays at the pace its losses give it") {
     const auto keyboard = makeKeyboard();
     const auto& key = stringKey(keyboard, a4);
     const models::StringConfig config;
+    // Where a partial lies on one of the board's modes (A4's 2nd, on its 876 Hz mode since 9.3's
+    // scalloped ribs), the string and the mode ring as one (`models::unison`), and it decays a
+    // few percent apart from its losses alone.
+    constexpr int onMode = 2;
     for (std::size_t n = 0; n < key.coeffs.modeCount; ++n) {
         const int number = static_cast<int>(n) + 1;
         INFO("partial " << number);
-        CHECK_THAT(
-            key.coeffs.modes.at(n).heldDecay,
-            WithinRel(std::exp(-decayOnBoard(config, a4, 440.0, number) / sampleRate), 1e-6));
+        const double rate = decayOnBoard(config, a4, 440.0, number);
+        if (number == onMode) {
+            const double held = -std::log(static_cast<double>(key.coeffs.modes.at(n).heldDecay));
+            CHECK_THAT(held * sampleRate, WithinRel(rate, 0.05));
+            continue;
+        }
+        CHECK_THAT(key.coeffs.modes.at(n).heldDecay, WithinRel(std::exp(-rate / sampleRate), 1e-6));
     }
     // Faster the higher it is.
     CHECK(key.coeffs.modes[30].heldDecay < key.coeffs.modes[10].heldDecay);
@@ -1187,8 +1204,10 @@ TEST_CASE("the pedal going down lifts the damper off a string still dying under 
     };
     const double caught = levelAt(0.3);
     const double later = levelAt(0.8);
+    // Within 0.3%: A4's fundamental lies near the board's 418 Hz mode (since 9.3), which sways
+    // its decay a little from its losses alone (see `models::unison`).
     const double held = std::exp(-decayOnBoard(models::StringConfig{}, a4, 440.0, 1) * 0.5);
-    CHECK_THAT(later / caught, WithinRel(held, 1e-3));
+    CHECK_THAT(later / caught, WithinRel(held, 3e-3));
 }
 
 TEST_CASE("a piano string's own losses stay under what real pianos' high partials lose") {

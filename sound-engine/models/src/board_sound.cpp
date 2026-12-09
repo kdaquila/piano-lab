@@ -95,10 +95,10 @@ BoardSize boardSize(const SoundboardConfig& board, const SoundboardLayout& layou
         size.area = areaInside(layout.outline);
         size.mass = density * size.area * board.thickness * detail::metresPerMillimetre;
     }
-    const double rib = board.ribWidth * board.ribHeight * detail::metresPerMillimetre *
-                       detail::metresPerMillimetre;
+    const double ribWidth = board.ribWidth * detail::metresPerMillimetre;
     for (const Rib& each : layout.ribs) {
-        size.mass += density * rib * std::hypot(each.to.x - each.from.x, each.to.y - each.from.y);
+        const double length = std::hypot(each.to.x - each.from.x, each.to.y - each.from.y);
+        size.mass += density * ribWidth * detail::ribSideArea(board, length);
     }
     return size;
 }

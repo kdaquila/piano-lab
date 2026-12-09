@@ -256,9 +256,10 @@ def test_the_tuning_reference_moves_every_pitch(tmp_path: Path) -> None:
 
 
 def test_a_full_strike_is_loud_but_doesnt_clip(tmp_path: Path) -> None:
-    """One key, strung as the built-in piano is, at full velocity: full scale is the loudest key's
-    strike (step 6.5). (Several together can clip for now: nothing limits the sum.)"""
-    played = play([Note(A4, start=0.0, beats=1.0)], tmp_path, unisons=True)
+    """One key, strung as the built-in piano is, at full velocity and the built-in volume: full
+    scale is the loudest key's strike (step 6.5). (Several together can clip for now: nothing
+    limits the sum.)"""
+    played = play([Note(A4, start=0.0, beats=1.0)], tmp_path, "[string]\ngain = 1\n", unisons=True)
     assert played.report.sample_peak_db < 0.0
     (note,) = played.report.notes
     assert note.peak_db > -20.0
@@ -706,9 +707,9 @@ def test_a_key_released_under_the_pedal_rings_until_the_pedal_comes_up(
 #: MIDI velocities from pianissimo to fortissimo, evenly spaced.
 VELOCITIES = [1, 22, 43, 64, 85, 106, 127]
 
-#: The loudest notes at about 2.5 times full scale (see `at_full_scale`), so the softest stay within
-#: the analysis's hearing: it misses notes much quieter than -45 dB.
-FULL_SCALE = "[string]\ngain = 2.5\n"
+#: The loudest notes at about 1.27 times full scale (see `at_full_scale`), so the softest stay
+#: within the analysis's hearing: it misses notes much quieter than -45 dB.
+FULL_SCALE = "[string]\ngain = 1.27\n"
 
 
 @pytest.mark.parametrize("midi", [36, 60, 84])

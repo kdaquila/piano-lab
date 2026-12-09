@@ -1,6 +1,7 @@
 // Tests for the soundboard's modes (step 6.3): each piano's board solved from its description,
 // against what's published for real soundboards.
 
+#include <pianolab/models/board_sound.hpp>
 #include <pianolab/models/soundboard.hpp>
 #include <pianolab/models/soundboard_modes.hpp>
 #include <pianolab/models/string_key.hpp>
@@ -10,6 +11,7 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <stop_token>
@@ -42,8 +44,11 @@ TEST_CASE("the upright's lowest modes are as its source's clamped model gives th
     // Ege, Boutillon and Rébillat (J. Sound Vib. 2013, arXiv:1212.2323, figure 14) solved this
     // board clamped, with three spruces from mediocre to Norway: (1,1) 71 to 84 Hz, (2,1) 109 to
     // 127 Hz, (3,1) 168 to 194 Hz. (The board they measured rings higher, 114 Hz and up: its rim
-    // isn't quite clamped, which their model and ours leave out.)
-    const auto modes = models::solveBoardModes(upright().board, stringsOf(upright()));
+    // isn't quite clamped, which their model and ours leave out.) Their model gives each rib one
+    // height all along it (their appendix C), so this one does too, not scalloped.
+    models::SoundboardConfig board = upright().board;
+    board.ribEndHeight = board.ribHeight;
+    const auto modes = models::solveBoardModes(board, stringsOf(upright()));
     REQUIRE(modes.has_value());
     if (!modes.has_value()) {
         return; // never: REQUIRE has stopped the test
@@ -115,6 +120,51 @@ TEST_CASE("a thicker board rings higher, and the same board alike every time") {
     }
     const auto& stifferValue = *stiffer;
     CHECK(stifferValue.frequencies[0] > modesValue.frequencies[0]);
+}
+
+TEST_CASE("scalloped ribs leave the rim supple: the board rings lower, with more modes") {
+    // Step 9.3. Real ribs slope down to about 5 mm over their last 10 to 25 cm (Ege, Boutillon and
+    // David, arXiv:1212.2323, appendix C); the same ribs full height to their ends stiffen the rim.
+    const models::PianoDesign& grand = models::pianoDesigns[0];
+    const auto scalloped = models::solveBoardModes(grand.board, stringsOf(grand));
+    models::SoundboardConfig square = grand.board;
+    square.ribEndHeight = square.ribHeight;
+    const auto full = models::solveBoardModes(square, stringsOf(grand));
+    REQUIRE(scalloped.has_value());
+    REQUIRE(full.has_value());
+    if (!scalloped.has_value() || !full.has_value()) {
+        return; // never: REQUIRE has stopped the test
+    }
+    CHECK(scalloped->frequencies[0] < 0.8 * full->frequencies[0]);
+    CHECK(modalDensity(*scalloped, 200.0, 1000.0) > modalDensity(*full, 200.0, 1000.0));
+    // Below the cutoff, as dense as the measured upright's 0.06 modes/Hz, near enough.
+    CHECK(modalDensity(*scalloped, 300.0, 1300.0) >= 0.05);
+}
+
+TEST_CASE("a scalloped rib weighs its shape: full along the middle, sloping at the ends") {
+    const models::PianoDesign& grand = models::pianoDesigns[0];
+    const models::StringConfig strings = stringsOf(grand);
+    const auto layout = models::layOutSoundboard(grand.board, strings);
+    models::SoundboardConfig square = grand.board;
+    square.ribEndHeight = square.ribHeight;
+    const auto scalloped = models::boardSize(grand.board, layout, nullptr);
+    const auto full = models::boardSize(square, layout, nullptr);
+    // Each end loses a triangle's side: half the taper by the height it drops; a rib shorter
+    // than its two scallops loses what slopes down from its middle.
+    const double mm = 0.001;
+    const double drop = (grand.board.ribHeight - grand.board.ribEndHeight) * mm;
+    const double taper = grand.board.ribTaper * mm;
+    double lost = 0.0;
+    for (const models::Rib& rib : layout.ribs) {
+        const double each =
+            std::min(taper, std::hypot(rib.to.x - rib.from.x, rib.to.y - rib.from.y) / 2.0);
+        const double fall = drop * each / taper; // how far the height falls over `each`
+        lost += 2.0 * ((fall * each / 2.0) + ((drop - fall) * each));
+    }
+    const double expected = grand.board.spruceDensity * grand.board.ribWidth * mm * lost;
+    CHECK(lost > 0.0);
+    CHECK_THAT(full.mass - scalloped.mass, Catch::Matchers::WithinRel(expected, 1e-9));
+    CHECK(scalloped.area == full.area);
 }
 
 TEST_CASE("a board with closer ribs is solved as high as piano-lab solves, no higher") {

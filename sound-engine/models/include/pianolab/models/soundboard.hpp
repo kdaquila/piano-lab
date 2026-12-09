@@ -39,6 +39,11 @@ namespace pianolab::models {
 /// key's (their x), and their angle (from the y axis, toward the treble positive) changes evenly
 /// from the first key's to the last key's. Each string runs from its front end for its speaking
 /// length (`string.length`), and ends on its bridge there.
+///
+/// The ribs are scalloped: each stands `ribHeight` tall along its middle and slopes straight
+/// down to `ribEndHeight` over the last `ribTaper` at each end, leaving the board's rim
+/// supple. The defaults are an upright's measured by Ege, Boutillon and David (2013): about 5 mm
+/// at the ends over 10 to 25 cm (step 9.3).
 struct SoundboardConfig {
     double width = 1355.0;      ///< mm: the front edge, from the spine to the cheek
     double length = 1941.0;     ///< mm: the spine
@@ -52,6 +57,8 @@ struct SoundboardConfig {
     double ribAngle = 35.5;     ///< degrees from the x axis (the front edge), toward the tail
     double ribWidth = 25.0;     ///< mm: each rib's width, on the board
     double ribHeight = 26.0;    ///< mm: each rib's height below the board
+    double ribEndHeight = 5.0;  ///< mm: its height at its ends, scalloped down toward them
+    double ribTaper = 150.0;    ///< mm: how far in from each end the scallop runs
     double thickness = 9.0;     ///< mm: the board's thickness in its middle
     double edgeThickness = 6.0; ///< mm: its thickness at the rim, thinning toward it
     double bridgeHeight = 30.0; ///< mm: the treble bridge's height above the board
@@ -62,9 +69,10 @@ struct SoundboardConfig {
     double spruceAcrossGrain = 0.9; ///< GPa: across the grain
     double spruceShear = 0.75;      ///< GPa: its shear modulus in the board's plane
     double sprucePoisson = 0.37;    ///< its Poisson ratio, across from along the grain
-    /// How much of its energy each mode loses a cycle, over 2 pi: fitted to the references (step
-    /// 7.5), at the low end of spruce's published range (about 0.01 to 0.03).
-    double lossFactor = 0.0119;
+    /// How much of its energy each mode loses a cycle, over 2 pi: as Ege, Boutillon and David
+    /// measured on a board in its piano, 2.3% on average below 1.2 kHz (arXiv:1212.2323; step
+    /// 9.3, where it was 0.0119, fitted in 7.5 under a decay measure 9.2 replaced).
+    double lossFactor = 0.023;
     double stringStart = -275.0;     ///< mm: where the strings' front-end line crosses the spine
     double stringStartAngle = 10.8;  ///< degrees the front-end line rises toward the treble
     double bassFirst = -146.0;       ///< mm: x of the lowest key's front end
@@ -187,6 +195,22 @@ inline constexpr std::tuple soundboardConfigFields{
         .description = "Each rib's height below the board",
     },
     engine_core::Field<SoundboardConfig, double>{
+        .name = "ribEndHeight",
+        .member = &SoundboardConfig::ribEndHeight,
+        .min = 0.0,
+        .max = 100.0,
+        .unit = "mm",
+        .description = "Each rib's height at its ends: ribs are scalloped down toward them",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "ribTaper",
+        .member = &SoundboardConfig::ribTaper,
+        .min = 0.0,
+        .max = 1000.0,
+        .unit = "mm",
+        .description = "How far in from each end of a rib its scallop runs",
+    },
+    engine_core::Field<SoundboardConfig, double>{
         .name = "thickness",
         .member = &SoundboardConfig::thickness,
         .min = 2.0,
@@ -274,7 +298,7 @@ inline constexpr std::tuple soundboardConfigFields{
         .max = 0.2,
         .unit = "",
         .description = "How fast the board's modes die: the share of a mode's energy lost each "
-                       "cycle, over 2 pi (real boards about 0.02, Ege and Boutillon)",
+                       "cycle, over 2 pi (real boards about 0.023, Ege and Boutillon)",
     },
     engine_core::Field<SoundboardConfig, double>{
         .name = "stringStart",
@@ -458,6 +482,8 @@ inline constexpr SoundboardConfig smallerGrandBoard{
     .ribAngle = 35.5,
     .ribWidth = 25.0,
     .ribHeight = 26.0,
+    .ribEndHeight = 5.0,
+    .ribTaper = 150.0,
     .thickness = 9.0,
     .edgeThickness = 6.0,
     .bridgeHeight = 30.0,
@@ -468,7 +494,7 @@ inline constexpr SoundboardConfig smallerGrandBoard{
     .spruceAcrossGrain = 0.9,
     .spruceShear = 0.75,
     .sprucePoisson = 0.37,
-    .lossFactor = 0.0119,
+    .lossFactor = 0.023,
     .stringStart = -275.0,
     .stringStartAngle = 10.8,
     .bassFirst = -146.0,
@@ -499,6 +525,8 @@ inline constexpr SoundboardConfig uprightBoard{
     .ribAngle = 57.0,
     .ribWidth = 25.0,
     .ribHeight = 20.0,
+    .ribEndHeight = 5.0,
+    .ribTaper = 150.0,
     .thickness = 8.0,
     .edgeThickness = 8.0,
     .bridgeHeight = 30.0,
@@ -509,7 +537,7 @@ inline constexpr SoundboardConfig uprightBoard{
     .spruceAcrossGrain = 0.9,
     .spruceShear = 0.75,
     .sprucePoisson = 0.37,
-    .lossFactor = 0.0119,
+    .lossFactor = 0.023,
     .stringStart = -167.0,
     .stringStartAngle = 6.2,
     .bassFirst = 50.0,

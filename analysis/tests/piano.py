@@ -143,19 +143,19 @@ def midi_file(notes: list[Note], pedal: list[Pedal] | None = None) -> bytes:
 
 
 def at_full_scale(settings: str) -> str:
-    """`settings` (TOML) played loud (`string.gain` 2.5) unless they set the gain. Heard through
+    """`settings` (TOML) played loud (`string.gain` 1.27) unless they set the gain. Heard through
     the board at the player's ears (step 6.5), a quiet level leaves a soft note some 55 dB down,
     where the analysis starts to miss it; the tests measure the physics, not the level, so they
-    play where the loudest keys peak at about 2.5 times full scale. Renders are floating point and
-    never limited, so nothing clips. (Before the level was recalibrated to 15 Pa after step 7.6,
-    this was gain 1 at 6 Pa: the same sound.)"""
+    play where the loudest keys peak at about 1.27 times full scale. Renders are floating point and
+    never limited, so nothing clips. (The same sound as gain 2.5 at 15 Pa, from step 7.7, and gain
+    1 at 6 Pa before it: full scale is recalibrated to 7.6 Pa by step 9.3.)"""
     if re.search(r"^gain = ", settings, flags=re.MULTILINE):
         return settings
     if settings and not settings.endswith("\n"):
         settings += "\n"
     if "[string]\n" in settings:
-        return settings.replace("[string]\n", "[string]\ngain = 2.5\n", 1)
-    return settings + "[string]\ngain = 2.5\n"
+        return settings.replace("[string]\n", "[string]\ngain = 1.27\n", 1)
+    return settings + "[string]\ngain = 1.27\n"
 
 
 def one_string(settings: str) -> str:
