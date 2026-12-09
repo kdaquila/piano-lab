@@ -46,7 +46,8 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "N", "PL", "NPY", "ANN", 
 # PLR0917: positional arguments, for the same reason as PLR0913.
 # F722: jaxtyping's array shapes ("nodes 3") are strings ruff misreads as Python; jaxtyping's
 # documentation says to switch it off (docs.kidger.site/jaxtyping/faq).
-ignore = ["PLR2004", "PLR0913", "PLR0915", "PLR0917", "D100", "D104", "D401", "F722"]
+# UP037: its autofix would unquote any jaxtyping shape that happens to parse as Python.
+ignore = ["PLR2004", "PLR0913", "PLR0915", "PLR0917", "D100", "D104", "D401", "F722", "UP037"]
 # Greek letters are physics symbols here (ρ density, μ mass per metre, ν Poisson's ratio, ...),
 # not look-alikes of Latin ones.
 allowed-confusables = ["×", "–", "α", "γ", "ε", "κ", "μ", "ν", "ρ", "σ", "φ", "ω"]
