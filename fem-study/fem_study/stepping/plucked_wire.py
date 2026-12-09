@@ -21,7 +21,7 @@ def plucked_wire(
     density_kg_per_m3: float,
     lame_lambda_pa: float,
     shear_modulus_pa: float,
-    dtype: type = np.float64,
+    force_dtype: type = np.float64,
 ) -> tuple[State, SolidModel]:
     """A simple test wire: stretched between its two held ends, pulled up into a half-sine.
 
@@ -32,6 +32,9 @@ def plucked_wire(
     cross-section is also tilted to follow the slope w' (a point at height z moves -z·w'
     along the wire), as a bent wire's sections do; lifting them without tilting would
     shear the wire, storing energy no pluck puts there. The end faces are held.
+
+    The state is in 64-bit; force_dtype sets the precision of the force arithmetic
+    (np.float32 for mixed precision, stepping/solid_forces.py). 64-bit JAX must be on.
     """
     a = ((1 + strain) ** 2 - 1) / 2
     b = -lame_lambda_pa * a / (2 * (lame_lambda_pa + shear_modulus_pa))
@@ -44,12 +47,12 @@ def plucked_wire(
     free = ((x > x.min()) & (x < x.max())).astype(float)[:, None]
 
     model = SolidModel(
-        geometry=reference_geometry(mesh, dtype),
-        masses_kg=jnp.asarray(lumped_masses(mesh, density_kg_per_m3), dtype=dtype),
-        free=jnp.asarray(free, dtype=dtype),
+        geometry=reference_geometry(mesh, force_dtype),
+        masses_kg=jnp.asarray(lumped_masses(mesh, density_kg_per_m3), dtype=np.float64),
+        free=jnp.asarray(free, dtype=np.float64),
         lame_lambda_pa=lame_lambda_pa,
         shear_modulus_pa=shear_modulus_pa,
     )
-    start = jnp.asarray(positions, dtype=dtype)
+    start = jnp.asarray(positions - mesh.nodes_m, dtype=np.float64)
     zeros = jnp.zeros_like(start)
     return (start, zeros, accelerations(start, model)), model

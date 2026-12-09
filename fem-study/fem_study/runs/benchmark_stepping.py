@@ -30,20 +30,22 @@ PLUCK_M: float = 5e-4
 PIECE_M: float = 0.02
 
 
-def benchmark_stepping(bits: int) -> None:
-    """Estimate both steppers' cost per second of sound on middle C, in 32- or 64-bit.
+def benchmark_stepping(precision: str) -> None:
+    """Estimate both steppers' cost per second of sound on middle C, "64"-bit or "mixed".
 
     Two things set the cost: what one force evaluation (or stiffness product) costs on the
     full mesh, timed directly; and how many of them a step needs and how short the step
     must be, which depend only on the smallest elements and so are measured on a short piece
-    of wire made of them (20 mm of 0.2 mm elements), in seconds instead of hours. Run from
-    fem-study/: uv run python -u -m fem_study.runs.benchmark_stepping 64 (or 32).
+    of wire made of them (20 mm of 0.2 mm elements), in seconds instead of hours. "mixed"
+    keeps the state in 64-bit and does the force arithmetic in 32-bit
+    (stepping/solid_forces.py). Run from fem-study/:
+    uv run python -u -m fem_study.runs.benchmark_stepping 64 (or mixed).
     """
-    jax.config.update("jax_enable_x64", bits == 64)
-    dtype = np.float64 if bits == 64 else np.float32
+    jax.config.update("jax_enable_x64", True)
+    dtype = np.float64 if precision == "64" else np.float32
     lame = lame_lambda(YOUNG_MODULUS_PA, SHEAR_MODULUS_PA)
     strain = prestrain(TENSION_N, YOUNG_MODULUS_PA, cross_section_area(DIAMETER_M))
-    print(f"--- {bits}-bit, {jax.devices()[0]} ---")
+    print(f"--- {precision}, {jax.devices()[0]} ---")
 
     mesh = middle_c_wire_mesh()
     state, model = plucked_wire(
@@ -74,7 +76,7 @@ def benchmark_stepping(bits: int) -> None:
     print(f"piece: highest frequency {omega / (2 * np.pi) / 1e6:.2f} MHz, explicit step {dt:.3g} s")
     print(f"EXPLICIT: {1 / dt:.3g} steps per second of sound, {days:.1f} days per second of sound")
 
-    tolerance = 1e-8 if bits == 64 else 1e-5
+    tolerance = 1e-8 if precision == "64" else 1e-5
     for step in range(3):
         state, newton, cg = newmark_step(
             state, model, IMPLICIT_TIME_STEP_S, tolerance, verbose=True
@@ -90,4 +92,4 @@ def benchmark_stepping(bits: int) -> None:
 
 
 if __name__ == "__main__":
-    benchmark_stepping(int(sys.argv[1]))
+    benchmark_stepping(sys.argv[1])

@@ -22,7 +22,7 @@ def newmark_step(
     """One implicit time step; also returns the Newton and conjugate-gradient iterations used.
 
     Newmark's average-acceleration method (β = ¼, γ = ½): stable for any Δt, so the step is
-    chosen for accuracy alone, not by the smallest element. The price: the next positions
+    chosen for accuracy alone, not by the smallest element. The price: the next displacements
     must satisfy newmark_residual = 0, found by Newton's method, each Newton update solving
     (4M/Δt² + K)·δ = -residual by conjugate gradients. Converged when the residual falls
     below `tolerance` times the largest force in the wire. With verbose, prints each
@@ -31,9 +31,9 @@ def newmark_step(
     Source: Hughes (2000), section 9.1.
     """
     began = time.perf_counter()
-    positions, velocities, accel = state
-    dt = jnp.asarray(time_step_s, dtype=positions.dtype)
-    predicted = positions + dt * velocities
+    displacements, velocities, accel = state
+    dt = jnp.asarray(time_step_s, dtype=displacements.dtype)
+    predicted = displacements + dt * velocities
     guess = predicted + 0.25 * dt**2 * accel  # as if the acceleration stayed the same
     masses = model.masses_kg[:, None]
     scale = float(jnp.max(jnp.abs(masses * accel))) + 1e-30

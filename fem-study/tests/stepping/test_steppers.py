@@ -22,10 +22,12 @@ LAMBDA_PA = lame_lambda(YOUNG_MODULUS_PA, SHEAR_MODULUS_PA)
 RADIUS_M = DIAMETER_M / 2
 
 
-def small_wire() -> tuple[State, SolidModel]:
+def small_wire(force_dtype: type = np.float64) -> tuple[State, SolidModel]:
     """A 20 mm wire of 2 mm elements, tensioned as middle C and plucked by 0.1 mm."""
     mesh = extrude_section(o_grid_section(RADIUS_M, 0.4 * RADIUS_M), np.linspace(0, 0.02, 11))
-    return plucked_wire(mesh, 4.6e-3, 1e-4, DENSITY_KG_PER_M3, LAMBDA_PA, SHEAR_MODULUS_PA)
+    return plucked_wire(
+        mesh, 4.6e-3, 1e-4, DENSITY_KG_PER_M3, LAMBDA_PA, SHEAR_MODULUS_PA, force_dtype
+    )
 
 
 def test_the_masses_add_up_to_the_wires_mass_and_are_all_positive() -> None:
@@ -84,3 +86,27 @@ def test_implicit_and_explicit_steps_agree() -> None:
 
     lift = float(jnp.max(jnp.abs(state[0][:, 2])))
     assert float(jnp.max(jnp.abs(implicit[0] - explicit[0]))) < 0.01 * lift
+
+
+def test_mixed_precision_follows_64_bit_and_conserves_energy() -> None:
+    """Forces in 32-bit, state in 64-bit: 2,000 steps track the all-64-bit run closely.
+
+    The motion agrees to a part in 10⁴ of the pluck, and the energy keeps to the same
+    narrow band as in 64-bit, with no drift.
+    """
+    full, model = small_wire()
+    mixed, mixed_model = small_wire(np.float32)
+    dt = stable_time_step(highest_frequency(full[0], model))
+    start = float(total_energy(full[0], full[1], model))
+
+    energies = []
+    for _ in range(20):
+        full = explicit_run(full, model, dt, 100)
+        mixed = explicit_run(mixed, mixed_model, dt, 100)
+        energies.append(float(total_energy(mixed[0], mixed[1], mixed_model)))
+    relative = np.array(energies) / start - 1
+
+    pluck_m = 1e-4
+    assert float(jnp.max(jnp.abs(mixed[0] - full[0]))) < 1e-4 * pluck_m
+    assert np.max(np.abs(relative)) < 5e-4
+    assert abs(relative[10:].mean() - relative[:10].mean()) < 2e-5

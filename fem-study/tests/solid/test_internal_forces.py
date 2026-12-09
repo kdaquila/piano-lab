@@ -44,9 +44,10 @@ def uniaxial_stretch(nodes: np.ndarray, strain: float) -> tuple[np.ndarray, floa
 
 
 def forces(positions: np.ndarray) -> np.ndarray:
-    """Internal forces on the short wire's nodes at these positions, in newtons."""
-    geometry = reference_geometry(short_wire())
-    return np.asarray(internal_forces(jnp.asarray(positions), geometry, LAMBDA_PA, MU_PA))
+    """Internal forces on the short wire's nodes moved to these positions, in newtons."""
+    mesh = short_wire()
+    displacements = jnp.asarray(positions - mesh.nodes_m)
+    return np.asarray(internal_forces(displacements, reference_geometry(mesh), LAMBDA_PA, MU_PA))
 
 
 def test_the_slack_wire_stores_no_energy_and_feels_no_force() -> None:
@@ -72,8 +73,10 @@ def test_turning_and_moving_the_wire_stores_no_energy() -> None:
 
     assert np.abs(forces(moved)).max() < 1e-9 * tension
     geometry = reference_geometry(mesh)
-    turned_energy = float(strain_energy(jnp.asarray(moved), geometry, LAMBDA_PA, MU_PA))
-    stretched_energy = float(strain_energy(jnp.asarray(stretched), geometry, LAMBDA_PA, MU_PA))
+    turned = jnp.asarray(moved - mesh.nodes_m)
+    pulled = jnp.asarray(stretched - mesh.nodes_m)
+    turned_energy = float(strain_energy(turned, geometry, LAMBDA_PA, MU_PA))
+    stretched_energy = float(strain_energy(pulled, geometry, LAMBDA_PA, MU_PA))
     assert abs(turned_energy) < 1e-12 * stretched_energy
 
 
@@ -103,7 +106,9 @@ def test_small_stretches_follow_hookes_law() -> None:
     strain = 1e-6
     stretched, tension = uniaxial_stretch(mesh.nodes_m, strain)
     energy = float(
-        strain_energy(jnp.asarray(stretched), reference_geometry(mesh), LAMBDA_PA, MU_PA)
+        strain_energy(
+            jnp.asarray(stretched - mesh.nodes_m), reference_geometry(mesh), LAMBDA_PA, MU_PA
+        )
     )
 
     assert tension == pytest.approx(YOUNG_MODULUS_PA * (volume / LENGTH_M) * strain, rel=1e-5)
