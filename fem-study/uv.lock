@@ -189,6 +189,7 @@ dependencies = [
     { name = "jaxtyping" },
     { name = "meshio" },
     { name = "numpy" },
+    { name = "scipy" },
 ]
 
 [package.dev-dependencies]
@@ -205,6 +206,7 @@ requires-dist = [
     { name = "jaxtyping", specifier = "==0.3.11" },
     { name = "meshio", specifier = "==5.3.5" },
     { name = "numpy", specifier = "==2.5.5" },
+    { name = "scipy", specifier = "==1.18.1" },
 ]
 
 [package.metadata.requires-dev]

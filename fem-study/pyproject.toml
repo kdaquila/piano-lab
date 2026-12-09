@@ -9,6 +9,7 @@ dependencies = [
     "jaxtyping==0.3.11",
     "meshio==5.3.5",
     "numpy==2.5.5",
+    "scipy==1.18.1",
 ]
 
 [build-system]
