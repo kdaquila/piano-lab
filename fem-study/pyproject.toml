@@ -5,6 +5,7 @@ description = "The owner's hands-on finite-element study of piano physics, start
 requires-python = ">=3.15"
 dependencies = [
     "beartype==0.23.1",
+    "jax==0.12.1",
     "jaxtyping==0.3.11",
     "meshio==5.3.5",
     "numpy==2.5.5",
