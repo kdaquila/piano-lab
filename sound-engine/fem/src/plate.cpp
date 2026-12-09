@@ -230,6 +230,70 @@ ElementMatrices elementMatrices(const Corners& corners,
     return m;
 }
 
+/// A beam's stiffness and lumped mass over its two nodes' unknowns (w, beta_x, beta_y each).
+struct BeamMatrices {
+    std::array<std::array<double, 6>, 6> stiffness{};
+    std::array<double, 6> mass{};
+};
+
+BeamMatrices beamMatrices(Point from, Point to, const Beam& beam) {
+    BeamMatrices m;
+    const double dx = to.x - from.x;
+    const double dy = to.y - from.y;
+    const double length = std::hypot(dx, dy);
+    if (length <= 0.0) {
+        return m;
+    }
+    // Its slope along it, w_e, is -(beta . e) (the plate's shear strain is w_x + beta_x).
+    const double ex = dx / length;
+    const double ey = dy / length;
+    // Its unknowns (w1, slope1, w2, slope2, twist1, twist2) from the nodes': its twist is its
+    // slope across it, -(beta . n), n = (-e_y, e_x).
+    std::array<std::array<double, 6>, 6> t{};
+    t[0][0] = 1.0;
+    t[1][1] = -ex;
+    t[1][2] = -ey;
+    t[2][3] = 1.0;
+    t[3][4] = -ex;
+    t[3][5] = -ey;
+    t[4][1] = ey;
+    t[4][2] = -ex;
+    t[5][4] = ey;
+    t[5][5] = -ex;
+    const double l = length;
+    const double c = beam.bending / (l * l * l);
+    const double g = beam.twisting / l;
+    std::array<std::array<double, 6>, 6> k{};
+    const std::array<std::array<double, 4>, 4> hermite{
+        {{12.0, 6.0 * l, -12.0, 6.0 * l},
+         {6.0 * l, 4.0 * l * l, -6.0 * l, 2.0 * l * l},
+         {-12.0, -6.0 * l, 12.0, -6.0 * l},
+         {6.0 * l, 2.0 * l * l, -6.0 * l, 4.0 * l * l}}};
+    for (std::size_t p = 0; p < 4; ++p) {
+        for (std::size_t q = 0; q < 4; ++q) {
+            k[p][q] = c * hermite[p][q];
+        }
+    }
+    k[4][4] = g;
+    k[4][5] = -g;
+    k[5][4] = -g;
+    k[5][5] = g;
+    for (std::size_t a = 0; a < 6; ++a) {
+        for (std::size_t b = 0; b < 6; ++b) {
+            double sum = 0.0;
+            for (std::size_t p = 0; p < 6; ++p) {
+                for (std::size_t q = 0; q < 6; ++q) {
+                    sum += t[p][a] * k[p][q] * t[q][b];
+                }
+            }
+            m.stiffness[a][b] = sum;
+        }
+    }
+    m.mass[0] = beam.mass * length / 2.0;
+    m.mass[3] = beam.mass * length / 2.0;
+    return m;
+}
+
 /// Marks a free unknown with no number yet, or a held one.
 constexpr auto held = static_cast<std::size_t>(-1);
 
@@ -313,6 +377,22 @@ std::optional<PlateModes> plateModes(const Plate& plate, double maxFrequency, st
             bandwidth = std::max(bandwidth, high - low);
         }
     }
+    for (const Beam& beam : plate.beams) {
+        std::size_t low = held;
+        std::size_t high = 0;
+        for (const std::size_t node : {beam.from, beam.to}) {
+            for (std::size_t k = 0; k < 3; ++k) {
+                const std::size_t u = number[(3 * node) + k];
+                if (u != held) {
+                    low = std::min(low, u);
+                    high = std::max(high, u);
+                }
+            }
+        }
+        if (low != held) {
+            bandwidth = std::max(bandwidth, high - low);
+        }
+    }
 
     BandedMatrix stiffness(unknowns, bandwidth);
     std::vector<double> mass(unknowns, 0.0);
@@ -333,6 +413,41 @@ std::optional<PlateModes> plateModes(const Plate& plate, double maxFrequency, st
                 }
                 // Each pair once: the band holds (i, j) and (j, i) in one place.
                 stiffness.add(ua, ub, m.stiffness[a][b]);
+            }
+        }
+    }
+    for (const Beam& beam : plate.beams) {
+        const BeamMatrices m = beamMatrices(plate.nodes[beam.from], plate.nodes[beam.to], beam);
+        const std::array<std::size_t, 2> ends{beam.from, beam.to};
+        for (std::size_t a = 0; a < 6; ++a) {
+            const std::size_t ua = number[(3 * ends[a / 3]) + (a % 3)];
+            if (ua == held) {
+                continue;
+            }
+            mass[ua] += m.mass[a];
+            for (std::size_t b = 0; b <= a; ++b) {
+                const std::size_t ub = number[(3 * ends[b / 3]) + (b % 3)];
+                if (ub != held) {
+                    stiffness.add(ua, ub, m.stiffness[a][b]);
+                }
+            }
+        }
+    }
+    for (const Support& support : plate.supports) {
+        const std::size_t w = number[3 * support.node];
+        if (w != held) {
+            stiffness.add(w, w, support.deflection);
+            mass[w] += support.mass;
+        }
+        // The tilt across `axis`: the rotation's part along the direction across it.
+        const std::array<double, 2> acrossAxis{-std::sin(support.axis), std::cos(support.axis)};
+        for (std::size_t i = 0; i < 2; ++i) {
+            const std::size_t ui = number[(3 * support.node) + 1 + i];
+            for (std::size_t j = 0; j <= i; ++j) {
+                const std::size_t uj = number[(3 * support.node) + 1 + j];
+                if (ui != held && uj != held) {
+                    stiffness.add(ui, uj, support.tilt * acrossAxis[i] * acrossAxis[j]);
+                }
             }
         }
     }

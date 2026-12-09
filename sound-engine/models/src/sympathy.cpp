@@ -35,13 +35,13 @@ struct Partial {
 Complex across(const KeyBridge& r, const KeyBridge& s, double frequency) noexcept {
     using std::numbers::pi;
     const double omega = 2.0 * pi * frequency;
-    const double eta = r.lossFactor;
     Complex sum{0.0, 0.0};
     for (const auto& [here, there] :
          {std::pair{&r.modes, &s.modes}, std::pair{&r.diffuse, &s.diffuse}}) {
         const std::size_t count = std::min(here->size(), there->size());
         for (std::size_t m = 0; m < count; ++m) {
             const double w = 2.0 * pi * (*here)[m].frequency;
+            const double eta = (*here)[m].lossFactor;
             sum += (*here)[m].shape * (*there)[m].shape /
                    Complex{(w * w) - (omega * omega), eta * w * omega};
         }

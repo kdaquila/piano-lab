@@ -39,8 +39,11 @@ struct BoardModes {
     /// The mesh's nodes (metres, the board's plane) and its elements' four nodes each.
     std::vector<BoardPoint> nodes;
     std::vector<std::array<std::size_t, 4>> elements;
-    /// Each mode's deflection at each node, mass-normalised (0 at the clamped rim).
+    /// Each mode's deflection at each node, mass-normalised (0 where the board's edge is clamped).
     std::vector<std::vector<double>> shapes;
+    /// Each mode's share of its motion in the rim (step 9.4), its kinetic energy there over all
+    /// of it: 0 for each with the board's edge clamped.
+    std::vector<double> rimShares;
     /// Metres: the farthest any part of the board lies from its rim, which sets how it thins.
     double deepest = 0.0;
     /// The board they were solved for. The strings meet it where its design lays them out
@@ -48,6 +51,11 @@ struct BoardModes {
     /// solved, and until then the piano plays on this one.
     SoundboardConfig board;
 };
+
+/// Mode `m`'s loss factor, as `board`'s settings now give it: the board's and the rim's, by the
+/// share of its motion in each.
+[[nodiscard]] double modeLoss(const SoundboardConfig& board, const BoardModes& modes,
+                              std::size_t m) noexcept;
 
 /// The rib cutoff of `board` (see `BoardModes::cutoff`), in Hz.
 [[nodiscard]] double ribCutoff(const SoundboardConfig& board);

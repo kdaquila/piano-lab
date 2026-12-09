@@ -229,7 +229,13 @@ export function SoundboardDesign(): ReactNode {
             <SettingSlider name="soundboard.spruceShear" label="Shear stiffness" />
             <SettingSlider name="soundboard.sprucePoisson" label="Poisson ratio" />
             <SettingSlider name="soundboard.lossFactor" label="Loss factor" />
+            <Typography variant="subtitle2" component="h4">
+                Rim
+            </Typography>
             <SettingSlider name="soundboard.rimDepth" label="Rim depth (below the board)" />
+            <SettingSlider name="soundboard.rimThickness" label="Rim thickness" />
+            <SettingSlider name="soundboard.plateMass" label="Iron plate mass" />
+            <SettingSlider name="soundboard.rimLoss" label="Rim loss factor" />
             <Typography variant="subtitle2" component="h4">
                 Bridges
             </Typography>

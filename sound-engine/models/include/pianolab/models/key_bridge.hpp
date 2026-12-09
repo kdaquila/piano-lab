@@ -35,6 +35,8 @@ struct BridgeMode {
     /// The mode's mass-normalised shape there itself, in 1/sqrt(kg), its sign included: how the
     /// push there drives it, and so how it's heard (`BoardSound`).
     double shape = 0.0;
+    /// How much of its energy it loses each cycle, over 2 pi (`modeLoss`).
+    double lossFactor = 0.0;
 };
 
 /// A strip of the board between two ribs, as a waveguide (Boutillon and Ege 2013, section 3).
@@ -51,7 +53,8 @@ struct KeyBridge {
     /// (or there's none): there it's the plain plate at every frequency.
     std::vector<BridgeMode> modes;
     double upTo = 0.0;
-    /// How much of a mode's energy is lost each cycle, over 2 pi.
+    /// How much of the board's energy is lost each cycle, over 2 pi, in the board itself (each
+    /// solved mode has its own, `BridgeMode::lossFactor`, the rim's share counted).
     double lossFactor = 0.0;
     /// Hz: the rib cutoff. Above it, the board is the strips around the bridge point.
     double cutoff = 0.0;

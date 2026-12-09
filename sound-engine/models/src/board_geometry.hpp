@@ -23,6 +23,12 @@ inline constexpr double pascalsPerGigapascal = 1e9;
 inline constexpr double spruceShearAlongThickness = 0.72e9;
 inline constexpr double spruceRollingShear = 0.039e9;
 
+/// The rim's hard maple (USDA Wood Handbook, FPL-GTR-282, 2021: sugar maple, along its grain and
+/// across it, tangentially).
+inline constexpr double mapleDensity = 705.0;
+inline constexpr double mapleAlongGrain = 12.6e9;
+inline constexpr double mapleAcrossGrain = 0.82e9;
+
 /// The bridges' beech (Chabassier and Duruflé, INRIA RT-0425).
 inline constexpr fem::Wood beech{.density = 750.0,
                                  .alongGrain = 13.7e9,

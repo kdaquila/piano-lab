@@ -94,6 +94,17 @@ struct SoundboardConfig {
     /// A grand's lid (step 8.2): 0 off, 1 open on its short stick, 2 on its full stick. Open, it
     /// reflects the board's sound (hearing.hpp). An upright has none over its board.
     std::size_t lid = 2;
+    /// The rim (step 9.4): the laminated maple wall the board's edge is glued to, as deep as
+    /// `rimDepth`. It gives: it bends up and down between the piano's three legs, carrying the
+    /// iron plate, and the board's edge with it, so the board's lowest modes move the rim too and
+    /// lose energy there. 0 thick holds the board's edge clamped, as before 9.4 (an upright's).
+    double rimThickness = 82.6; ///< mm (a Steinway D's, 3 1/4 inches)
+    double plateMass = 160.0;   ///< kg: the iron plate, borne by the rim
+    /// The rim and case's loss factor: a mode loses energy as the board does in the board, and
+    /// as this in the rim, by the share of its motion in each. Miccoli et al. measured up to 4 %
+    /// of critical damping on a grand's board once glued into its rim, 0.4 to 1 % before (Appl.
+    /// Acoust. 2017).
+    double rimLoss = 0.08;
 };
 
 /// Every `SoundboardConfig` setting, declared once: name, range, unit and description.
@@ -406,6 +417,33 @@ inline constexpr std::tuple soundboardConfigFields{
         .description = "How far the rim reaches below the board: the board's underside is heard "
                        "round it, so a deeper rim cancels less of the bass",
     },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "rimThickness",
+        .member = &SoundboardConfig::rimThickness,
+        .min = 0.0,
+        .max = 300.0,
+        .unit = "mm",
+        .description = "The rim's thickness: it bends between the legs, carrying the plate, and "
+                       "the board's edge with it (0 holds the board's edge clamped)",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "plateMass",
+        .member = &SoundboardConfig::plateMass,
+        .min = 0.0,
+        .max = 500.0,
+        .unit = "kg",
+        .description = "The iron plate's mass, borne by the rim",
+    },
+    engine_core::Field<SoundboardConfig, double>{
+        .name = "rimLoss",
+        .member = &SoundboardConfig::rimLoss,
+        .min = 0.001,
+        .max = 0.5,
+        .unit = "",
+        .description = "How fast the rim and case lose a mode's energy, as the board's loss "
+                       "factor: a mode loses as much as its motion is in the rim (real ones "
+                       "about 0.08, Miccoli et al.)",
+    },
     engine_core::Field<SoundboardConfig, std::size_t>{
         .name = "lid",
         .member = &SoundboardConfig::lid,
@@ -506,6 +544,7 @@ inline constexpr SoundboardConfig smallerGrandBoard{
     .trebleAngleFirst = -13.5,
     .trebleAngleLast = -24.3,
     .bassBridgeKeys = 20,
+    .plateMass = 120.0, // the B's lighter plate, its case shorter
 };
 
 /// The upright's board. No source at hand describes the Nyström's, so it's an upright's measured
@@ -550,6 +589,7 @@ inline constexpr SoundboardConfig uprightBoard{
     .trebleAngleLast = -10.0,
     .bassBridgeKeys = 32,
     .upright = 1,
+    .rimThickness = 0.0, // an upright's board is held in its back's heavy frame
 };
 
 /// A whole piano as its maker designs it: its strings and the board they lie on, which fit each

@@ -67,6 +67,27 @@ inline constexpr unsigned holdRotationY = 1U << 2U;  ///< likewise along y
 /// Clamped: nothing moves.
 inline constexpr unsigned holdAll = holdDeflection | holdRotationX | holdRotationY;
 
+/// A beam joining two of the plate's nodes, as a rim glued along a plate's edge: it bends up and
+/// down with the plate (Euler-Bernoulli, its slope at each end the plate's tilt along it), twists
+/// as the plate's tilt across it changes along it, and carries its mass, lumped at its ends.
+struct Beam {
+    std::size_t from = 0;
+    std::size_t to = 0;
+    double bending = 0.0;  ///< EI, N m^2
+    double twisting = 0.0; ///< GJ, N m^2
+    double mass = 0.0;    ///< kg per metre of the beam
+};
+
+/// Springs holding a node toward where it rests, and a mass there.
+struct Support {
+    std::size_t node = 0;
+    double deflection = 0.0; ///< N/m, against w
+    /// N m/rad against the plate's tilt about the in-plane direction `axis` (radians from x).
+    double tilt = 0.0;
+    double axis = 0.0;
+    double mass = 0.0; ///< kg, moving with w
+};
+
 /// A meshed plate.
 struct Plate {
     std::vector<Point> nodes;
@@ -76,6 +97,10 @@ struct Plate {
     std::vector<std::array<std::size_t, 4>> elements;
     /// The cross-section at a point (asked at each element's integration points).
     std::function<Section(Point)> section;
+    /// Beams along it. Each should join two nodes of one element, so the band stays as narrow.
+    std::vector<Beam> beams;
+    /// Springs and masses at its nodes.
+    std::vector<Support> supports;
 };
 
 /// A plate's modes, lowest first.

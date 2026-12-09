@@ -78,7 +78,141 @@ struct RibSpan {
     double to = 0.0;
 };
 
+/// The outline's direction (radians from x) nearest `p`.
+double outlineAngleAt(const std::vector<BoardPoint>& outline, BoardPoint p) {
+    double best = std::numeric_limits<double>::infinity();
+    double angle = 0.0;
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const BoardPoint a = outline[i];
+        const BoardPoint b = outline[(i + 1) % outline.size()];
+        const Nearest near = nearestOnSegment(p, a, b);
+        if (near.distance < best) {
+            best = near.distance;
+            angle = std::atan2(b.y - a.y, b.x - a.x);
+        }
+    }
+    return angle;
+}
+
+/// The rim (step 9.4), on the mesh's edge nodes: a beam along the mesh's edge, which steps where
+/// the outline slants, so each step bends and weighs for the stretch of outline it stands for;
+/// a spring at each edge node against the board's edge tilting across the rim, the rim's wall
+/// bending outward; and three legs, held still: at the front edge's two corners and the tail.
+
+std::vector<double> addRim(const SoundboardConfig& board, const std::vector<BoardPoint>& outline,
+            const std::vector<double>& uLines,
+            const std::vector<double>& vLines, const std::vector<bool>& kept,
+            const std::vector<std::size_t>& nodeAt, fem::Plate& plate) {
+    const double width = board.rimThickness * metresPerMillimetre;
+    const double height = board.rimDepth * metresPerMillimetre;
+    double perimeter = 0.0;
+    for (std::size_t i = 0; i < outline.size(); ++i) {
+        const BoardPoint a = outline[i];
+        const BoardPoint b = outline[(i + 1) % outline.size()];
+        perimeter += std::hypot(b.x - a.x, b.y - a.y);
+    }
+    const double bending = detail::mapleAlongGrain * width * height * height * height / 12.0;
+    const double mass =
+        (detail::mapleDensity * width * height) + (board.plateMass / std::max(perimeter, 1e-9));
+    // The wall, a cantilever from its foot: M = (E t^3 / 12 h) theta, per metre of rim.
+    const double tilt = detail::mapleAcrossGrain * width * width * width / (12.0 * height);
+
+    const std::size_t nu = uLines.size();
+    const std::size_t nv = vLines.size();
+    const auto keptAt = [&](std::ptrdiff_t i, std::ptrdiff_t j) {
+        if (i < 0 || j < 0 || i >= static_cast<std::ptrdiff_t>(nu) - 1 ||
+            j >= static_cast<std::ptrdiff_t>(nv) - 1) {
+            return false;
+        }
+        return static_cast<bool>(
+            kept[(static_cast<std::size_t>(j) * (nu - 1)) + static_cast<std::size_t>(i)]);
+    };
+    const auto node = [&](std::size_t i, std::size_t j) { return nodeAt[(j * nu) + i]; };
+    std::vector<double> share(plate.nodes.size(), 0.0); // the outline each edge node stands for
+    std::vector<double> carried(plate.nodes.size(), 0.0); // the rim's mass at each
+    const auto addEdge = [&](std::size_t from, std::size_t to) {
+        const fem::Point a = plate.nodes[from];
+        const fem::Point b = plate.nodes[to];
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        const double angle =
+            outlineAngleAt(outline, {.x = (a.x + b.x) / 2.0, .y = (a.y + b.y) / 2.0});
+        // How far along the outline this step goes, c of its length. Where the outline slants,
+        // the rim bending along it bends one step and twists the next: a step stiff alike both
+        // ways, EI / c, holds the energy of the stretch of rim it stands for (a riser across the
+        // outline, standing for none, only joins its neighbours, stiffly).
+        const double c = std::max(
+            std::abs(((b.x - a.x) * std::cos(angle)) + ((b.y - a.y) * std::sin(angle))) / length,
+            0.3);
+        plate.beams.push_back({.from = from,
+                               .to = to,
+                               .bending = bending / c,
+                               .twisting = bending / c,
+                               .mass = mass * c});
+        share[from] += c * length / 2.0;
+        share[to] += c * length / 2.0;
+        carried[from] += mass * c * length / 2.0;
+        carried[to] += mass * c * length / 2.0;
+    };
+    for (std::size_t j = 0; j + 1 < nv; ++j) {
+        for (std::size_t i = 0; i + 1 < nu; ++i) {
+            const auto si = static_cast<std::ptrdiff_t>(i);
+            const auto sj = static_cast<std::ptrdiff_t>(j);
+            if (!keptAt(si, sj)) {
+                continue;
+            }
+            if (!keptAt(si, sj - 1)) {
+                addEdge(node(i, j), node(i + 1, j));
+            }
+            if (!keptAt(si, sj + 1)) {
+                addEdge(node(i, j + 1), node(i + 1, j + 1));
+            }
+            if (!keptAt(si - 1, sj)) {
+                addEdge(node(i, j), node(i, j + 1));
+            }
+            if (!keptAt(si + 1, sj)) {
+                addEdge(node(i + 1, j), node(i + 1, j + 1));
+            }
+        }
+    }
+    for (std::size_t n = 0; n < plate.nodes.size(); ++n) {
+        if (share[n] > 0.0) {
+            plate.holds[n] = fem::holdNone;
+            plate.supports.push_back(
+                {.node = n,
+                 .tilt = tilt * share[n],
+                 .axis = outlineAngleAt(outline, {.x = plate.nodes[n].x, .y = plate.nodes[n].y})});
+        }
+    }
+    // The legs: the edge nodes nearest the front edge's corners and the tail.
+    BoardPoint tail = outline.front();
+    for (const BoardPoint& p : outline) {
+        if (p.y > tail.y) {
+            tail = p;
+        }
+    }
+    for (const BoardPoint leg : {outline.front(), BoardPoint{.x = board.width * metresPerMillimetre,
+                                                             .y = 0.0},
+                                 tail}) {
+        std::size_t nearest = 0;
+        double best = std::numeric_limits<double>::infinity();
+        for (std::size_t n = 0; n < plate.nodes.size(); ++n) {
+            const double d = std::hypot(plate.nodes[n].x - leg.x, plate.nodes[n].y - leg.y);
+            if (share[n] > 0.0 && d < best) {
+                best = d;
+                nearest = n;
+            }
+        }
+        plate.holds[nearest] |= fem::holdDeflection;
+    }
+    return carried;
+}
+
 } // namespace
+
+double modeLoss(const SoundboardConfig& board, const BoardModes& modes, std::size_t m) noexcept {
+    const double rim = m < modes.rimShares.size() ? modes.rimShares[m] : 0.0;
+    return ((1.0 - rim) * board.lossFactor) + (rim * board.rimLoss);
+}
 
 double ribCutoff(const SoundboardConfig& board) {
     const PlainPlate plate = plainPlate(board, board.thickness * metresPerMillimetre);
@@ -224,6 +358,10 @@ std::optional<BoardModes> solveBoardModes(const SoundboardConfig& board,
         }
     }
 
+    const std::vector<double> rimMass =
+        board.rimThickness > 0.0 ? addRim(board, layout.outline, uLines, vLines, kept, nodeAt, plate)
+                                 : std::vector<double>(plate.nodes.size(), 0.0);
+
     // The cross-section at each point: the rib under the board where there is one, scalloped toward
     // its ends; the board itself, thinning toward the rim; and the bridge on top where there is
     // one.
@@ -282,6 +420,13 @@ std::optional<BoardModes> solveBoardModes(const SoundboardConfig& board,
     }
     modes.frequencies = std::move(solved->frequencies);
     modes.shapes = std::move(solved->shapes);
+    for (const auto& shape : modes.shapes) {
+        double rim = 0.0;
+        for (std::size_t n = 0; n < shape.size(); ++n) {
+            rim += rimMass[n] * shape[n] * shape[n];
+        }
+        modes.rimShares.push_back(std::clamp(rim, 0.0, 1.0)); // mass-normalised: all of it is 1
+    }
     for (const fem::Point& p : plate.nodes) {
         modes.nodes.push_back({.x = p.x, .y = p.y});
     }

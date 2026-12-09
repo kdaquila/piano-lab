@@ -194,3 +194,34 @@ TEST_CASE("a board whose outline crosses itself isn't solved") {
     crossed.bendY = -1000.0;
     CHECK_FALSE(models::solveBoardModes(crossed, models::StringConfig{}).has_value());
 }
+
+TEST_CASE("a grand's board on its rim rings lower, with modes the rim leads, which lose more") {
+    // Miccoli et al. (Appl. Acoust. 2017) measured a grand's board in its rim ringing lower than
+    // their clamped model of it (43 Hz against 59), with more modes among its lowest, the rim's
+    // and case's, and up to 4 % of critical damping where the free board had 1 % at most.
+    const models::PianoDesign& grand = models::pianoDesigns[0];
+    models::SoundboardConfig clamped = grand.board;
+    clamped.rimThickness = 0.0;
+    const auto onRim = models::solveBoardModes(grand.board, stringsOf(grand));
+    const auto held = models::solveBoardModes(clamped, stringsOf(grand));
+    REQUIRE(onRim.has_value());
+    REQUIRE(held.has_value());
+    if (!onRim.has_value() || !held.has_value()) {
+        return; // never: REQUIRE has stopped the test
+    }
+    CHECK(onRim->frequencies.front() < 0.9 * held->frequencies.front());
+    CHECK(modalDensity(*onRim, 0.0, 190.0) > modalDensity(*held, 0.0, 190.0));
+    REQUIRE(onRim->rimShares.size() == onRim->frequencies.size());
+    CHECK(std::ranges::all_of(held->rimShares, [](double share) { return share == 0.0; }));
+    // Some of the lowest are mostly the rim, and lose nearly as fast as it does.
+    const auto rimLed = std::ranges::count_if(onRim->rimShares, [](double s) { return s > 0.5; });
+    CHECK(rimLed >= 2);
+    for (std::size_t m = 0; m < onRim->frequencies.size(); ++m) {
+        const double loss = models::modeLoss(grand.board, *onRim, m);
+        CHECK(loss >= std::min(grand.board.lossFactor, grand.board.rimLoss));
+        CHECK(loss <= std::max(grand.board.lossFactor, grand.board.rimLoss));
+        if (onRim->rimShares[m] > 0.5) {
+            CHECK(loss > (grand.board.lossFactor + grand.board.rimLoss) / 2.0);
+        }
+    }
+}

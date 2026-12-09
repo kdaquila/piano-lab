@@ -181,3 +181,56 @@ TEST_CASE("a plate held nowhere has no modes to give") {
     std::ranges::fill(plate.holds, fem::holdNone);
     CHECK_FALSE(fem::plateModes(plate, 100.0, 10).has_value());
 }
+
+TEST_CASE("beams along a plate's edges bend as beam theory says, with the plate") {
+    // A strip 1.2 m long, simply supported at its ends, with a beam glued along each long edge.
+    // The strip is thin and narrow, so the beams carry nearly all the stiffness:
+    // omega_n = (n pi / L)^2 sqrt(EI / m) over both beams (and the strip's mass).
+    const double length = 1.2;
+    const double width = 0.05;
+    const std::size_t parts = 60;
+    const std::array layers{
+        fem::Layer{.wood = spruce, .grainAngle = 0.0, .bottom = 0.0, .top = 0.001}};
+    const fem::Section section = fem::sectionOf(layers);
+    fem::Plate plate = rectangle(length, width, parts, 1, false, section);
+    for (std::size_t j = 0; j <= 1; ++j) {
+        for (std::size_t i = 0; i <= parts; ++i) {
+            const std::size_t node = (j * (parts + 1)) + i;
+            plate.holds[node] = (i == 0 || i == parts) ? fem::holdDeflection : fem::holdNone;
+            if (i < parts) {
+                plate.beams.push_back(
+                    {.from = node, .to = node + 1, .bending = 2000.0, .mass = 10.0});
+            }
+        }
+    }
+    const auto modes = fem::plateModes(plate, 1e9, 4);
+    REQUIRE(modes.has_value());
+    if (!modes.has_value()) {
+        return; // never: REQUIRE has stopped the test
+    }
+    const double mass = (2.0 * 10.0) + (section.mass * width);
+    const auto exact = [&](int n) {
+        const double k = n * std::numbers::pi / length;
+        return k * k * std::sqrt(2.0 * 2000.0 / mass) / (2.0 * std::numbers::pi);
+    };
+    // The two beams bend together, or against each other twisting the strip a little.
+    CHECK_THAT(modes->frequencies[0], WithinRel(exact(1), 0.01));
+    CHECK_THAT(modes->frequencies[1], WithinRel(exact(1), 0.02));
+    CHECK_THAT(modes->frequencies[2], WithinRel(exact(2), 0.02));
+}
+
+TEST_CASE("a support's springs and mass hold its node") {
+    // One element with no stiffness or mass of its own: only node 0 moves, on its support.
+    fem::Plate plate = rectangle(0.1, 0.1, 1, 1, false, fem::Section{});
+    std::ranges::fill(plate.holds, fem::holdAll);
+    plate.holds[0] = fem::holdRotationX | fem::holdRotationY;
+    plate.supports.push_back({.node = 0, .deflection = 4.0e4, .mass = 0.25});
+    const auto modes = fem::plateModes(plate, 1e9, 2);
+    REQUIRE(modes.has_value());
+    if (!modes.has_value()) {
+        return; // never: REQUIRE has stopped the test
+    }
+    REQUIRE(modes->frequencies.size() == 1);
+    CHECK_THAT(modes->frequencies[0],
+               WithinRel(std::sqrt(4.0e4 / 0.25) / (2.0 * std::numbers::pi), 1e-9));
+}

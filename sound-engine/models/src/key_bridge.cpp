@@ -62,7 +62,7 @@ std::complex<double> mobility(const KeyBridge& bridge, double frequency) noexcep
         Complex sum{};
         for (const BridgeMode& mode : bridge.modes) {
             const double w = 2.0 * pi * mode.frequency;
-            sum += mode.weight / Complex{(w * w) - (omega * omega), bridge.lossFactor * w * omega};
+            sum += mode.weight / Complex{(w * w) - (omega * omega), mode.lossFactor * w * omega};
         }
         return Complex{0.0, omega} * sum;
     }
@@ -100,7 +100,7 @@ std::optional<BoardResonance> resonance(const KeyBridge& bridge, double frequenc
     double most = 0.0;
     for (const BridgeMode& mode : bridge.modes) {
         const double w = 2.0 * pi * mode.frequency;
-        const double eta = bridge.lossFactor;
+        const double eta = mode.lossFactor;
         const Complex pole{-eta * w / 2.0, w * std::sqrt(1.0 - (eta * eta / 4.0))};
         const Complex residue = mode.weight * pole / (pole - std::conj(pole));
         const double size = std::abs(residue / (s - pole));
@@ -123,7 +123,7 @@ std::complex<double> feltMobility(const KeyBridge& bridge, double frequency) noe
         for (const BridgeMode& mode : *modes) {
             const double w = 2.0 * pi * mode.frequency;
             sum += mode.weight /
-                   std::complex<double>{(w * w) - (omega * omega), bridge.lossFactor * w * omega};
+                   std::complex<double>{(w * w) - (omega * omega), mode.lossFactor * w * omega};
         }
     }
     return std::complex<double>{0.0, omega} * sum;

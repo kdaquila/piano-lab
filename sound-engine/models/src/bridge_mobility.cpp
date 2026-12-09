@@ -180,7 +180,10 @@ void addDiffuse(KeyBridges& bridges, const SoundboardLayout& layout) {
             const double shape =
                 size * std::cos((k * ((p.x * std::cos(angle)) + (p.y * std::sin(angle)))) + phase);
             bridge.diffuse.push_back(
-                {.frequency = frequency, .weight = shape * shape, .shape = shape});
+                {.frequency = frequency,
+                 .weight = shape * shape,
+                 .shape = shape,
+                 .lossFactor = bridge.lossFactor});
         }
     }
 }
@@ -256,7 +259,8 @@ KeyBridges keyBridges(const SoundboardConfig& current, const StringConfig& strin
                 for (std::size_t m = 0; m < shapes->size(); ++m) {
                     bridge.modes.push_back({.frequency = modes->frequencies[m],
                                             .weight = (*shapes)[m] * (*shapes)[m],
-                                            .shape = (*shapes)[m]});
+                                            .shape = (*shapes)[m],
+                                            .lossFactor = modeLoss(current, *modes, m)});
                 }
             }
         }
