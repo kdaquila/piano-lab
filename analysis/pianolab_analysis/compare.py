@@ -5,9 +5,9 @@ See docs/rendering.md.
 
 Each note is measured from its onset: each partial's level against the fundamental's (its
 balance), how bright it is (its spectral centroid against its fundamental) just after the strike
-and a second on, each partial's decay over its first second, how loud its first second is against
-middle C's at the same loudness, and, heard by two ears, how far it leans to one side. Levels are
-compared as differences only: each recording's microphones set its own absolute level.
+and a second on, each partial's decay over its first three seconds, how loud its first second is
+against middle C's at the same loudness, and, heard by two ears, how far it leans to one side.
+Levels are compared as differences only: each recording's microphones set its own absolute level.
 
 Beside them, `piano-lab losses` takes every key's partials apart (step 7.3): what each loses to the
 air, its steel, its heat and the bridge, and struck as a unison. The report sets the compared
@@ -47,8 +47,19 @@ BALANCE_FROM, BALANCE_TO = 0.05, 0.35
 #: Brightness just after the strike, and a second on.
 EARLY_FROM, EARLY_TO = 0.02, 0.12
 LATE_FROM, LATE_TO = 1.0, 1.1
-#: Each partial's decay is measured over its first second, from here.
-DECAY_FROM, DECAY_TO = 0.1, 1.1
+#: Each partial's decay is measured over its first three seconds, from here (step 9.2): long
+#: enough to hold a unison's beats in its upper partials several times over, so where the beats
+#: fall doesn't set the rate.
+DECAY_FROM, DECAY_TO = 0.1, 3.1
+#: Before the fit, the partial's level is averaged as power over this long, in seconds, which
+#: smooths the beats away.
+DECAY_SMOOTHING = 0.5
+#: The fit stops where the partial comes within this of the recording's noise there, in dB, and
+#: needs at least this long, in seconds, to give a rate.
+DECAY_ABOVE_NOISE_DB = 10.0
+DECAY_SHORTEST = 1.0
+#: The noise is measured over this long, before the note and at the recording's end, in seconds.
+NOISE_SPAN = 1.0
 #: The most partials measured, and the highest frequency (bitKlavier's are clean up to here).
 MOST_PARTIALS = 10
 HIGHEST_HZ = 10_000.0
@@ -64,8 +75,8 @@ MARGIN_RATIO = 1.2
 MARGIN_RATE = 0.3
 
 #: Ours is rendered note by note, this far apart and held this long, in seconds.
-SPACING = 4.0
-HELD = 3.0
+SPACING = 4.5
+HELD = 3.5
 
 
 @dataclass(frozen=True)
@@ -132,14 +143,45 @@ def _find_partials(audio: Audio, midi: int, onset: float) -> list[tuple[int, flo
     return series
 
 
+def _noise(audio: Audio, hz: float, spacing: float, onset: float) -> float | None:
+    """The level of the recording's noise at `hz`, in dB: the quieter of up to `NOISE_SPAN` before
+    the note and the recording's last `NOISE_SPAN` (an upper bound, if the note still rings
+    there); None when neither stretch is long enough to measure. In our renders, the stretch
+    before a note holds the previous one dying under its damper, far above any noise, and the
+    render's silent end is the quieter: so the noise never cuts our own fits short."""
+    end = len(audio.samples) / audio.rate
+    found: list[float] = []
+    for start, stop in ((max(0.0, onset - NOISE_SPAN), onset - 0.02), (end - NOISE_SPAN, end)):
+        if stop - start < 0.2 or (start < onset + DECAY_TO and stop > onset):
+            continue
+        curve = partial_level(audio, hz, start, stop, spacing=spacing)
+        if len(curve.db):
+            found.append(float(np.median(curve.db)))
+    return min(found) if found else None
+
+
 def _rate(audio: Audio, hz: float, spacing: float, onset: float) -> float | None:
-    """A partial's decay over its first second, in dB/s (negative as it falls)."""
-    curve = partial_level(
-        audio, hz, onset + DECAY_FROM, onset + DECAY_TO, spacing=max(spacing * 0.5, 4.0)
-    )
-    if len(curve.times) < 10:
+    """A partial's decay over its first three seconds, in dB/s (negative as it falls): a line
+    fitted to its level averaged as power over `DECAY_SMOOTHING`, until it comes within
+    `DECAY_ABOVE_NOISE_DB` of the noise. A fit over one second (before step 9.2) lands wherever a
+    unison's beats happen to fall: moving its start by 0.15 s could turn -22 dB/s into +1."""
+    spacing = max(spacing * 0.5, 4.0)
+    curve = partial_level(audio, hz, onset + DECAY_FROM, onset + DECAY_TO, spacing=spacing)
+    hop = float(curve.times[1] - curve.times[0]) if len(curve.times) > 1 else 0.0
+    count = round(DECAY_SMOOTHING / hop) if hop > 0.0 else 0
+    if count < 1 or len(curve.times) < count + 10:
         return None
-    slope, _ = np.polyfit(curve.times, curve.db, 1)
+    power = np.convolve(10.0 ** (curve.db / 10.0), np.ones(count) / count, mode="valid")
+    db = 10.0 * np.log10(np.maximum(power, 1e-30))
+    times = curve.times[count // 2 : count // 2 + len(db)]
+    noise = _noise(audio, hz, spacing, onset)
+    if noise is not None:
+        below = np.flatnonzero(db < noise + DECAY_ABOVE_NOISE_DB)
+        if len(below):
+            times, db = times[: below[0]], db[: below[0]]
+    if len(times) < 2 or times[-1] - times[0] < DECAY_SHORTEST:
+        return None
+    slope, _ = np.polyfit(times, db, 1)
     return float(slope)
 
 
@@ -462,7 +504,7 @@ def breakdown(table: list[dict[str, object]], found: list[Check], loudness: str 
         f"## Where each partial's energy goes ({loudness})",
         "",
         "dB/s lost. One string alone: to the air, the steel, its heat and the bridge; then its "
-        "strings struck together, moving as one; then the first second as measured.",
+        "strings struck together, moving as one; then the first three seconds as measured.",
         "",
         "| Note | Partial | Hz | Air | Steel | Heat | Bridge | Struck | Ours | Steinway B | "
         "Steinway D |",
