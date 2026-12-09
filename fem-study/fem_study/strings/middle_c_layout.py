@@ -22,3 +22,24 @@ AGRAFFE_THICKNESS_M: float = 0.005
 # How far the agraffe reaches past its bearing point toward the bridge: the speaking length
 # starts about 1.5 mm inside it. Source: technician guidance (docs/fem-study-plan.md).
 AGRAFFE_OVERHANG_M: float = 1.5e-3
+
+# The bends the supports put in the strung wire, in degrees. Downbearing: about 1° at the
+# bridge (0.5–1.5° across the scale); side bearing: about 7–10° at each bridge pin; both
+# from construction texts and technicians (docs/fem-study-plan.md, "Support geometry").
+# The agraffe's bend toward the tuning pin is a placeholder.
+DOWNBEARING_DEG: float = 1.0
+SIDE_BEARING_DEG: float = 8.0
+AGRAFFE_BEND_DEG: float = 2.0
+
+# Bridge pin diameter: 1.85–2.15 mm in pin size tables.
+BRIDGE_PIN_DIAMETER_M: float = 2.0e-3
+
+# The agraffe's hole and the rounding of its edges; placeholders.
+AGRAFFE_HOLE_DIAMETER_M: float = 1.2e-3
+AGRAFFE_EDGE_RADIUS_M: float = 0.3e-3
+
+# The rounding of the bridge top's back edge, where the wire bends down toward the hitch
+# pin, and how far the bridge top reaches toward the agraffe past the front pin;
+# placeholders.
+BRIDGE_EDGE_RADIUS_M: float = 1.0e-3
+BRIDGE_FRONT_OVERHANG_M: float = 3.0e-3

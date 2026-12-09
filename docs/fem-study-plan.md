@@ -45,6 +45,14 @@ A single middle C string (C4), plucked at the hammer point a few degrees off ver
   - **Implicit** steps 130 times longer but needs about 2,200 conjugate-gradient iterations per step with a diagonal preconditioner: about 30 times slower overall. Only a much better preconditioner (multigrid) could change that.
   - **Mixed precision:** the state is kept as displacements in 64-bit and the forces are worked out in 32-bit, which halves the cost and tracks the all-64-bit run to a few parts per million. Pure 32-bit fails: absolute positions round away the motion of a step.
   - **Cost:** about 30 days per second of sound on the owner's CPU in mixed precision (58 in 64-bit).
+- **Stringing** (`fem_study/stringing/`, `fem_study/runs/string_middle_c.py`):
+  - **Supports** are exact rigid shapes: the agraffe's hole with rounded edges, the bridge top as a bar with rounded front and back edges, two upright bridge pins. They're placed so the strung path bends 2° at the agraffe (placeholder), 8° sideways at each bridge pin (side bearing) and 1° down leaving the bridge (downbearing), with the speaking length level at 0.657 m. The back lengths are 50 mm and 120 mm (placeholders).
+  - **Contact** is a frictionless penalty energy, ½·k·A·d² for a surface node of area share A sunk d into a support, with k = E/r. JAX differentiates it like the steel's energy. Friction comes later, if the modes or plucks show it matters.
+  - **Settling** is dynamic relaxation: the real explicit stepper with a drag on every node, which critically damps the slowest motion settling needs, the speaking length's sideways fundamental (c = 2·2π·262 Hz). It keeps the real masses, and the drag comes from the physics, not a setting. Every mode then decays at least e-fold per 70,000 steps, so settling takes hours on the owner's CPU. Two cheaper versions failed:
+    - Kinetic damping (zeroing every velocity at each kinetic-energy peak) stalled at 0.2 N: the wire's fast inner vibrations set the peaks, so the slow sliding around the supports kept restarting from rest.
+    - A drag tuned to the slowest stretching mode overdamped the sideways shapes, which then crept.
+
+    It starts from the wire laid along the bent path, each bend rounded over 7 mm (2·√(EI/T)) and stretched to the tension the St Venant–Kirchhoff steel needs, ε = 0.4584% for 741 N. The tuning pin is the knob: after each settle, the held tuning-pin end is pulled along the wire by ΔT·L/(EA), and the wire settles again until it carries 741 N within 0.2 N.
 - **Computing:** short clips and coarse meshes on the owner's PC; long runs on a cloud GPU (JAX's GPU support needs Linux). Mixed precision makes consumer-class GPUs usable, since only the force arithmetic is 32-bit.
 - **Watch for:** bending locking (checked by convergence to the stiff-string formula), and aliasing when the output is thinned to audio rate (filtered first).
 
