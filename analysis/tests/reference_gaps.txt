@@ -1,94 +1,112 @@
-# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5, 7.7, 6.6, 8.1, 8.2 and 9.1): the work
+# The known gaps between ours and the references (step 7.1, updated in 7.2 to 7.5, 7.7, 6.6, 8.1, 8.2, 9.1 and 9.2): the work
 # list for 7.6. Each is expected to fail; take one off once it passes. Note, loudness, quantity:
 # Measured since 7.7, whose recalibration renders 4 dB louder (they were too quiet to measure):
 # Opened by 6.6, whose undamped top strings now ring along and beat with the notes struck:
 # Opened by 8.1's refit after 6.6, which closed four others:
 # Opened by 8.2's lid, open on its full stick (it closed 13):
+# Re-measured by 9.2, whose decays are fitted over three seconds through the beats (closed 26, opened 37):
 A1 pp balance 2
 A1 pp balance 3
 A1 pp balance 6
 A1 pp brightness late
+A1 pp decay 1
 A1 pp decay 2
 A1 pp decay 3
-A1 pp decay 5
 A1 pp decay 7
+A1 pp decay 8
 A1 pp level
 A1 mf balance 2
 A1 mf balance 6
 A1 mf brightness early
 A1 mf decay 1
+A1 mf decay 2
 A1 mf decay 3
 A1 mf decay 4
-A1 mf decay 5
 A1 mf decay 7
+A1 mf decay 8
 A1 mf level
 A1 ff balance 2
 A1 ff balance 6
 A1 ff brightness early
 A1 ff decay 1
+A1 ff decay 2
 A1 ff decay 3
 A1 ff decay 4
-A1 ff decay 5
 A1 ff decay 7
+A1 ff decay 8
 A1 ff level
 A2 pp balance 3
 A2 pp brightness early
 A2 pp decay 3
-A2 pp decay 5
+A2 pp decay 4
+A2 pp decay 6
+A2 pp decay 8
 A2 pp level
 A2 mf balance 3
 A2 mf brightness early
-A2 mf decay 2
+A2 mf decay 1
+A2 mf decay 3
+A2 mf decay 4
 A2 mf decay 5
+A2 mf decay 6
+A2 mf decay 8
 A2 mf level
 A2 ff balance 2
 A2 ff balance 3
 A2 ff brightness early
-A2 ff decay 2
 A2 ff decay 3
+A2 ff decay 4
 A2 ff decay 5
+A2 ff decay 6
+A2 ff decay 8
 A3 pp balance 3
 A3 pp balance 5
 A3 pp brightness late
-A3 pp decay 8
+A3 pp decay 1
+A3 pp decay 4
+A3 pp decay 5
+A3 pp decay 6
 A3 pp level
 A3 mf balance 3
 A3 mf balance 5
 A3 mf brightness late
+A3 mf decay 1
+A3 mf decay 4
+A3 mf decay 5
+A3 mf decay 6
 A3 mf level
 A3 ff balance 5
-A3 ff decay 7
+A3 ff decay 1
+A3 ff decay 5
+A3 ff decay 6
 A3 ff level
 C4 pp balance 3
-C4 pp decay 4
+C4 pp decay 1
 C4 pp decay 5
+C4 pp decay 7
 C4 mf brightness early
-C4 mf decay 2
+C4 mf decay 1
 C4 mf decay 4
-C4 mf decay 6
+C4 mf decay 5
+C4 mf decay 7
 C4 mf lean
 C4 ff balance 3
 C4 ff balance 4
 C4 ff brightness early
-C4 ff decay 2
-C4 ff decay 4
-C4 ff decay 5
-C4 ff decay 6
-C4 ff decay 7
+C4 ff decay 1
+C4 ff decay 3
 C4 ff lean
 A4 pp balance 3
 A4 pp balance 5
 A4 pp balance 6
-A4 pp decay 5
+A4 pp decay 2
 A4 mf balance 2
 A4 mf balance 3
 A4 mf balance 4
 A4 mf balance 5
 A4 mf balance 6
 A4 mf brightness early
-A4 mf decay 1
 A4 mf decay 2
-A4 mf decay 4
 A4 mf lean
 A4 mf level
 A4 ff balance 2
@@ -97,11 +115,8 @@ A4 ff balance 4
 A4 ff balance 5
 A4 ff balance 6
 A4 ff brightness early
-A4 ff decay 1
 A4 ff decay 2
-A4 ff decay 4
-A4 ff decay 5
-A4 ff decay 6
+A4 ff decay 3
 A5 pp balance 2
 A5 mf lean
 A5 mf level
@@ -109,13 +124,10 @@ A5 ff balance 3
 A5 ff balance 6
 A5 ff lean
 A5 ff level
-A6 pp decay 1
 A6 pp level
 A6 mf balance 2
 A6 mf balance 3
-A6 mf decay 1
 A6 mf lean
 A6 mf level
 A6 ff balance 3
 A6 ff balance 4
-A6 ff decay 1

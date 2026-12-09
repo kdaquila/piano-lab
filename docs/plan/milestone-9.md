@@ -11,8 +11,9 @@
 | Step | What | Status |
 |---|---|---|
 | [9.1](#91-uneven-unisons) | Uneven unisons: each of a key's strings tuned and struck a little differently, as a real piano's are | Done |
+| [9.2](#92-decays-measured-through-the-beats) | Decays measured through the beats: each partial's decay fitted over three seconds, smoothed, so where a unison's beats fall no longer sets it | Done |
 
-**The gaps after 9.1, largest first:** the middle's upper partials still fall too slowly once a unison's strings drift apart (each string loses 5 to 10 dB/s where the references fall 9 to 37: the board takes too little from each string, or something else does); the bass fundamentals barely decay (the rim and the case taken as rigid); the treble is too quiet and thin; A4's notch, which waits for the slow reference model (8.1). The next step is chosen from these.
+**The gaps after 9.2, largest first:** the tenor's and the middle's low partials ring too long (middle C's fundamental falls 1.3 dB/s where both Steinways fall 5 to 8, A4's 2nd 0.9 against 5 to 7, A2's 3rd to 8th 1 to 3 against 6 to 15: below about 1 kHz, between the board's modes, each string loses too little to the bridge); a few partials fall too fast on the board's modes (A3's fundamental, A1's 2nd); the bass fundamentals barely decay (the rim and the case taken as rigid); the treble is too quiet and thin; A4's notch, which waits for the slow reference model (8.1). By ear (the owner, after 9.1), something above C6 rings on too long, though its held partials now decay as the references' do: to be found by listening. The next step is chosen from these.
 
 **Decided before building it:**
 - **The same method as milestone 7.** Recordings are measured, never played or used to filter the output; what's fixed is the physics, with settings only for what a piano maker or technician sets and the physics can't derive.
@@ -51,5 +52,28 @@
   | Own tuning, 20% uneven | 120 | 49 |
   | Own tuning, 40% uneven | 122 | 52 |
 
-  The swells are gone: middle C's 5th and 6th partials rose at +4 and +8 dB/s, and now fall; at 0% no compared partial rises. But an uneven strike puts more into the strings moving against each other, which ring on, and the middle's upper partials already fall too slowly (middle C's and A4's 4th to 8th at 5 to 10 dB/s, the references 9 to 37). So the unevenness waits for the step that fixes those losses, and is measured again then; 20% stays the physical estimate.
+  The swells are gone: middle C's 5th and 6th partials rose at +4 and +8 dB/s, and now fall; at 0% no compared partial rises. But an uneven strike puts more into the strings moving against each other, which ring on, and the middle's upper partials already fall too slowly (middle C's and A4's 4th to 8th at 5 to 10 dB/s, the references 9 to 37). So the unevenness waits for the step that fixes those losses, and is measured again then; 20% stays the physical estimate. *(9.2 found those slow upper partials were mostly the one-second measurement's, and measured the unevenness again: still no better.)*
 - **Not refitted.** The built-in piano keeps 8.1's fit: the next step changes the strings' losses, and the fit is run after it.
+
+## 9.2 Decays measured through the beats
+
+**What:** the comparison measures each partial's decay so that where a unison's beats happen to fall no longer sets it: a line fitted over its first three seconds, to its level averaged as power over half a second, and stopped 10 dB above the recording's noise.
+
+**Why:** after 9.1, by ear, the piano still rang on, and the comparison blamed the middle's upper partials, falling too slowly. Fixing that, three physical causes were tried in turn and none closed it:
+- **The board's loss** (0.02, as Ege and Boutillon measured, against the fitted 0.0119): the whole comparison closer, the decays not.
+- **Wider unisons** (2 to 5 cents apart): A4's upper partials in range, but A6's fundamental from too slow to too fast, and the whole comparison much worse (141 to 152 outside, against 115).
+- **The bridge twisting under strings pinned off its middle** (a beam's torsion, resisted by the board, its strings 8 to 12 mm off its centre line): each string's bridge loss 20 to 40% higher in the middle's upper partials and two to four times in the treble, but the comparison barely moved (115 to 111).
+
+Then, set beside the recordings over time, ours turned out to fall as the real pianos do: Iowa's A4 drops its 4th partial 29 dB in 0.4 s and then hovers, beating, as ours does; over 2.5 s the Steinways' A5 and A6 fundamentals fall 33 to 49 dB, ours 37 to 51. The first second's straight line lands wherever the beats fall: moving its start by 0.15 s turned the Piano Bar A4's 5th partial from −21.8 dB/s to +1.0, and a made-up unison falling at exactly 12 dB/s reads anywhere from 6.7 to 18.2. Most of the decay gaps were the measurement's.
+
+**Includes:**
+- **The new decay** (`decay n` in the comparison, `analysis/pianolab_analysis/compare.py`): from 0.1 s to 3.1 s after the onset, the partial's level averaged as power over 0.5 s (so the line runs from the first full half-second's middle, 0.35 s, to the last's, 2.85 s), a line fitted to it until it comes within 10 dB of the recording's noise at its frequency (the quieter of the second before the note and the recording's last second), with at least a second to fit or no rate. The compared notes are rendered held 3.5 s, 4.5 s apart (were 3 and 4), so the three seconds end before the damper.
+- **Tests of the measure:** the made-up unison above, its beats moved six ways, reads 12 dB/s within 1 every time; falling 30 dB/s into hiss, the fit stops above it and reads 30 within 3; and a partial lost in the hiss from the start gives no rate.
+- **The known gaps re-measured** (`analysis/tests/reference_gaps.txt`): 26 closed, 37 opened, 126 in all (115 before) of 290.
+
+**Decided while building it:**
+- **Measured, not modelled.** None of the three physical changes is kept: none closed a gap the new measure shows, and each would have moved the piano away from a real one to chase the old measure. The bridge's twist is real physics, but a small effect here: noted for the slow reference model (8.1's), not built.
+- **Three seconds, smoothed over half a second,** because a unison's upper partials beat 1 to 3 times a second: half a second's average takes the beats out, and three seconds holds several. Its fundamental's beats, once every few seconds, are slower than any window a recording's noise allows, and still move it a little: both references' fundamentals do the same.
+- **What the honest measure shows** (the gaps after 9.2, above): the upper partials of the middle and treble now fall within the two Steinways', which agree closely with each other; the low partials of the tenor and middle ring too long, which the first second's fit hid under the beats.
+- **Strike unevenness stays at 0,** measured again as 9.1 promised: 129 outside at 20% and at 40%, against 126.
+- **Not refitted.** The board's loss at 0.02 brings the whole comparison closer (110 outside), but barely moves the low partials; the fit is run once the step that takes on those has.

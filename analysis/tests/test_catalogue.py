@@ -7,11 +7,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from pianolab_analysis.audio import read_aiff, read_audio
+from pianolab_analysis.audio import Audio, read_aiff, read_audio
 from pianolab_analysis.compare import (
     MARGIN_DB,
     Check,
     Measures,
+    _rate,
     breakdown,
     checks,
     level_checks,
@@ -155,3 +156,41 @@ def test_each_notes_level_is_judged_against_middle_c_at_the_same_loudness() -> N
     assert found.references == {"iowa": -2.0, "pianobar": 3.0}
     assert (found.low, found.high) == (-2.0 - MARGIN_DB, 3.0 + MARGIN_DB)
     assert found.within is False
+
+
+def _unison(
+    rate: float, seconds: float, noise: float = 0.0, delay: float = 0.0, turn: float = 0.0
+) -> Audio:
+    """Three strings 0, +2.1 and -1.4 Hz off 1300 Hz, struck after `delay` seconds and falling
+    `rate` dB/s, as a unison's upper partial beats; the second and third start `turn` and
+    `2 turn` radians ahead of the first, which moves where the beats fall; over `noise` (rms) if
+    given."""
+    sample_rate = 48_000
+    t = np.arange(round(seconds * sample_rate)) / sample_rate
+    after = np.maximum(t - delay, 0.0)
+    level = 10.0 ** (rate * after / 20.0) * (t >= delay)
+    tone = sum(
+        np.sin((2.0 * np.pi * (1300.0 + off) * after) + (k * turn))
+        for k, off in enumerate((0.0, 2.1, -1.4))
+    )
+    hiss = np.random.default_rng(7).normal(0.0, noise, len(t)) if noise > 0.0 else 0.0
+    return Audio(samples=0.3 * level * tone + hiss, rate=sample_rate)
+
+
+def test_a_beating_partials_decay_is_measured_wherever_its_beats_fall() -> None:
+    # A unison's beats swing its level by many decibels each second; a fit over the first three
+    # seconds of it, smoothed, finds the rate it falls at, wherever its beats fall. (Fitted over
+    # its first second unsmoothed, as before step 9.2, the first of these reads -6.7 dB/s.)
+    for turn in (0.0, 1.0, 2.0, 3.0, 4.0, 5.0):
+        rate = _rate(_unison(-12.0, 4.0, turn=turn), 1300.0, 1300.0, 0.0)
+        assert rate == pytest.approx(-12.0, abs=1.0), turn
+
+
+def test_a_partials_decay_is_fitted_only_while_it_stands_above_the_noise() -> None:
+    # Falling 30 dB/s into hiss, it reaches the noise in about two seconds: the fit stops 10 dB
+    # above it, so the rate isn't flattened by the hiss.
+    audio = _unison(-30.0, 8.0, noise=3e-4, delay=1.0)
+    rate = _rate(audio, 1300.0, 1300.0, 1.0)
+    assert rate == pytest.approx(-30.0, abs=3.0)
+    # Too faint from the start to measure for a second: no rate.
+    assert _rate(_unison(-30.0, 8.0, noise=0.1, delay=1.0), 1300.0, 1300.0, 1.0) is None
