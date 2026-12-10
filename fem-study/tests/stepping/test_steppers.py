@@ -10,6 +10,8 @@ from fem_study.solid.lumped_masses import lumped_masses
 from fem_study.stepping.explicit_run import explicit_run
 from fem_study.stepping.explicit_step import State
 from fem_study.stepping.highest_frequency import highest_frequency
+from fem_study.stepping.newmark_banded_step import newmark_banded_step
+from fem_study.stepping.newmark_factor import newmark_factor
 from fem_study.stepping.newmark_step import newmark_step
 from fem_study.stepping.plucked_wire import plucked_wire
 from fem_study.stepping.stable_time_step import stable_time_step
@@ -86,6 +88,27 @@ def test_implicit_and_explicit_steps_agree() -> None:
 
     lift = float(jnp.max(jnp.abs(state[0][:, 2])))
     assert float(jnp.max(jnp.abs(implicit[0] - explicit[0]))) < 0.01 * lift
+
+
+def test_a_stored_factor_gives_the_same_implicit_steps() -> None:
+    """Newmark solved with one stored banded factor matches Newmark solved by CG, step by step.
+
+    The factor is made once at the start and reused for all 20 steps (modified Newton), so
+    this also checks that a factor going out of date only costs solves, not accuracy.
+    """
+    state, model = small_wire()
+    dt = 400 * stable_time_step(highest_frequency(state[0], model)) / 20
+    factor = newmark_factor(state[0], model, None, dt)
+    banded, iterative = state, state
+    most = 0
+    for _ in range(20):
+        banded, solves = newmark_banded_step(banded, model, dt, factor, 1e-10)
+        iterative, _, _ = newmark_step(iterative, model, dt, 1e-10)
+        most = max(most, solves)
+
+    lift = float(jnp.max(jnp.abs(state[0][:, 2])))
+    assert float(jnp.max(jnp.abs(banded[0] - iterative[0]))) < 1e-7 * lift
+    assert 0 < most < 20
 
 
 def test_mixed_precision_follows_64_bit_and_conserves_energy() -> None:

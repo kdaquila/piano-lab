@@ -13,7 +13,7 @@ from fem_study.stringing.types.contact_model import ContactModel
 def banded_stiffness(
     displacements_m: Float[Array, "nodes 3"],
     model: SolidModel,
-    contact: ContactModel,
+    contact: ContactModel | None,
     batch: int = 256,
 ) -> Float[np.ndarray, "band unknowns"]:
     """The whole stiffness matrix K at these displacements, stored as its upper band, in N/m.
@@ -24,7 +24,8 @@ def banded_stiffness(
     (statics/add_to_band.py), b + 1 rows deep, with b the band's half-width (508 for
     middle C's wire, against 236,835 unknowns). Elements' stiffnesses
     (statics/element_stiffnesses.py) are added in batches, then each surface node's
-    contact block (statics/contact_stiffnesses.py). A held unknown keeps a 1 on the
+    contact block (statics/contact_stiffnesses.py), if there are supports (contact is None
+    for a wire touching nothing). A held unknown keeps a 1 on the
     diagonal and nothing else, so a solve leaves it where it is.
     Source: Golub and Van Loan (2013), section 4.3 (band matrices).
     """
@@ -48,9 +49,10 @@ def banded_stiffness(
         rows, cols = np.repeat(d, 81, axis=1).ravel(), np.tile(d, (1, 81)).ravel()
         add_to_band(band, free, rows, cols, np.asarray(stiff).ravel())
 
-    blocks = np.asarray(contact_stiffnesses(displacements_m, contact))
-    d = 3 * np.asarray(contact.nodes)[:, None].astype(np.int64) + np.arange(3)
-    rows, cols = np.repeat(d, 3, axis=1).ravel(), np.tile(d, (1, 3)).ravel()
-    add_to_band(band, free, rows, cols, blocks.ravel())
+    if contact is not None:
+        blocks = np.asarray(contact_stiffnesses(displacements_m, contact))
+        d = 3 * np.asarray(contact.nodes)[:, None].astype(np.int64) + np.arange(3)
+        rows, cols = np.repeat(d, 3, axis=1).ravel(), np.tile(d, (1, 3)).ravel()
+        add_to_band(band, free, rows, cols, blocks.ravel())
     band[half, ~free] = 1.0
     return band
