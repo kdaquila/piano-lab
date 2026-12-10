@@ -9,21 +9,24 @@ The FEM study (`fem-study/`) is the owner's hands-on lane of the offline finite-
 ## How we work
 - **Top-down.** We talk through the whole solution first; the owner chooses where to drill into the derivations. Textbook derivations aren't walked step by step unless the owner asks.
 - **Estimate before modelling.** Physics a simple estimate shows to have no meaningful effect is left out, with the estimate recorded. "Meaningful" includes indirect effects: a detail too small to hear directly can still break a symmetry and seed hard-to-predict behaviour, such as the splitting and coupling of the two polarisations. So an effect is compared against the scale of what it feeds (mode splittings of hundredths of a hertz), not only against pitch thresholds.
+- **Include rather than simplify.** Simplifying a simulation can deviate from reality in unexpected ways (frictionless contact once detuned the horizontal polarisation by about 7 cents), so the first version includes as much real physics as we can, balanced against run time and complexity. Pieces can still be switched off in comparison runs, as experiments rather than as simplifications.
 - **The owner makes the model and product decisions**; implementation details are the agent's, explained when they matter.
 - **Never build ahead.** Each piece is proposed, built, shown, and checked in on.
 
-## Milestone 1: middle C, plucked
-A single middle C string (C4), plucked at the hammer point a few degrees off vertical, gently and hard, so its nonlinear effects show: pitch glide, phantom partials, both polarisations.
+## Milestone 1: middle C, struck
+A single middle C string (C4), struck by its hammer, gently and hard, so its nonlinear effects show: pitch glide, phantom partials, both polarisations.
 
-**Scope:** the string and its supports only. The supports are rigid: no hammer, bridge or soundboard motion yet. Losses are a simple fade we choose, so decay in milestone 1 is an input, not a result.
+**Scope (2026-12-09):** the string, its supports, and its hammer, with gravity, air resistance, the steel's internal damping and friction at every contact from the start. The supports are rigid: no bridge or soundboard motion yet, so losses into them are still missing. Decay is partly a result (air, steel, friction), no longer a fade we choose.
+
+**Geometry sources:** the owner is building a digital scale model of a grand piano's cross-section from published measurements, which will supply the plate, agraffe, tuning-pin, bridge and soundboard positions.
 
 **String data:** Chabassier and Duruflé, INRIA RT-0425 (2012), appendix A, column C4: speaking length 0.657 m, diameter 1.006 mm, tension 741 N, steel E = 2.02e11 Pa, G = 8e10 Pa, ρ = 7850 kg/m³. Derived: f0 = 262.26 Hz, B = 3.13e-4, first longitudinal mode 3.86 kHz (`fem_study/theory/`).
 
 **Steps, each checked in on with the owner:**
 1. **Mesh and speed benchmark.** The wire meshed as a straight, slack cylinder; timing explicit and implicit time stepping on coarse meshes to measure the cost per second of sound, and 32-bit against 64-bit precision.
-2. **Stringing.** A static solve pulls the slack wire to tension against its supports; the bends at the agraffe and the bridge come out of contact, not out of the mesh.
+2. **Stringing.** The tuning pin is turned in small steps, each a static solve, pulling the slack wire up to tension against its supports. With friction the strung state depends on that history, as in a real piano. The bends at the agraffe and the bridge come out of contact, not out of the mesh.
 3. **Modes.** The tuned string's linear modes. First with idealised supports (sharp edges, no back lengths), which must converge to the stiff-string formula; then with the realistic geometry, measuring what changes.
-4. **Plucks.** Gentle and hard plucks stepped in time, recording what's listed below.
+4. **Strikes.** Gentle and hard hammer strikes stepped in time, recording what's listed below.
 5. **Analysis.** The views and checks below, and the hypotheses tested.
 
 ## Model decisions
@@ -39,7 +42,13 @@ A single middle C string (C4), plucked at the hammer point a few degrees off ver
 | 2026-12-09 | **Middle C's wire goes through the agraffe's middle hole first**; an outer hole later, as a comparison | the middle hole is the cleanest baseline (brass on both sides); an outer hole adds a one-sided wall and probably a bigger sideways fan, a deliberate test of how much those asymmetries change the polarisations |
 | 2026-12-09 | **The wire bears on the top of the agraffe hole** | the hammer strikes upward, driving the string into its bearing rather than off it (PTG forum discussion; old agraffe patents). The first stringing code had it on the bottom |
 | 2026-12-09 | **Stringing by a static Newton solve with a banded direct solve**, replacing dynamic relaxation | settling by time stepping takes hours and its slowest parts barely converge (see Stringing below). The wire is long and thin and numbered slice by slice, so its stiffness matrix is banded (about 509 wide out of 235,000) and can be factorised directly in about a minute. The same matrix serves the modes step |
-| 2026-12-09 | **Stringing paused for published geometry** | the owner is getting Mario Igrec, "Pianos Inside Out" (2013), for the front length's angles, any counterbearing, the understring felt and friction, before those supports are built |
+| 2026-12-09 | **Include more real physics from the start: gravity, air resistance, the steel's internal damping, friction at every contact, and the hammer** | simplifications can deviate from reality in unexpected ways; the first version should be as realistic as run time and complexity allow (see How we work) |
+| 2026-12-09 | **Gravity** on the wire and the hammer | negligible next to 741 N, but it breaks the up-down symmetry and loads the supports one way; it drives the hammer's fall after the strike |
+| 2026-12-09 | **Air resistance** on the wire's surface, from its velocity | a main damping source for the low partials; the formula (Stokes's oscillating cylinder, as adapted by string-damping papers such as Valette's) is to be confirmed |
+| 2026-12-09 | **The steel's internal damping as a loss factor**, built from a few relaxation terms (a generalised Maxwell or Zener model) tuned to a near-constant loss over the audio band | a damping force proportional to strain rate (Kelvin–Voigt) would damp the 25 MHz numerical mode hardest and shrink the explicit time step; relaxation terms don't. η for piano wire is to be found (of order 1e-4) |
+| 2026-12-09 | **Nothing frictionless:** every contact gets a material pair and a Coulomb friction coefficient, by a regularised stick–slip law that remembers each contact node's stick point | frictionless contact detuned the horizontal polarisation; and friction makes the strung state depend on how the wire was tensioned (hypothesis 2), so stringing becomes a loading history |
+| 2026-12-09 | **The hammer replaces the pluck:** felt, head and shank, starting in free flight just before contact | the jack escapes before the strike, so free flight with a measured velocity is the real starting state, not an artificial push. Felt is nonlinear and hysteretic (Stulov's model is the usual reference); the shank flexes on its flange's pivot. How finely to model each is open until the owner's research. Middle C has three strings under one hammer, so how much hammer one string gets is also open |
+| 2026-12-09 | **Support geometry and materials wait for the owner's research**; work that doesn't depend on them (the static solver) goes ahead | Igrec's "Pianos Inside Out" (2013) covered only part of it; the owner is piecing the rest together from several sources and the scale model |
 
 ### The 3D model
 - **Material:** St Venant–Kirchhoff (Hooke's law with exact geometry); strains stay under 1%.
@@ -135,5 +144,6 @@ A tour of these views with dummy data, which is a cartoon string and not predict
 
 ## Later
 - **Wound strings:** the instrument model stays a string with effective properties; a small slow 3D study of a few turns of core and winding, with contact, gives its stiffnesses, rotary inertia and losses. A whole wound string in 3D is out of reach. Whether that study uses our solver or a package (contact is where packages help most) is open.
-- **Physical losses**, then the hammer, the bridge and the soundboard.
+- **The bridge and the soundboard,** moving, and the losses into them.
+- **All three unison strings** under one hammer, coupled through the agraffe and the hammer.
 - **Which model differences are audible** through the signal chain, compared against the 3D results.
