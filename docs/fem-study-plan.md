@@ -24,7 +24,7 @@ A single middle C string (C4), struck by its hammer, gently and hard, so its non
 
 **Steps, each checked in on with the owner:**
 1. **Mesh and speed benchmark.** The wire meshed as a straight, slack cylinder; timing explicit and implicit time stepping on coarse meshes to measure the cost per second of sound, and 32-bit against 64-bit precision.
-2. **Stringing.** The tuning pin is turned in small steps, each a static solve, pulling the slack wire up to tension against its supports. With friction the strung state depends on that history, as in a real piano. The bends at the agraffe and the bridge come out of contact, not out of the mesh.
+2. **Stringing.** The tuning pin's clamp draws the wire in, in small steps, each a static solve, pulling the slack wire up to tension against its supports. With friction the strung state depends on that history, as in a real piano. The bends at the agraffe and the bridge come out of contact, not out of the mesh.
 3. **Modes.** The tuned string's linear modes. First with idealised supports (sharp edges, no back lengths), which must converge to the stiff-string formula; then with the realistic geometry, measuring what changes.
 4. **Strikes.** Gentle and hard hammer strikes stepped in time, recording what's listed below.
 5. **Analysis.** The views and checks below, and the hypotheses tested.
@@ -49,6 +49,11 @@ A single middle C string (C4), struck by its hammer, gently and hard, so its non
 | 2026-12-09 | **Nothing frictionless:** every contact gets a material pair and a Coulomb friction coefficient, by a regularised stick–slip law that remembers each contact node's stick point | frictionless contact detuned the horizontal polarisation; and friction makes the strung state depend on how the wire was tensioned (hypothesis 2), so stringing becomes a loading history |
 | 2026-12-09 | **The hammer replaces the pluck:** felt, head and shank, starting in free flight just before contact | the jack escapes before the strike, so free flight with a measured velocity is the real starting state, not an artificial push. Felt is nonlinear and hysteretic (Stulov's model is the usual reference); the shank flexes on its flange's pivot. How finely to model each is open until the owner's research. Middle C has three strings under one hammer, so how much hammer one string gets is also open |
 | 2026-12-09 | **Support geometry and materials wait for the owner's research**; work that doesn't depend on them (the static solver) goes ahead | Igrec's "Pianos Inside Out" (2013) covered only part of it; the owner is piecing the rest together from several sources and the scale model |
+| 2026-12-11 | **Every part the string touches becomes an elastic FEM body**, together with a block of what holds it (a bridge pin with bridge maple around it, the agraffe head in the plate), fixed at the block's far faces. This replaces the rigid shapes of "Realistic supports" and widens the agraffe decision to all supports. Where two meshes touch, a Hertz spring from the two materials fills in the contact patch the meshes can't resolve (about 60 µm across). A part far above the audio band may be reduced in advance to its contact stiffness, once a test shows that matches its full mesh | the string is what we model, so what it touches should be modelled accurately too. An estimate for a bridge pin (6 mm free length and 50 N side force, both assumed) gives its bending stiffness as about 5e6 N/m, softer than the contact patch's Hertz stiffness (about 1.4e7 N/m), and the wood around it is probably softer still. Rigid shapes with Hertz springs would keep the smallest give and leave out the largest. The pin's first bending mode, about 48 kHz, is above audio, so it acts as a spring, not a resonator. Until the soundboard is modelled, the bridge's fixed base stands in for its motion |
+| 2026-12-11 | **The three felts are meshed FEM bodies:** the hammer felt, the understring felt and the rear felt. They share one felt material law, nonlinear and lossy, calibrated so that a meshed hammer reproduces published measurements of hammer force against compression. Felt stress–strain data, if any is found, comes first | a lumped law (Stulov's) gives only the total force, so how it spreads along the string would have to be assumed. That spread filters the high partials, which is much of the difference between soft and hard blows. The felt is 9.5 mm thick and compresses by about a millimetre, which a mesh handles comfortably |
+| 2026-12-11 | **The hammer's head and shank are meshed as orthotropic maple**, joined to a fixed flange by a hinge at the centre pin with friction torque. The flange itself is not meshed | the shank flexes during the 1–4 ms contact and changes how the felt meets the string. Wood is much stiffer along the grain (about 10 GPa) than across it (under 1 GPa). The flange is off the string's path and much stiffer than the shank. Maple's constants come from wood handbooks; the centre-pin friction comes from technicians' published torques |
+| 2026-12-11 | **Milestone 1 strikes one string with the whole hammer, centred on it.** All three unison strings follow soon after | a whole hammer on one string is a real physical system, and cheaper for the first test. It carries about three strings' worth of hammer, so the blow is heavier and the contact longer than middle C's normal strike: results are read with that in mind. It is close to the historical una corda (a modern grand's soft pedal strikes two strings) and needs no unison spacing |
+| 2026-12-11 | **The wire's two ends are clamped, not wrapped.** Each passes through a hole in its meshed pin (the tuning pin in a pinblock block, the hitch pin in a plate block) and is held there as if by a set screw: the end's nodes are tied to the hole's surface. Stringing draws the tuning pin's clamp back along the wire, like a turnbuckle, instead of turning the pin | a three-turn coil or a 180° wrap is almost a separate simulation (wire on a shaft) and would need a much finer mesh. A clamped end is a valid way to mount a string. Friction around a wrap multiplies quickly (the capstan effect), so a real wrap almost certainly doesn't slip during a note either. Stringing still builds up history through friction at the agraffe and the bridge. The wraps can be checked later by modelling one in full |
 
 ### The 3D model
 - **Material:** St Venant–Kirchhoff (Hooke's law with exact geometry); strains stay under 1%.
@@ -111,6 +116,43 @@ Brass: E about 97–125 GPa, ν about 0.31–0.37, ρ about 8,500 kg/m³ (handbo
 - The bridge's edges, and the back lengths to the tuning and hitch pins (50 mm and 120 mm placeholders).
 
 Each placeholder gets a sensitivity test; only values the polarisations or the sound turn out to depend on get a closer search (Conklin's papers, scale-design texts).
+
+### Felt data
+**The law.** Stulov's hereditary law, written for felt as a material (Kartofelev & Stulov, Acta Mech. 225, 3103–3113, 2014):
+
+σ(t) = E_d [ε^p(t) − (γ/τ₀) ∫ ε^p(ξ) e^((ξ−t)/τ₀) dξ], for compression only (ε ≥ 0).
+
+- Under fast loading it is E_d·ε^p; under slow loading E_s·ε^p, with E_s = (1−γ)·E_d.
+- The kernel is printed as "γτ₀"; only γ/τ₀ makes the units work.
+- It is a nonlinear relaxation term, the same mechanism as the steel's internal damping.
+
+**Material values:**
+
+| Source | Material | E_s (static) | γ | τ₀ | E_d (fast) | ρ |
+|---|---|---|---|---|---|---|
+| Kartofelev & Stulov 2014 | pads of hammer felt | 0.6 MPa, measured | 0.99, chosen | 20 µs, chosen | 60 MPa | 10³ kg/m³, measured |
+| Stulov, Vienna Talk 2015 | felt pads | 0.06 MPa measured (0.05 used) | 0.99, chosen | 14 µs, chosen | 5 MPa | 10³ kg/m³ |
+
+- The two static moduli differ tenfold, and neither paper explains why.
+- p = 1.5 appears only in illustrative wave examples.
+- Neither paper gives sideways behaviour (Poisson's ratio), tension behaviour, anisotropy, or the pre-stress of felt glued onto the molding.
+
+**Whole-hammer values** (Stulov, Acta Acust. 91, 1086–1097, 2005). A fit across a set of unvoiced Abel hammers, from drop tests onto a rigid face:
+- F = F₀[u^p − (ε/τ₀) ∫ …], with F₀ in N/mm^p.
+- At key N = 40 (middle C) the set's fit gives:
+  - p = 4.30, ε = 0.9929, τ₀ = 2.06 µs, F₀ = 15,500·e^(0.059·40) ≈ 1.64e5 N/mm^p;
+  - hammer mass m₀ = 8.27 g.
+- Other findings:
+  - String dummies of 1, 2 and 5 mm gave the same curve as the flat face.
+  - Humidity from 0% to 100% cut F₀ from 16.0 to 4.7 kN/mm^p, with τ₀ rising from 2.7 to 3.1 µs.
+  - Voicing softens a hammer for good.
+  - Hammers from different makers were similar.
+
+**Calibration plan.**
+- Fit the material law's E_d, p, γ and τ₀ so that a meshed middle C hammer, dropped on a rigid face as in Stulov's device, reproduces the N = 40 whole-hammer curve.
+- The whole-hammer p (about 4.3) is larger than a material p because the contact area grows as the crown flattens. The mesh supplies that growth.
+- Still to find: felt's sideways behaviour and tension stiffness. Wool felt in tension starts at roughly 10 MPa (Textile Research Journal, doi 10.1177/0040517520915836), far above its static compression modulus.
+- Supporting data: Masoudi & McPhee (Multibody Syst. Dyn., doi 10.1007/s11044-015-9483-6) plot quasi-static loading and unloading of hammer felt (Stamm's thesis), reaching about 3e5 Pa at about 14% strain.
 
 ## What a run records
 - **At audio rate (48 kHz):** the forces on each support; kinetic, strain and total energy; tension (the speaking length's average and about 6 cuts, including the back lengths); a few probe points; the amplitude of each linear mode. About a gigabyte per second of sound at most. Each signal is low-pass filtered before it's thinned to audio rate.
