@@ -55,7 +55,8 @@ A single middle C string (C4), struck by its hammer, gently and hard, so its non
 | 2026-12-11 | **Milestone 1 strikes one string with the whole hammer, centred on it.** All three unison strings follow soon after | a whole hammer on one string is a real physical system, and cheaper for the first test. It carries about three strings' worth of hammer, so the blow is heavier and the contact longer than middle C's normal strike: results are read with that in mind. It is close to the historical una corda (a modern grand's soft pedal strikes two strings) and needs no unison spacing |
 | 2026-12-11 | **The hammer's hinge is meshed as real parts**, superseding "the flange itself is not meshed" above. They are: the flange's two cheeks (maple, fixed where the flange is screwed to the rail), the centre pin (about 1.3 mm, steel or nickel silver), and the wool cloth bushings (the felt law, with values fitted or tested for sensitivity). The shank's hub meets them through contact with friction | the hammer is in free flight at the strike, so the joint is its only "grip". The bushing friction is tiny next to the strike: technicians set 2–5 g at 23 mm, about 0.5–1 mN·m, against several N·m from the felt force. The cloth's give, though, lets the hub shift under load, and that may change how the hammer's momentum reaches the string. The bushing cloth is uncertain, so the strike is run at a couple of bushing stiffnesses |
 | 2026-12-11 | **The first hammer is new and unvoiced, at ordinary room humidity**: the felt is calibrated directly to Stulov's middle C fit (key 40 of his Abel set). Voiced or humid hammers come later, as variations | it's the only state with measured middle C data, so the calibration target needs no guessed adjustment. Humidity can soften the felt more than threefold and voicing softens it for good, so each is a separate test. A voiced hammer, as in a concert grand, is the natural second test |
-| 2026-12-11 | **The wire's two ends are clamped, not wrapped.** Each passes through a hole in its meshed pin (the tuning pin in a pinblock block, the hitch pin in a plate block) and is held there as if by a set screw: the end's nodes are tied to the hole's surface. Stringing draws the tuning pin's clamp back along the wire, like a turnbuckle, instead of turning the pin | a three-turn coil or a 180° wrap is almost a separate simulation (wire on a shaft) and would need a much finer mesh. A clamped end is a valid way to mount a string. Friction around a wrap multiplies quickly (the capstan effect), so a real wrap almost certainly doesn't slip during a note either. Stringing still builds up history through friction at the agraffe and the bridge. The wraps can be checked later by modelling one in full |
+| 2026-12-11 | **The string model waits for open-grand-piano's milestone 3 (the 3D layout)** rather than being built in-plane from step 1.2c first. Work that doesn't depend on the layout can go ahead | side bearing turns the bridge pins into real sideways supports, which feeds the polarisation splitting, one of the main questions. An in-plane model would leave that out, and filling the gap with FEM-side angles would break the rule that geometry comes from the reference model |
+| 2026-12-11 | **The wire's two ends are clamped, not wrapped.** Each passes through a hole in its meshed pin (the tuning pin in a pinblock block, the hitch pin in a plate block) and is held there as if by a set screw: the end's nodes are tied to the hole's surface. Stringing draws the tuning pin's clamp back along the wire, like a turnbuckle, instead of turning the pin. At the hitch end the real string ends in an eye round its own pin (open-grand-piano's choice), so the clamp there stands in for a loop that shares no wire with another string | a three-turn coil or a 180° wrap is almost a separate simulation (wire on a shaft) and would need a much finer mesh. A clamped end is a valid way to mount a string. Friction around a wrap multiplies quickly (the capstan effect), so a real wrap almost certainly doesn't slip during a note either. Stringing still builds up history through friction at the agraffe and the bridge. The wraps can be checked later by modelling one in full |
 
 ### The 3D model
 - **Material:** St Venant–Kirchhoff (Hooke's law with exact geometry); strains stay under 1%.
@@ -86,7 +87,33 @@ A single middle C string (C4), struck by its hammer, gently and hard, so its non
 - **Watch for:** bending locking (checked by convergence to the stiff-string formula), and aliasing when the output is thinned to audio rate (filtered first).
 
 ### Support geometry
-No source gives one piano's middle C hardware, so typical published values are used, labelled as such:
+**From open-grand-piano, step 1.2c (PR 4).** These supersede the placeholders below wherever they overlap; sources are in that repo's docs/research/c4-shopping-list.md.
+- **Agraffe:**
+  - The counter-bearing is 7 mm above the plate, level with the hole, so the wire turns 1.48° down onto the hole's **top**, about 19.2 N at 741 N.
+  - The hole is 1.4 mm across (a design; a 1.40 mm cleaning cord is sold), countersunk at 90° to 2.0 mm on both faces, and 10.5 mm long along the string (an estimate).
+  - The hole's axis is at −0.74°, halfway between the wire's two directions, so the wire bears at the hole's middle and clears both faces.
+  - The speaking length starts at that bearing point.
+- **Speaking length:** from the agraffe bearing point to the front bridge pin's centre line, horizontally. Along the string it's about 0.2 mm longer.
+- **Wire:** 1.006 mm (RT-425).
+- **Pins:**
+  - Bridge pins are No. 8 (2.44 mm), 25 mm long, 4 mm above the cap and 21 mm deep. They lean 7.5° in the section.
+  - In plan, bridge pins lean 20–30° sideways and 5–10° away from the bridge (Igrec p. 477).
+  - The hitch pin stands 4.5 mm above the plate (an estimate).
+  - The tuning pin stands 20 mm above the plate (an estimate), with the coil 5 mm up.
+- **Bridge-pin estimate revisited:** with 4 mm above the cap instead of the assumed 6 mm, the pin's bending stiffness rises about (6/4)³ ≈ 3.4 times, to about 1.7e7 N/m. That's comparable to the Hertz stiffness rather than softer than it, and the first bending mode rises to roughly 100 kHz. The wood around the pin is still unestimated. Meshing the pin with its wood stands.
+- **Hammer:**
+  - Head 9.5 mm thick, 54 mm long and 12.7 mm wide; felt 9.5 mm thick, cut 42 mm long; crown radius 14.2 mm.
+  - With soft maple at 0.60 g/cm³ and felt at 1.0 g/cm³, that gives 8.9 g. It agrees with Stulov's 8.27 g and RT-425's 8.71 g. Igrec's 7.3 g is a strike weight, not a head mass.
+- **Middle C's stringing:**
+  - Every string is tied to its own hitch pin by an eye in the wire's end, the Bösendorfer and Grotrian way (Igrec p. 224). This is the owner's decision; Steinway double-strings instead.
+  - Middle C's three strings share no wire with each other or with a neighbour.
+  - Each has the same hitch-pin contact and the same overall length.
+- **Waiting for OGP milestone 3:**
+  - side bearing, the fan, plan positions, the unison's spacing, and the hammer's sideways position.
+- **Waiting for OGP milestone 2:**
+  - the flange and centre pin.
+
+**Earlier placeholders.** No source gives one piano's middle C hardware, so typical published values are used, labelled as such:
 
 | Quantity | Value | Source |
 |---|---|---|
@@ -157,24 +184,25 @@ Each placeholder gets a sensitivity test; only values the polarisations or the s
 - Supporting data: Masoudi & McPhee (Multibody Syst. Dyn., doi 10.1007/s11044-015-9483-6) plot quasi-static loading and unloading of hammer felt (Stamm's thesis), reaching about 3e5 Pa at about 14% strain.
 
 ### Hammer and action data
-**Sugar (hard) maple, at about 12% moisture** (USDA Wood Handbook, FPL-GTR-190, 2010, chapter 5):
+**Soft (red) maple, at about 12% moisture**, the hammer wood open-grand-piano uses (USDA Wood Handbook, FPL-GTR-190, 2010, chapter 5):
 - From Table 5–3a:
-  - specific gravity 0.63 (oven-dry weight, volume at 12%), so a density of about 710 kg/m³;
-  - bending modulus 12.6 GPa.
-- E_L is about 1.1 × 12.6 = 13.9 GPa, as Table 5–1's note advises.
+  - specific gravity 0.54 (oven-dry weight, volume at 12%), so a density of about 600 kg/m³;
+  - bending modulus 11.3 GPa.
+- E_L is about 1.1 × 11.3 = 12.4 GPa, as Table 5–1's note advises.
 - Elastic ratios from Table 5–1:
 
 | Quantity | Ratio to E_L | Value |
 |---|---|---|
-| E_T | 0.065 | 0.90 GPa |
-| E_R | 0.132 | 1.83 GPa |
-| G_LR | 0.111 | 1.54 GPa |
-| G_LT | 0.063 | 0.87 GPa |
-| G_RT | not given (nor for red maple) | still to find |
+| E_T | 0.067 | 0.83 GPa |
+| E_R | 0.140 | 1.74 GPa |
+| G_LR | 0.133 | 1.65 GPa |
+| G_LT | 0.074 | 0.92 GPa |
+| G_RT | not given (nor for sugar maple) | still to find |
 
 - Poisson's ratios from Table 5–2:
-  - μLR 0.424, μLT 0.476, μRT 0.774, μTR 0.349, μRL 0.065, μTL 0.037;
+  - μLR 0.434, μLT 0.509, μRT 0.762, μTR 0.354, μRL 0.063, μTL 0.044;
   - the table's column order is LR, LT, RT, TR, RL, TL.
+- Sugar (hard) maple, as an alternative: specific gravity 0.63, E_L about 13.9 GPa, ratios 0.065, 0.132, 0.111, 0.063, and Poisson's ratios 0.424, 0.476, 0.774, 0.349, 0.065, 0.037.
 - Which way the grain runs in the shank and the molding is still to find.
 
 **Strike velocities.** Askenfelt & Jansson (JASA 90, 2383–2393, 1991), as cited by Goebl (JASA 2001):
@@ -182,6 +210,18 @@ Each placeholder gets a sensitivity test; only values the polarisations or the s
 - key travel takes 160 ms and 25 ms respectively.
 - Goebl's Bösendorfer measurements of melody notes were around 1.0–1.3 m/s.
 - The pp and ff extremes need the 1991 paper itself.
+- Askenfelt & Jansson's KTH lecture "The motions of the key and the hammer" (speech.kth.se/music/5_lectures/askenflt/motions.html) adds:
+  - a forte C4 hammer reaches about 5 m/s, near the fastest they observed;
+  - key velocities are 0.3–0.5 m/s at mezzo forte and seldom above 1 m/s in forte;
+  - the hammer travels about five times as far as the key.
+- **Velocities at p, mf and f for C4:** Sato & Samejima (Acoust. Sci. & Tech. 44(3), 2023, Fig. 5) reprint Askenfelt & Jansson 1991's Fig. 3.
+  - Read by eye from that reprint, the final hammer velocities are about 1 m/s at p, about 2 m/s at mf and about 5 m/s at f.
+  - The hammer's travel to the string is about 48 mm, which agrees with OGP's 47 mm blow distance.
+  - pp and ff are still not covered.
+- **Sato & Samejima also strike one C4 string with a whole hammer** (8.71 g, from RT-425), as we chose. They give two reasons: it's a first stage, and they want the shank's motion as it really is.
+  - Their table gives a 0.126 m shank (Yamaha C7X, measured) and a wood density of 720 kg/m³.
+  - It also gives the shank's modulus as 1.0e11 Pa, which can't be maple and is probably a typo.
+- **A check for the meshed hammer:** the lecture reports the hammer vibrating on its flexible shank in two motions. One is a slow "backwash" at about 50 Hz, stronger with gentle touch. The other is a "ripple" at about 400 Hz, typical of vigorous touch. These come from a mezzo forte B3, measured while the hammer is still driven by the action. Our free hammer on its meshed hinge should show a shank mode near 400 Hz. The 50 Hz motion probably involves the key and the action, which we don't model.
 
 ## What a run records
 - **At audio rate (48 kHz):** the forces on each support; kinetic, strain and total energy; tension (the speaking length's average and about 6 cuts, including the back lengths); a few probe points; the amplitude of each linear mode. About a gigabyte per second of sound at most. Each signal is low-pass filtered before it's thinned to audio rate.
