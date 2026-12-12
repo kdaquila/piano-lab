@@ -53,6 +53,8 @@ A single middle C string (C4), struck by its hammer, gently and hard, so its non
 | 2026-12-11 | **The three felts are meshed FEM bodies:** the hammer felt, the understring felt and the rear felt. They share one felt material law, nonlinear and lossy, calibrated so that a meshed hammer reproduces published measurements of hammer force against compression. Felt stress–strain data, if any is found, comes first | a lumped law (Stulov's) gives only the total force, so how it spreads along the string would have to be assumed. That spread filters the high partials, which is much of the difference between soft and hard blows. The felt is 9.5 mm thick and compresses by about a millimetre, which a mesh handles comfortably |
 | 2026-12-11 | **The hammer's head and shank are meshed as orthotropic maple**, joined to a fixed flange by a hinge at the centre pin with friction torque. The flange itself is not meshed | the shank flexes during the 1–4 ms contact and changes how the felt meets the string. Wood is much stiffer along the grain (about 10 GPa) than across it (under 1 GPa). The flange is off the string's path and much stiffer than the shank. Maple's constants come from wood handbooks; the centre-pin friction comes from technicians' published torques |
 | 2026-12-11 | **Milestone 1 strikes one string with the whole hammer, centred on it.** All three unison strings follow soon after | a whole hammer on one string is a real physical system, and cheaper for the first test. It carries about three strings' worth of hammer, so the blow is heavier and the contact longer than middle C's normal strike: results are read with that in mind. It is close to the historical una corda (a modern grand's soft pedal strikes two strings) and needs no unison spacing |
+| 2026-12-11 | **The hammer's hinge is meshed as real parts**, superseding "the flange itself is not meshed" above. They are: the flange's two cheeks (maple, fixed where the flange is screwed to the rail), the centre pin (about 1.3 mm, steel or nickel silver), and the wool cloth bushings (the felt law, with values fitted or tested for sensitivity). The shank's hub meets them through contact with friction | the hammer is in free flight at the strike, so the joint is its only "grip". The bushing friction is tiny next to the strike: technicians set 2–5 g at 23 mm, about 0.5–1 mN·m, against several N·m from the felt force. The cloth's give, though, lets the hub shift under load, and that may change how the hammer's momentum reaches the string. The bushing cloth is uncertain, so the strike is run at a couple of bushing stiffnesses |
+| 2026-12-11 | **The first hammer is new and unvoiced, at ordinary room humidity**: the felt is calibrated directly to Stulov's middle C fit (key 40 of his Abel set). Voiced or humid hammers come later, as variations | it's the only state with measured middle C data, so the calibration target needs no guessed adjustment. Humidity can soften the felt more than threefold and voicing softens it for good, so each is a separate test. A voiced hammer, as in a concert grand, is the natural second test |
 | 2026-12-11 | **The wire's two ends are clamped, not wrapped.** Each passes through a hole in its meshed pin (the tuning pin in a pinblock block, the hitch pin in a plate block) and is held there as if by a set screw: the end's nodes are tied to the hole's surface. Stringing draws the tuning pin's clamp back along the wire, like a turnbuckle, instead of turning the pin | a three-turn coil or a 180° wrap is almost a separate simulation (wire on a shaft) and would need a much finer mesh. A clamped end is a valid way to mount a string. Friction around a wrap multiplies quickly (the capstan effect), so a real wrap almost certainly doesn't slip during a note either. Stringing still builds up history through friction at the agraffe and the bridge. The wraps can be checked later by modelling one in full |
 
 ### The 3D model
@@ -153,6 +155,33 @@ Each placeholder gets a sensitivity test; only values the polarisations or the s
 - The whole-hammer p (about 4.3) is larger than a material p because the contact area grows as the crown flattens. The mesh supplies that growth.
 - Still to find: felt's sideways behaviour and tension stiffness. Wool felt in tension starts at roughly 10 MPa (Textile Research Journal, doi 10.1177/0040517520915836), far above its static compression modulus.
 - Supporting data: Masoudi & McPhee (Multibody Syst. Dyn., doi 10.1007/s11044-015-9483-6) plot quasi-static loading and unloading of hammer felt (Stamm's thesis), reaching about 3e5 Pa at about 14% strain.
+
+### Hammer and action data
+**Sugar (hard) maple, at about 12% moisture** (USDA Wood Handbook, FPL-GTR-190, 2010, chapter 5):
+- From Table 5–3a:
+  - specific gravity 0.63 (oven-dry weight, volume at 12%), so a density of about 710 kg/m³;
+  - bending modulus 12.6 GPa.
+- E_L is about 1.1 × 12.6 = 13.9 GPa, as Table 5–1's note advises.
+- Elastic ratios from Table 5–1:
+
+| Quantity | Ratio to E_L | Value |
+|---|---|---|
+| E_T | 0.065 | 0.90 GPa |
+| E_R | 0.132 | 1.83 GPa |
+| G_LR | 0.111 | 1.54 GPa |
+| G_LT | 0.063 | 0.87 GPa |
+| G_RT | not given (nor for red maple) | still to find |
+
+- Poisson's ratios from Table 5–2:
+  - μLR 0.424, μLT 0.476, μRT 0.774, μTR 0.349, μRL 0.065, μTL 0.037;
+  - the table's column order is LR, LT, RT, TR, RL, TL.
+- Which way the grain runs in the shank and the molding is still to find.
+
+**Strike velocities.** Askenfelt & Jansson (JASA 90, 2383–2393, 1991), as cited by Goebl (JASA 2001):
+- the hammer's final velocity is about 1 m/s for piano and about 5 m/s for forte;
+- key travel takes 160 ms and 25 ms respectively.
+- Goebl's Bösendorfer measurements of melody notes were around 1.0–1.3 m/s.
+- The pp and ff extremes need the 1991 paper itself.
 
 ## What a run records
 - **At audio rate (48 kHz):** the forces on each support; kinetic, strain and total energy; tension (the speaking length's average and about 6 cuts, including the back lengths); a few probe points; the amplitude of each linear mode. About a gigabyte per second of sound at most. Each signal is low-pass filtered before it's thinned to audio rate.
