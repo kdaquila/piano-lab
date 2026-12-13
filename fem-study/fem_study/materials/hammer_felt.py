@@ -29,3 +29,11 @@ TENSION_MODULUS_PA: float = 10.0e6
 # Shear modulus, in pascals. No source: an assumption, E/2 for the tension modulus, which is
 # G = E / (2(1 + ν)) with the felt law's ν = 0. Tested for sensitivity, not trusted.
 SHEAR_MODULUS_PA: float = 5.0e6
+
+# Small-strain modulus E₀, in pascals, along every principal stretch both ways. Stulov's
+# E_d·cᵖ starts with no stiffness, which in 3D leaves directions free to wander (the felt
+# loses strong ellipticity: Knowles and Sternberg's condition (v), as stated in Voss, Ghiba,
+# Martin and Neff, arXiv:2008.04188, lemma 2.3). A placeholder of the same order as the
+# static modulus Kartofelev and Stulov (2014), eq. (20), measured on hammer-felt pads
+# (0.6 MPa); not the same quantity, so tested for sensitivity, not trusted.
+BASE_MODULUS_PA: float = 0.6e6

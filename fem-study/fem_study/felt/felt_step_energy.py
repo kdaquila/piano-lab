@@ -14,7 +14,7 @@ def felt_step_energy(
     displacements_m: Float[Array, "nodes 3"],
     geometry: ReferenceGeometry,
     axes: Float[Array, "elements points 3 3"],
-    carried_pa: Float[Array, "elements points 3"],
+    carried_pa: Float[Array, "elements points 3 3"],
     law: FeltLaw,
     fraction: float,
 ) -> Float[Array, ""]:
